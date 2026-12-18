@@ -4,26 +4,26 @@ Time per call, lower is better. The last column is gfx2 time over gfx3 time: abo
 
 | group | case | variant | gfx2 | gfx3 | gfx2 / gfx3 |
 |---|---|---|---:|---:|---:|
-| sram | bitmap fill 320x48 |  | 69.9 us | 64.9 us | 1.08x |
+| sram | bitmap fill 320x48 |  | 69.9 us | 65.0 us | 1.08x |
 | sram | point x1000 |  | 318.5 us | 230.5 us | 1.38x |
-| sram | line vertical 40 |  | 4006 ns | 3063 ns | 1.31x |
-| sram | line diagonal 300x40 |  | 67.6 us | 58.6 us | 1.16x |
-| sram | rectangle 200x40 |  | 12.8 us | 8391 ns | 1.53x |
+| sram | line vertical 40 |  | 4006 ns | 3084 ns | 1.30x |
+| sram | line diagonal 300x40 |  | 67.6 us | 58.6 us | 1.15x |
+| sram | rectangle 200x40 |  | 12.8 us | 8412 ns | 1.52x |
 | sram | filled rectangle 200x40 |  | 38.6 us | 38.6 us | 1.00x |
-| sram | filled rectangle 200x40 alpha |  | 1.02 ms | 1.12 ms | 0.91x |
+| sram | filled rectangle 200x40 alpha |  | 1.02 ms | 1.60 ms | 0.64x |
 | sram | ellipse 120x40 |  | 109.3 us | 63.2 us | 1.73x |
-| sram | filled ellipse 120x40 |  | 87.2 us | 56.0 us | 1.56x |
-| sram | filled ellipse 120x40 alpha |  | 564.1 us | 569.2 us | 0.99x |
-| sram | rounded rectangle 200x40 r20x4 |  | 91.3 us | 19.8 us | 4.61x |
+| sram | filled ellipse 120x40 |  | 87.2 us | 56.1 us | 1.55x |
+| sram | filled ellipse 120x40 alpha |  | 564.1 us | 792.4 us | 0.71x |
+| sram | rounded rectangle 200x40 r20x4 |  | 91.3 us | 19.8 us | 4.60x |
 | sram | filled rounded rect 200x40 r20x4 |  | 98.3 us | 59.9 us | 1.64x |
 | sram | arc quarter 60x20 |  | 54.0 us | 41.2 us | 1.31x |
 | sram | filled arc quarter 60x20 |  | 48.0 us | 40.2 us | 1.19x |
-| sram | polygon star 10pt small |  | 84.1 us | 51.2 us | 1.64x |
+| sram | polygon star 10pt small |  | 84.1 us | 51.3 us | 1.64x |
 | sram | filled polygon star 10pt small evenodd |  | 230.6 us | 121.1 us | 1.90x |
 | sram | ega 4bpp point x1000 |  | 3.58 ms | 3.58 ms | 1.00x |
 | sram | ega 4bpp ellipse 120x40 |  | 975.3 us | 143.8 us | 6.78x |
 | sram | ega 4bpp filled ellipse 120x40 |  | 338.1 us | 176.0 us | 1.92x |
-| sram | 1bpp point x1000 |  | 343.5 us | 213.5 us | 1.61x |
+| sram | 1bpp point x1000 |  | 343.5 us | 293.2 us | 1.17x |
 | sram | copy 565 to 565 64x40 |  | 29.2 us | 22.6 us | 1.29x |
 | sram | copy 888 to 565 64x40 |  | 1.55 ms | 269.7 us | 5.76x |
 | sram | copy rgba8888 to 565 64x40 alpha |  | 505.9 us | 507.9 us | 1.00x |
@@ -38,12 +38,12 @@ Time per call, lower is better. The last column is gfx2 time over gfx3 time: abo
 | draw | filled rectangle 200x150 |  | 142.7 us | 142.7 us | 1.00x |
 | draw | filled rectangle 4x4 (per-call cost) |  | 1219 ns | 1261 ns | 0.97x |
 | draw | filled rectangle 320x240 |  | 348.4 us | 322.4 us | 1.08x |
-| draw | filled rectangle 200x150 alpha |  | 3.83 ms | 4.22 ms | 0.91x |
+| draw | filled rectangle 200x150 alpha |  | 3.83 ms | 5.98 ms | 0.64x |
 | draw | ellipse 200x150 |  | 217.6 us | 214.7 us | 1.01x |
 | draw | filled ellipse 200x150 |  | 338.2 us | 237.8 us | 1.42x |
 | draw | filled ellipse 16x16 |  | 26.1 us | 15.7 us | 1.67x |
 | draw | filled ellipse 200x150 clipped |  | 222.1 us | 104.2 us | 2.13x |
-| draw | filled ellipse 200x150 alpha |  | 3.26 ms | 3.42 ms | 0.95x |
+| draw | filled ellipse 200x150 alpha |  | 3.26 ms | 4.81 ms | 0.68x |
 | draw | rounded rectangle 200x150 r24x18 |  | 125.6 us | 66.3 us | 1.90x |
 | draw | filled rounded rect 200x150 r24x18 |  | 289.6 us | 222.0 us | 1.30x |
 | draw | arc quarter 100x75 |  | 92.1 us | 128.8 us | 0.72x |
@@ -58,7 +58,7 @@ Time per call, lower is better. The last column is gfx2 time over gfx3 time: abo
 | fmt | 1bpp filled ellipse 200x150 |  | 293.1 us | 221.2 us | 1.33x |
 | fmt | 1bpp line diagonal 290x190 |  | 232.9 us | 180.5 us | 1.29x |
 | fmt | rgb888 filled rectangle 200x150 |  | 5.84 ms | 338.6 us | 17.26x |
-| fmt | rgb888 filled ellipse 200x150 |  | 4.81 ms | 446.8 us | 10.78x |
+| fmt | rgb888 filled ellipse 200x150 |  | 4.81 ms | 445.4 us | 10.81x |
 | pixel | convert rgb888 to rgb565 x1024 |  | 197.2 us | 90.1 us | 2.19x |
 | pixel | convert rgba8888 over rgb565 x1024 |  | 453.0 us | 303.1 us | 1.49x |
 | pixel | bitmap fill 320x240 |  | 671.3 us | 322.1 us | 2.08x |
@@ -67,7 +67,7 @@ Time per call, lower is better. The last column is gfx2 time over gfx3 time: abo
 | gfx3 | filled arc 270deg 200x150 |  |  | 305.5 us |  |
 | gfx3 | filled arc 30deg 200x150 |  |  | 134.8 us |  |
 | gfx3 | polyline zigzag 32pt |  |  | 774.3 us |  |
-| gfx3 | polygon star 10pt alpha |  |  | 473.8 us |  |
+| gfx3 | polygon star 10pt alpha |  |  | 536.4 us |  |
 | gfx3 | filled polygon star 10pt nonzero |  |  | 640.5 us |  |
 | gfx3 | surface filled ellipse 200x150 |  |  | 275.8 us |  |
 | gfx3 | math isqrt x1024 |  |  | 719.0 us |  |
@@ -101,13 +101,18 @@ Time per call, lower is better. The last column is gfx2 time over gfx3 time: abo
 | aa | rrect stroke 200x150 r24 w3 | aa | 17.52 ms |  |  |
 | aa | rrect stroke 200x150 r24 w3 | aa+cache | 17.51 ms |  |  |
 | aa | rrect stroke 200x150 r24 w3 | canvas | 2.89 ms |  |  |
-| aa | filled circle r8 | aa | 180.6 us |  |  |
-| aa | filled circle r8 | aa+cache | 168.7 us |  |  |
+| aa | filled circle r8 | aa | 180.6 us | 85.9 us | 2.10x |
+| aa | filled circle r8 | aa+cache | 168.7 us | 78.0 us | 2.16x |
 | aa | filled circle r8 | canvas | 244.1 us |  |  |
-| aa | filled circle r100 | aa | 8.17 ms |  |  |
-| aa | filled circle r100 | aa+cache | 8.15 ms |  |  |
+| aa | filled circle r100 | aa | 8.17 ms | 2.37 ms | 3.45x |
+| aa | filled circle r100 | aa+cache | 8.15 ms | 1.27 ms | 6.41x |
 | aa | filled circle r100 | canvas | 8.05 ms |  |  |
 | aa | arc 270deg r60 w4 | aa | 4.66 ms |  |  |
 | aa | arc 270deg r60 w4 | aa+cache | 4.65 ms |  |  |
 | aa | arc 270deg r60 w4 | canvas | 3.25 ms |  |  |
+| aa | filled polygon star 10pt | aa |  | 2.24 ms |  |
+| aa | filled polygon star 10pt | aa+cache |  | 1.70 ms |  |
+| aa | filled polygon star 10pt evenodd | aa |  | 2.29 ms |  |
+| aa | filled polygon star 10pt evenodd | aa+cache |  | 1.75 ms |  |
+| aa | filled polygon star 10pt alpha | aa+cache |  | 4.45 ms |  |
 

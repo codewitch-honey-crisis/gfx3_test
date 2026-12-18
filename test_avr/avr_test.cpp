@@ -29,6 +29,8 @@ static void check(bool ok, const char* what) {
 
 static uint8_t ram1[bitmap<gsc_pixel<1>>::sizeof_buffer(size16(256, 256))];  // 8 KB, 65,536 bits
 static uint8_t row[W * 2];
+// at file scope: a function-local static with a constructor needs __cxa_guard_*, which avr-libc lacks
+static static_draw_cache<64> tiny;
 
 int main() {
     UCSR0B = 1 << TXEN0;
@@ -95,6 +97,26 @@ int main() {
     for (gsc_pixel<1> px : m.pixels()) on += px.value;
     check(on == 56u * 6u + 1u, "1bpp count over 65,536 pixels");
     check(draw::fast_filled_rectangle(m, srect16(0, 254, 255, 255), gsc_pixel<1>(0)) == gfx_result::success && m.point(point16(255, 255)).value == 0, "fast draw at the end");
+
+    // the anti-aliased rasterizer (16-bit int and size_t here): a PROGMEM
+    // triangle and an even-odd star, the same pixels as the desktop
+    // (hash from the desktop build), with the stack buffer and a tiny cache
+    {
+        static const spoint16 star[] = {{32, 1}, {45, 46}, {8, 17}, {60, 17}, {19, 46}};
+        for (int pass_no = 0; pass_no < 2; ++pass_no) {
+            bitmap<gsc_pixel<8>> g(size16(64, 48), ram1);
+            g.fill(gsc_pixel<8>(0));
+            draw_cache* c = pass_no ? &tiny : nullptr;
+            bool ok = draw::filled_polygon(g, path, gsc_pixel<8>(255), fill_rule::non_zero, c) == gfx_result::success;
+            ok &= draw::filled_polygon(g, const_spath16(star), gsc_pixel<8>(128), fill_rule::even_odd, c) == gfx_result::success;
+            uint32_t h = 2166136261ul, sum = 0;
+            for (unsigned i = 0; i < 64u * 48u; ++i) {
+                h = (h ^ ram1[i]) * 16777619ul;
+                sum += ram1[i];
+            }
+            check(ok && h == 0xAB0E7294ul && sum == 258379ul, pass_no ? "aa polygons, 64-byte cache" : "aa polygons, stack");
+        }
+    }
 
     printf("%u passed, %u failed\n", pass, fail);
     __asm__ volatile("cli");

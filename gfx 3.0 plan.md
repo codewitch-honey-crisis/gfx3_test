@@ -246,11 +246,15 @@ Shipped allocators (`gfx_memory.hpp`). Each converts to `allocator&`, can't be c
 
 ### Caches
 
-A `draw_cache` (the 2.x `mask_draw_cache`, generalized) holds rasterizer cells, the coverage scanline and the gradient lookup table. You can build it three ways:
+A `draw_cache` (`gfx_draw_cache.hpp`, landed Dec 18, session 6) is one non-template type, so every draw takes a plain `draw_cache*`. It holds the rasterizer's cells now, and will hold the gradient table later. You can build it these ways:
 
-- **Over a fixed buffer.** It never grows. When the buffer is too small for a shape, the rasterizer works in horizontal bands (see Draw architecture), so a draw still succeeds, only slower.
-- **Over an allocator.** It grows and keeps its high-water mark between calls.
-- **Not at all.** A routine passed `nullptr` uses a small fixed stack buffer, within the stack budget below, and bands.
+- **Over a fixed buffer:** `draw_cache(buffer, size)`. It never grows. When the buffer is too small for a shape, the rasterizer works in horizontal bands (and tiles, for a row that still doesn't fit), so a draw still succeeds, only slower.
+- **With its own storage:** `static_draw_cache<Size>`, for a global or static cache. On AVR, declare it at namespace scope: a function-local static with a constructor needs `__cxa_guard_*`, which avr-libc lacks.
+- **Over an allocator:** `draw_cache(allocator&, initial, max)`. It grows on demand up to `max` (0: no limit) and keeps its memory between calls; `release()` gives it back. If the allocator fails, the draw bands in whatever it already has. Any gfx_memory allocator works (an arena over a static buffer, say).
+- **A buffer first, then an allocator:** `draw_cache(buffer, size, allocator&, max)`. Small shapes never touch the allocator.
+- **Not at all.** A routine passed `nullptr` uses a `GFX_DRAW_CACHE_STACK_SIZE` (512-byte) stack buffer, and bands.
+
+`high_water()` is the most memory any one draw wanted. A cache that size draws those shapes in one pass.
 
 ### Stack budget
 
@@ -264,18 +268,15 @@ Every anti-aliased routine goes through three shared stages in `gfx_draw_common`
 
 ### Coverage: one fixed-point scanline rasterizer
 
-The base of the common rasterizer is already in the tree. `plutovg-ft-raster.cpp` is a FreeType “gray” raster port, and it already does what gfx3 needs:
+**Written fresh (decided and landed Dec 18, session 6), in `gfx_draw_raster.hpp`.** It uses the same area/cover cell method as FreeType's gray raster, but none of its code:
 
-- 32-bit integer only, with no floats and no 64-bit types
-- 24.8 coordinates
-- area/cover cells, with non-zero and even-odd fill rules
-- horizontal banding when its cell pool overflows
-- a pluggable allocator
-
-The plan is to lift it out of plutovg, rename it, and change two things:
-
-- Its input becomes gfx3 fixed-point contours, instead of a `PVG_FT_Outline`.
-- Its output becomes span callbacks, `(y, x, length, coverage)`, which feed the paint stage.
+- 24.8 coordinates; integer coordinates are pixel corners, so an axis-aligned AA polygon covers exactly the pixels `fast_filled_polygon` fills.
+- Cells (12 bytes: cover, area, x, next) are kept per row in sorted linked lists inside the cache, so there's no sort pass. The cell being accumulated stays in registers until the edge moves on.
+- Non-zero and even-odd fill rules.
+- **Banding and tiling:** the first band's height comes from an upper bound on the cells (a pre-pass over the edges), halved because shapes share cells. An overflow halves the band. At one row, it halves the tile width instead, so any cache of 16 bytes or more finishes. Edges left of a tile add their cover to its first column; edges right of it are dropped.
+- **Exactness:** each edge's crossing of every row and column boundary is an exact function of the edge (floor of a rational, stepped with a remainder). Banded, tiled, clipped and one-pass renders therefore write identical pixels. The tests check this with caches from 16 bytes up, on desktop, and on AVR against a desktop hash.
+- **32-bit:** cell and row math is 32-bit. The only 64-bit operation is one multiply and divide when an edge starts more than 256 rows above a band (the band-jump fallback), which the Cortex-M0 build confirms.
+- **Output:** a span renderer gets runs. Fully covered runs go to `solid_writer` (`fill_packed`), partial ones to `blend_row` with a coverage array (64-byte stack chunks). Gaps of up to 4 pixels at a partial coverage are folded into the coverage array.
 
 With banding, a fixed cache of any size still renders correctly. That is how the no-heap guarantee holds.
 
@@ -293,7 +294,7 @@ So every anti-aliased routine uses the cell rasterizer, with a cheap stroke (see
 - **Partly covered spans** go to `blend_row`, which already takes a coverage array.
 - **Small shapes** rasterize from a stack cell buffer with no setup.
 
-**`draw::rasterize` at the bottom.** It takes an edge source, a style (fill with a `fill_rule`, or stroke with a `stroke_style`), a paint, an optional `draw_cache*` and a clip. Every named shape is a thin layer on top of it.
+**`draw::rasterize` at the bottom.** It takes an edge source, a style (fill with a `fill_rule`, or stroke with a `stroke_style`), a paint, an optional `draw_cache*` and a clip. Every named shape is a thin layer on top of it. As landed in session 6 it is `draw::rasterize(dst, source, color, fill_rule, cache, clip)`: fills only, solid color. An edge source has `bool bounds(srect16*) const` and `template <typename Sink> void edges(Sink&) const`, which calls `sink.line(x0, y0, x1, y1)` (24.8) for every edge of closed contours and stops when it returns false. `edges` must produce the same edges each call (it is walked once for the estimate and once per band).
 
 - **Edges come from a source, not only an array.** Preflattened contours (`flattened_path`) are one kind of source. Ellipses, arcs and rounded rectangles are generators that produce their edges as the rasterizer asks, so a big ellipse needs no point array. Banding still works, because a generator can be walked again per band.
 - **Fill rules stay choosable** (non-zero and even-odd, as in SVG) for every fill.
@@ -445,7 +446,7 @@ Yes: stb\_truetype can be cut down to a TTF/OTF decoder. Both callers already us
 
 | File | Fate |
 | --- | --- |
-| `plutovg-ft-raster.cpp` | Becomes the common coverage rasterizer, after its input and output are changed (see Draw architecture) |
+| `plutovg-ft-raster.cpp` | Not ported: gfx3's rasterizer was written fresh (`gfx_draw_raster.hpp`, see Draw architecture) |
 | `plutovg-ft-stroker.cpp` | Not ported: strokes are emitted as pieces (see Strokes) |
 | `plutovg-ft-math.cpp` | Kept as fixed-point math helpers (trigonometry, vector length) |
 | `plutovg-path.cpp` | Its arc-to-cubic and rounded-rectangle math moves into `path_builder` |
@@ -463,7 +464,7 @@ Each phase ends with green tests in `gfx3_test` on your Windows machine and on L
 
 0. **Harness (done).** Bare CMake project with `gfx/` as its own subproject (target `htcw_gfx`), fetching `htcw_io` 1.4.9 and with it `htcw_bits` 1.4.7. It has a heap-free `TEST`/`CHECK` runner and a gfx-independent `.bmp` writer for output images. It builds warning-free under `-Wall -Wextra` on gcc and clang. MSVC uses `/W4 /Zc:__cplusplus`, which still needs a first run on your machine.
 1. **Core, positioning, pixel, palette, bitmap (done: 19 tests, 226 checks, clean on gcc and clang).** Covers everything in the Phase 1 design section. *Exit:* the pinned-layout table passes, and `clear`, `fill` and `point` pass at every listed bit depth and endianness, with output images.
-2. **Allocators and cache (allocators done, session 4; `draw_cache` not started).** `gfx_memory.hpp`: `arena_allocator`, `chunked_arena_allocator`, `fixed_pool_allocator`, `buffer_allocator`, plus `reallocate_or_copy` and the `*_array` helpers. *Exit:* unit tests, including exhaustion behavior (done for the allocators), then `draw_cache`.
+2. **Allocators and cache (done: allocators in session 4, `draw_cache` in session 6).** `gfx_memory.hpp`: `arena_allocator`, `chunked_arena_allocator`, `fixed_pool_allocator`, `buffer_allocator`, plus `reallocate_or_copy` and the `*_array` helpers. *Exit:* unit tests, including exhaustion behavior (done). `draw_cache` and `static_draw_cache` are in `gfx_draw_cache.hpp`.
 3. **Fast draws (done except blits: 17 tests, about 9,600 checks, plus 5 `gfx_math` tests; clean on gcc, clang -Wpedantic, ASan/UBSan, `GFX_NO_FLOATING_POINT`, -Wconversion and MSVC /W4).** `fast_point`, `fast_line`, `fast_rectangle`, `fast_filled_rectangle`, `fast_ellipse`, `fast_filled_ellipse`, `fast_arc`, `fast_filled_arc`, `fast_rounded_rectangle`, `fast_filled_rounded_rectangle`, `fast_polygon`, `fast_polyline` and `fast_filled_polygon` work on any draw destination, including surfaces. Every pixel is written once, so translucent colors never double-blend, and a clipped draw matches the unclipped one inside the clip.
    - Arcs take start and end angles in whole degrees, like 2.x `aa_arc`: 0 is east and they sweep clockwise. A sweep of 0 or less draws nothing; 360 or more draws the whole ellipse.
    - On an ellipse the angles are parametric, as in SVG and canvas.
@@ -477,7 +478,7 @@ Each phase ends with green tests in `gfx3_test` on your Windows machine and on L
      - else `point()`.
    - Overlap within one bitmap, or between surfaces over one, is handled. Bitmaps' `copy_to` and `helpers::copy_pixels` are gone. Scaled copies wait for the texture paint (3b).
    - **PROGMEM (done, session 5).** Flash-aware bitmaps, palettes, paths and `progmem_stream`; gfx's tables in flash; 32-bit offsets and far flash on AVR. Tested under `GFX3_TEST_PROGMEM_EMULATE` and on an ATmega1284 in simavr (`test_avr/`).
-4. **Common rasterizer and solid paint.** The extracted 24.8 raster, `draw::rasterize` over edge sources, span output, the compositor with fast paths, and banding under a deliberately tiny cache. *Exit:* `filled_polygon` with non-zero and even-odd fill, holes, and identical output from a 512-byte cache and a large one.
+4. **Common rasterizer and solid paint (done for polygons, session 6).** A fresh 24.8 cell raster, `draw::rasterize` over edge sources, span output, the compositor with fast paths, and banding under a deliberately tiny cache. *Exit (met):* `filled_polygon` with non-zero and even-odd fill, holes (a two-contour edge source in the tests), and identical output from caches of 16 bytes to unlimited. Still to come with phase 5: the ellipse, arc and rounded-rectangle generators as edge sources.
 5. Anti-aliased integer overloads on the common pipeline, strokes as pieces. Exit: reference-image tests in gfx3\_test, and each routine at or above its 2.x `aa_` timing in gfx\_bench.
 6. `path_builder`, flattening and the float overloads. Includes dashes, joins, caps and the fixed-point matrix.
 7. Gradients and textures in `gfx_draw_paint`, usable by every anti-aliased routine.

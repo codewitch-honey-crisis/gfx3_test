@@ -42,6 +42,9 @@ static const rgba_pixel<32> k_half_ink(65, 105, 225, 128);
 static spoint16 g_zig[32];
 static spoint16 g_star[10];
 static spoint16 g_star_s[10];  // the star, small enough for the 48-row strip
+// circles as polygons, for the anti-aliased fill against 2.x's aa_filled_arc
+static spoint16 g_circ8[32];
+static spoint16 g_circ100[128];
 // copy sources: 64x40 sprites in three formats. They share one buffer (in
 // internal RAM on a device), filled just before the cases that use each one,
 // so a small-RAM board (ESP8266) has room for the strip too.
@@ -87,6 +90,14 @@ static inline void init_geometry() {
         g_star[i] = spoint16((int16_t)lroundf(160.f + r * cosf(a)), (int16_t)lroundf(120.f + r * sinf(a)));
         const float rs = (i & 1) ? 9.f : 22.f;
         g_star_s[i] = spoint16((int16_t)lroundf(160.f + rs * cosf(a)), (int16_t)lroundf(24.f + rs * sinf(a)));
+    }
+    for (int i = 0; i < 32; ++i) {
+        const float a = i * 2 * k_pi / 32;
+        g_circ8[i] = spoint16((int16_t)lroundf(58.f + 8.f * cosf(a)), (int16_t)lroundf(58.f + 8.f * sinf(a)));
+    }
+    for (int i = 0; i < 128; ++i) {
+        const float a = i * 2 * k_pi / 128;
+        g_circ100[i] = spoint16((int16_t)lroundf(160.f + 100.f * cosf(a)), (int16_t)lroundf(120.f + 100.f * sinf(a)));
     }
 }
 
@@ -275,6 +286,33 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         bmp.fill(bmp.bounds(), white);
         ctx.run("gfx3", dc.name, "", [&] { dc.fn(bmp); });
         image(dc.name, "", [&] { dc.fn(bmp); });
+    }
+    // aa: the cell rasterizer. Circles are polygons here (2.x's numbers are
+    // aa_filled_arc); the star has no 2.x aa_ equivalent (2.x's canvas fills it).
+    {
+        struct aa3_case {
+            const char* name;
+            const spoint16* pts;
+            size_t n;
+            fill_rule rule;
+        };
+        const aa3_case cases[] = {
+            {"filled circle r8", g_circ8, 32, fill_rule::non_zero},
+            {"filled circle r100", g_circ100, 128, fill_rule::non_zero},
+            {"filled polygon star 10pt", g_star, 10, fill_rule::non_zero},
+            {"filled polygon star 10pt evenodd", g_star, 10, fill_rule::even_odd},
+        };
+        static draw_cache cache(default_allocator());
+        for (const aa3_case& c : cases) {
+            const const_spath16 path(c.n, c.pts);
+            bmp.fill(bmp.bounds(), white);
+            ctx.run("aa", c.name, "aa", [&] { (void)draw::filled_polygon(bmp, path, k_ink, c.rule); });
+            bmp.fill(bmp.bounds(), white);
+            ctx.run("aa", c.name, "aa+cache", [&] { (void)draw::filled_polygon(bmp, path, k_ink, c.rule, &cache); });
+            image(c.name, "aa", [&] { (void)draw::filled_polygon(bmp, path, k_ink, c.rule); });
+        }
+        bmp.fill(bmp.bounds(), white);
+        ctx.run("aa", "filled polygon star 10pt alpha", "aa+cache", [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_half_ink, fill_rule::non_zero, &cache); });
     }
     {
         // through a surface: offset and clipped to a 200x150 window

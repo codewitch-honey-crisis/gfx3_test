@@ -9,6 +9,14 @@
 #include "gfx_target.hpp"
 
 namespace gfx {
+/// How the inside of a self-intersecting or multi-contour shape is decided.
+enum struct fill_rule {
+    /// Inside where the winding number is non-zero.
+    non_zero = 0,
+    /// Inside where the number of crossings is odd.
+    even_odd
+};
+
 namespace helpers {
 // the area a draw may touch: the destination's bounds, cropped by clip if given.
 // returns false when nothing is left.
@@ -405,6 +413,10 @@ class solid_writer final {
     // false if nothing can be drawn (fully clipped, transparent, or no palette)
     bool visible() const { return m_visible; }
     const srect16& clip() const { return m_clip; }
+    // the color in the destination's pixel type, made opaque
+    const dpx& color() const { return m_px; }
+    // the color's alpha, 0..255
+    uint8_t alpha() const { return m_alpha; }
     // a horizontal run, endpoints in either order, inclusive
     gfx_result hline(int xa, int xb, int y) {
         if (!m_visible || y < m_clip.y1 || y > m_clip.y2) return gfx_result::success;

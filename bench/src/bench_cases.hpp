@@ -352,6 +352,25 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                 image(ac.name, "aa", [&] { ac.aa(bmp, nullptr); });
                 image(ac.name, "canvas", [&] { ac.cv(cvs); });
             }
+            // filled polygons: 2.x has no aa_ polygon fill, so only its canvas
+            // (gfx3 times draw::filled_polygon under the same names)
+            const struct {
+                const char* name;
+                bool even_odd;
+            } polys[] = {{"filled polygon star 10pt", false}, {"filled polygon star 10pt evenodd", true}};
+            for (const auto& pc : polys) {
+                auto fill_star = [&] {
+                    cv_fill(cvs);
+                    cvs.fill_rule(pc.even_odd ? fill_rule::even_odd : fill_rule::non_zero);
+                    cvs.move_to(g_starf[0]);
+                    for (int i = 1; i < 10; ++i) cvs.line_to(g_starf[i]);
+                    cvs.close_path();
+                    cvs.render();
+                };
+                bmp.fill(bmp.bounds(), white);
+                ctx.run("aa", pc.name, "canvas", fill_star);
+                image(pc.name, "canvas", fill_star);
+            }
         }
     }
 

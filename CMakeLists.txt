@@ -21,6 +21,7 @@ add_executable(gfx3_test
     src/test_iterators.cpp
     src/test_memory.cpp
     src/test_progmem.cpp
+    src/test_draw_raster.cpp
 )
 
 if(MSVC)

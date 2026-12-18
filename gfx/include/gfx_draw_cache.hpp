@@ -1,0 +1,158 @@
+#ifndef GFX_DRAW_CACHE_HPP
+#define GFX_DRAW_CACHE_HPP
+/// @file gfx_draw_cache.hpp
+/// draw_cache: scratch memory for the anti-aliased draws (rasterizer cells
+/// and, later, the gradient table). A draw never allocates on its own; it
+/// works in the cache it is given, or in a small stack buffer when it is given
+/// none. A cache only buys speed: when a shape doesn't fit, the rasterizer
+/// splits it into bands, so every draw succeeds with any cache.
+///
+/// Ways to build one:
+/// - Over a fixed buffer: never grows. `draw_cache c(buf, sizeof(buf));`
+/// - With its own storage: `static static_draw_cache<4096> c;` (a global, a
+///   class member, or on a stack that can afford it).
+/// - Over an allocator: grows when a shape needs more, up to an optional limit,
+///   and keeps its memory between draws. `draw_cache c(default_allocator());`
+///   Any gfx_memory allocator works, such as an arena over a static buffer.
+/// - A buffer first, then an allocator: small shapes never touch the allocator.
+///
+/// high_water() is the most memory any one draw wanted. A cache at least that
+/// big draws those shapes without banding.
+///
+/// A cache serves one draw at a time; it is not thread safe.
+#include "gfx_memory.hpp"
+
+namespace gfx {
+/// The stack buffer the anti-aliased draws use when they are given no cache,
+/// in bytes. Every draw works with it; larger shapes are drawn in more bands.
+#ifndef GFX_DRAW_CACHE_STACK_SIZE
+#define GFX_DRAW_CACHE_STACK_SIZE 512
+#endif
+
+/// Scratch memory for the anti-aliased draws. See gfx_draw_cache.hpp.
+class draw_cache {
+    allocator* m_alloc;  // grows through this; null when fixed
+    uint8_t* m_first;    // the caller's buffer, if any (never freed)
+    size_t m_first_size;
+    uint8_t* m_data;  // the current block: m_first, or one from m_alloc
+    size_t m_size;
+    size_t m_max;  // growth limit in bytes (0: none)
+    size_t m_high_water;
+
+    bool owns_block() const { return m_data != nullptr && m_data != m_first; }
+    void free_block() {
+        if (owns_block()) m_alloc->deallocate(m_alloc->state, m_data, m_size);
+        m_data = m_first;
+        m_size = m_first ? m_first_size : 0;
+    }
+    static uint8_t* aligned(void* p, size_t* size) {
+        if (p == nullptr) {
+            *size = 0;
+            return nullptr;
+        }
+        const uintptr_t a = helpers::align_up(uintptr_t(p), max_align);
+        const size_t pad = size_t(a - uintptr_t(p));
+        *size = (a == 0 || pad > *size) ? 0 : *size - pad;
+        return *size ? (uint8_t*)a : nullptr;
+    }
+
+   public:
+    /// Constructs a cache over a fixed buffer. It never grows; shapes that
+    /// don't fit are drawn in bands.
+    /// @param buffer the memory (any alignment; it is aligned to max_align inside)
+    /// @param size the buffer's size in bytes
+    draw_cache(void* buffer, size_t size) : m_alloc(nullptr), m_first(nullptr), m_first_size(size), m_data(nullptr), m_size(0), m_max(0), m_high_water(0) {
+        m_first = aligned(buffer, &m_first_size);
+        m_data = m_first;
+        m_size = m_first_size;
+    }
+    /// Constructs a cache that takes its memory from an allocator, which must
+    /// outlive it. It grows when a shape needs more, up to max_size, and keeps
+    /// its memory between draws (release() returns it). If the allocator
+    /// fails, the shape is drawn in bands in whatever the cache already has.
+    /// @param alloc the allocator
+    /// @param initial_size bytes to allocate now (0: on first use)
+    /// @param max_size the most it may grow to (0: no limit)
+    explicit draw_cache(allocator& alloc, size_t initial_size = 0, size_t max_size = 0)
+        : m_alloc(&alloc), m_first(nullptr), m_first_size(0), m_data(nullptr), m_size(0), m_max(max_size), m_high_water(0) {
+        if (initial_size != 0) (void)reserve(initial_size);
+    }
+    /// Constructs a cache that uses a caller buffer first and takes memory
+    /// from an allocator only when a shape doesn't fit in it.
+    /// @param buffer the first memory to use (never freed by the cache)
+    /// @param size the buffer's size in bytes
+    /// @param alloc the allocator for anything bigger
+    /// @param max_size the most it may grow to (0: no limit)
+    draw_cache(void* buffer, size_t size, allocator& alloc, size_t max_size = 0)
+        : m_alloc(&alloc), m_first(nullptr), m_first_size(size), m_data(nullptr), m_size(0), m_max(max_size), m_high_water(0) {
+        m_first = aligned(buffer, &m_first_size);
+        m_data = m_first;
+        m_size = m_first_size;
+    }
+    draw_cache(const draw_cache&) = delete;
+    draw_cache& operator=(const draw_cache&) = delete;
+    /// Returns any memory taken from the allocator.
+    ~draw_cache() { free_block(); }
+
+    /// The cache's memory, aligned to max_align (null when it has none yet).
+    void* data() const { return m_data; }
+    /// The size of data() in bytes.
+    size_t size() const { return m_size; }
+    /// True if the cache can take more memory from an allocator.
+    bool can_grow() const { return m_alloc != nullptr && (m_max == 0 || m_size < m_max); }
+    /// The most bytes any one draw wanted (whether it got them or not).
+    size_t high_water() const { return m_high_water; }
+    /// Records that a draw wanted bytes, for high_water(). reserve() does this.
+    void note_wanted(size_t bytes) {
+        if (bytes > m_high_water) m_high_water = bytes;
+    }
+    /// Makes size() at least bytes if it can, growing through the allocator.
+    /// The contents are not kept. Growing is capped by the cache's limit; a
+    /// fixed cache never grows.
+    /// @return true if size() is now at least bytes
+    bool reserve(size_t bytes) {
+        note_wanted(bytes);
+        if (bytes <= m_size) return true;
+        if (m_alloc == nullptr) return false;
+        size_t want = bytes;
+        if (m_max != 0) {
+            if (m_size >= m_max) return false;
+            if (want > m_max) want = m_max;
+        }
+        // contents don't matter: free first, so the allocator can reuse the space
+        free_block();
+        void* const p = m_alloc->allocate(m_alloc->state, want, max_align);
+        if (p == nullptr) {
+            // keep what can still be had: the caller's buffer (free_block put it back)
+            return bytes <= m_size;
+        }
+        if (m_first != nullptr && want <= m_first_size) {
+            // never trade the caller's buffer for something no bigger
+            m_alloc->deallocate(m_alloc->state, p, want);
+            return bytes <= m_size;
+        }
+        m_data = (uint8_t*)p;
+        m_size = want;
+        return bytes <= m_size;
+    }
+    /// Returns memory taken from the allocator (keeping a caller buffer).
+    void release() { free_block(); }
+};
+
+/// A draw_cache with its own storage of Size bytes, for a static or global
+/// cache: `static static_draw_cache<4096> cache;`. Pass it anywhere a
+/// draw_cache is taken. It never grows. On AVR, declare it at namespace
+/// scope (or build with -fno-threadsafe-statics): a function-local static
+/// with a constructor needs __cxa_guard_acquire, which avr-libc doesn't have.
+/// @tparam Size the storage in bytes
+template <size_t Size>
+class static_draw_cache final : public draw_cache {
+    static_assert(Size >= 64, "a draw cache needs at least 64 bytes to be useful");
+    alignas(max_align) uint8_t m_storage[Size];
+
+   public:
+    /// Constructs the cache over its own storage.
+    static_draw_cache() : draw_cache(m_storage, Size) {}
+};
+}  // namespace gfx
+#endif

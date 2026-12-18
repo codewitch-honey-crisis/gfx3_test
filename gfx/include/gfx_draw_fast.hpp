@@ -21,14 +21,6 @@
 #include "gfx_math.hpp"
 
 namespace gfx {
-/// How the inside of a self-intersecting or multi-contour shape is decided.
-enum struct fill_rule {
-    /// Inside where the winding number is non-zero.
-    non_zero = 0,
-    /// Inside where the number of crossings is odd.
-    even_odd
-};
-
 namespace helpers {
 // A box of W x H pixels whose corners are quarters of a cw x ch ellipse
 // (cw <= W, ch <= H). cw = W and ch = H is an ellipse; smaller corners make a

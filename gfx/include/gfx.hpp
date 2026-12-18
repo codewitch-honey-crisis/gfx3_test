@@ -15,4 +15,6 @@
 #include "gfx_draw_common.hpp"
 #include "gfx_draw_fast.hpp"
 #include "gfx_draw_copy.hpp"
+#include "gfx_draw_cache.hpp"
+#include "gfx_draw_raster.hpp"
 #endif

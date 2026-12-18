@@ -1,4 +1,4 @@
-# gfx 3.0 handoff (2026-12-18, sessions 2-5)
+# gfx 3.0 handoff (2026-12-18, sessions 2-6)
 
 ## Repositories
 
@@ -20,10 +20,10 @@ cmake -S . -B build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build build_pg
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr
 ```
 
-Expect 75 tests, 191,186 checks, 0 failures in both builds, and `19 passed, 0 failed.` from the AVR test.
+Expect 83 tests, 191,430 checks, 0 failures in both builds, and `21 passed, 0 failed.` from the AVR test (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
-- **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang), pip.
+- **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
 - **Blocked:** the PlatformIO registry, so no PIO builds here; the user runs the device envs. Downloading the xtensa-lx106 toolchain from GitHub releases was refused. ESP8266 code was checked as a 32-bit host build against stub Arduino/pgmspace headers instead (stubs not committed; easy to rewrite: `Serial.printf`, `ESP.getMaxFreeBlockSize()`, `ESP.getCpuFreqMHz()`, `micros64()`, `yield()`, `memcpy_P`, `pgm_read_byte/word/dword`).
 
 ## Where it stands
@@ -33,13 +33,39 @@ What the cloud workspace allowed in session 5:
 | 0 Harness | Done. |
 | 1 Core, positioning, pixel, color, palette, target, bitmap, surface | Done. |
 | 1b `gfx_math.hpp` | Done. |
-| 2 Allocators + draw_cache | Allocators done (session 4, `gfx_memory.hpp`). `draw_cache` not started. |
+| 2 Allocators + draw_cache | Done: allocators (session 4, `gfx_memory.hpp`), `draw_cache` + `static_draw_cache` (session 6, `gfx_draw_cache.hpp`). |
 | 3a `draw::fast_*` | Done, including arcs and `draw::copy`. Scaled blits wait for the texture paint. |
 | PROGMEM | Done (session 5): flash-aware bitmaps, palettes, paths and `progmem_stream`; gfx's tables in flash; far flash and 32-bit offsets on 8-bit AVR. |
-| 3b Common rasterizer, paints, AA draws, path_builder, fonts, images | Not started. |
+| 4 Cell rasterizer, solid paint | Done for polygons (session 6, `gfx_draw_raster.hpp`): `draw::rasterize` over edge sources, `draw::filled_polygon`. Shape generators (ellipse, arc, rounded rect) not started. |
+| 5+ AA strokes, paints, path_builder, fonts, images | Not started. |
 | Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop, ESP32 and ESP8266 (ESP-01, sram group only), with collatable CSV. The user considers perf good for now (end of session 5). |
 
-Tests: 75 tests, 191,186 checks, 0 failures (session 5), in the normal build, with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, and as a 32-bit ESP8266-flavored build. `test_avr/run.sh`: 19 checks pass on an ATmega1284 in simavr. The gfx headers have no warnings on:
+Currently: [build] C:\Users\gazto\Documents\gfx3_test\gfx\include\gfx_draw_cache.hpp(151,1): warning C4324: 'gfx::static_draw_cache<256>': structure was padded due to alignment specifier [C:\Users\gazto\Documents\gfx3_test\build\gfx3_test.vcxproj]
+[build]   (compiling source file '../src/test_draw_raster.cpp')
+[build]       C:\Users\gazto\Documents\gfx3_test\gfx\include\gfx_draw_cache.hpp(151,1):
+[build]       the template instantiation context (the oldest one first) is
+[build]           C:\Users\gazto\Documents\gfx3_test\src\test_draw_raster.cpp(98,28):
+[build]           see reference to class template instantiation 'gfx::static_draw_cache<256>' being compiled
+[build]   
+[build] C:\Users\gazto\Documents\gfx3_test\gfx\include\gfx_draw_cache.hpp(151,1): warning C4324: 'gfx::static_draw_cache<64>': structure was padded due to alignment specifier [C:\Users\gazto\Documents\gfx3_test\build\gfx3_test.vcxproj]
+[build]   (compiling source file '../src/test_draw_raster.cpp')
+[build]       C:\Users\gazto\Documents\gfx3_test\gfx\include\gfx_draw_cache.hpp(151,1):
+[build]       the template instantiation context (the oldest one first) is
+[build]           C:\Users\gazto\Documents\gfx3_test\src\test_draw_raster.cpp(319,27):
+[build]           see reference to class template instantiation 'gfx::static_draw_cache<64>' being compiled
+[build]   
+
+And a performance regression on both the esp32 and esp32s3
+sram	filled rectangle 200x40 alpha		1.02 ms	1.60 ms	0.64x
+draw	filled rectangle 200x150 alpha		3.83 ms	5.98 ms	0.64x
+(still important, but of lesser import:)
+filled ellipse 200x150 alpha		3.26 ms	4.81 ms	0.68x
+sram	filled ellipse 120x40 alpha		564.1 us	792.4 us	0.71x
+
+We need to resolve all these above first.
+
+
+Tests: 83 tests, 191,430 checks, 0 failures (session 6), in the normal build, with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, and as a 32-bit ESP8266-flavored build. `test_avr/run.sh`: 21 checks pass on an ATmega1284 in simavr. The gfx headers have no warnings on:
 - gcc Release
 - clang -Wpedantic
 - ASan/UBSan
@@ -275,17 +301,41 @@ non-copyable, and returns null on failure.
 - **PSRAM:** `esp32-s3-devkitc-1` has no PSRAM by default. Octal PSRAM needs `board_build.arduino.memory_type = qio_opi` plus `-DBOARD_HAS_PSRAM`; quad PSRAM needs `qio_qspi`. Without PSRAM, 2.x's canvas ran out of heap in the `aa` polyline case and crashed. That's a 2.x bug: plutovg's `ft_stroke_border_grow` nulls its buffers on a failed `realloc` and still returns success. It was not patched, since gfx3 drops plutovg.
 - **`copy scroll 300x40 within`:** 78.4 µs (2.x) vs 1.21 ms (gfx3), 0.06×. 2.x copies rows with `memcpy`; gfx3 used `memmove` for every row. The S3's `memmove` looks far slower (about 20 MB/s, likely the ROM newlib byte loop; unconfirmed). `draw::copy`'s same-type row path and `copy_bits` now use `memcpy` unless a row's source and destination really overlap (a sideways scroll within one row). Desktop is unchanged; ASan is clean on the overlap tests. Rerun on the S3 to confirm.
 
+## Session 6
+
+**Decisions (user):** build `draw_cache` and the rasterizer together, the rasterizer as its first client. `draw_cache` is one non-template type. The rasterizer is **written fresh** (not ported from plutovg-ft-raster). When an allocator-backed cache can't grow, the draw **falls back to banding**. "Overloads for static caches" just meant `static_draw_cache<N>`; there are no other overloads.
+
+**`draw_cache` (`gfx_draw_cache.hpp`):** over a fixed buffer; over an allocator (`initial`, `max`; keeps its memory; `release()`); a buffer first, then an allocator; `static_draw_cache<Size>` with its own aligned storage. `reserve(bytes)` doesn't keep contents (it frees before allocating) and records `high_water()`. A cache too small to use (under 16 bytes) means the draw uses the stack buffer (`GFX_DRAW_CACHE_STACK_SIZE`, 512).
+
+**Rasterizer (`gfx_draw_raster.hpp`):** see the plan's "Coverage" section for the design. The key points:
+- `helpers::raster_cells` holds one band and tile's cells: per-row sorted lists, 12-byte cells, `uint16_t` indexes (at most 65,534 cells per band).
+- `line()` steps rows and `row()` steps cells, each with an exact quotient and remainder. That makes every boundary crossing a pure function of the edge, which is why banded, tiled and clipped output is identical. Keep it that way when touching it: any new clipping or jump must compute crossings from the same origin with the same floor.
+- `raster_run` picks the band height from `raster_estimate_sink` (Manhattan cells per edge, halved), halves on overflow, tiles at one row, and doubles after a band that used under a quarter of its cells.
+- `raster_sweep` turns cells into runs for a renderer with `solid(x, y, len, alpha)` and `cover(x, y, len, cov*)`. `solid_span_renderer` maps those onto `solid_writer`/`blend_row`; a write-only destination gets coverage ≥ 128 drawn opaque.
+- `polygon_edges<Path>` is the first edge source (`const_spath16` and `progmem_spath16`).
+- `fill_rule` moved from `gfx_draw_fast.hpp` to `gfx_draw_common.hpp`. `solid_writer` gained `color()` and `alpha()`.
+
+**Tests (8 new):** `draw_cache_fixed`, `draw_cache_allocator`, `raster_square_matches_fast`, `raster_coverage_is_area` (coverage sums to area; hypotenuse pixels half covered), `raster_fill_rules_and_holes` (custom two-contour edge source), `raster_identical_with_any_cache` (16 B to unlimited, stack, clipped, four shapes, both rules), `raster_offscreen_matches_shifted`, `raster_rgb565_and_alpha`. The AVR test adds two checks: a PROGMEM triangle and an even-odd star, with the stack buffer and a 64-byte cache, against a hash from the desktop build.
+
+**Checked:** gcc Release, clang `-Wpedantic`, ASan/UBSan, `GFX_NO_FLOATING_POINT`, `-Wconversion -Wsign-conversion` (gcc and clang; headers clean, old warnings in `test_draw_fast.cpp` and htcw_bits), `GFX_STRICT` (only test code ignoring results), `-m32`, `GFX_PROGMEM_EMULATE`, AVR in simavr. Cortex-M0 `-Os`: `__aeabi_lmul`/`uldivmod` appear only at the band-jump fallback in `raster_cells::line`. Not built with MSVC or xtensa.
+
+**Bench (desktop, gcc, `BENCH_FILTER=aa`):** gfx3 `filled_polygon` vs 2.x `aa_filled_arc`:
+- **Filled circle r8 (32-pt polygon):** 1.04× with no cache, 1.11× with one.
+- **Filled circle r100 (128-pt polygon):** 2.8× and 5.4×.
+- **Star:** 23.9 µs (15.9 cached) vs 2.x canvas 28.9 µs.
+
+Without a cache, big shapes band in 512 bytes (r100: 21 µs vs 11 µs cached). New cases are in the `aa` group of both programs; gfx2 adds canvas-only star fills under the same names.
+
 ## Next steps
 
-Perf is good for now (the user, end of session 5). Next is new work:
-
-1. **Phase 2: `draw_cache`.** The allocators are done. It holds rasterizer cells, the coverage scanline and the gradient table; it's built over a fixed buffer (bands when full), over an allocator (grows), or not at all (a small stack buffer). See the plan's "Caches" and "Stack budget".
-2. **Phase 4: the cell rasterizer behind `draw::rasterize`.** Edge sources (preflattened contours, and generators for ellipses, arcs and rounded rectangles), span output, the fast paths (solid runs to `fill_packed`, partial spans to `blend_row`, stack cells for small shapes) and banding. Use `math::fixed` and the `fx_` functions; don't add new local fixed-point helpers. Bench each routine against its 2.x `aa_` case.
-3. **Then** the AA integer overloads with strokes as pieces, then paints (fixed-point matrix), per the plan's phase list. Update that list as phases land.
+1. **Phase 4 remainder: shape generators as edge sources.** Ellipse, arc (pie) and rounded rectangle, generating edges on demand (no point array) and walked again per band. Then the AA `filled_ellipse`, `filled_rounded_rectangle` and `filled_arc` on `draw::rasterize`, benched against their 2.x `aa_` cases (the `aa` group's circle cases switch from polygons to the generator).
+2. **Phase 5:** AA strokes as pieces (segment quads, join wedges, caps) under non-zero, then `line`, `polyline`, `polygon`, `ellipse`, `arc` and `rounded_rectangle` strokes. The 2.x bars: line w1 290x190 70 µs, polyline 127 µs, star stroke 48 µs (desktop).
+3. **Then** paints (fixed-point matrix, gradients, textures) per the plan's phase list. Update that list as phases land.
 4. Ask before big design changes; the user wants to talk through the texture and gradient APIs (adapted from 2.x's vector code, no required floats).
+5. **Possible rasterizer perf work, if devices show it:** the per-row divides in `row()` (two `udivmod` per row an edge crosses cells in; M0 has no divide instruction), the estimate pre-pass for tiny shapes, and keeping a per-row insertion hint for right-to-left edges.
 
 When convenient, not blocking:
-- **Device runs:** `gfx2-esp01_1m` / `gfx3-esp01_1m` (never collated yet), and the S3 with PSRAM enabled (`board_build.arduino.memory_type = qio_opi`, `-DBOARD_HAS_PSRAM`) to confirm the scroll fix. Rerun the Core2 if its "new" run predates session 4.
+- **Device runs:** the new `aa` cases on the Core2 and S3 (filled polygon/circle; the cache variant uses the heap), `gfx2-esp01_1m` / `gfx3-esp01_1m` (never collated yet), and the S3 with PSRAM enabled (`board_build.arduino.memory_type = qio_opi`, `-DBOARD_HAS_PSRAM`) to confirm the scroll fix. Rerun the Core2 if its "new" run predates session 4.
 - **Perf leftovers:** the quarter arc outline (0.71× on the Core2; walk only the quadrant's rows for `quad` sectors), translucent fills (0.92–0.99×), and the `convert rgba8888 over rgb565` regression on Xtensa (290 → 320 µs).
 - **gfx 2.x:** `gfx2_ega_progmem_fix.patch` was handed to the user. If a fixed 2.x (2.11.10) is published, bump `[gfx2] lib_deps` in `bench/esp32/platformio.ini` and drop the EGA skip in `bench/src/bench_cases.hpp`. The plutovg stroker's out-of-memory bug was not patched, since gfx3 drops plutovg.
 - **htcw_io, when it's open for changes:** see the plan's "Notes for htcw_io" (64 KB limits in `const_buffer_stream`, move `progmem_stream` there, move text encoding there when fonts land).
