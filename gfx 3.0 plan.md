@@ -66,7 +66,7 @@ The name says which family a routine is in, not which geometry type it takes. Th
 
 | Family | Names | Edges | Color | Geometry | Machinery |
 | --- | --- | --- | --- | --- | --- |
-| fast | `fast_point`, `fast_line`, `fast_rectangle`, `fast_filled_rectangle`, `fast_ellipse`, `fast_filled_ellipse`, `fast_rounded_rectangle`, `fast_filled_rounded_rectangle`, `fast_polygon`, `fast_polyline`, `fast_filled_polygon` | aliased | one color, any pixel type | integer: `spoint16`, `srect16`, `const_spath16` | direct runs through `fill`/`point`; no rasterizer, no cache, no allocation |
+| fast | `fast_point`, `fast_line`, `fast_rectangle`, `fast_filled_rectangle`, `fast_ellipse`, `fast_filled_ellipse`, `fast_arc`, `fast_filled_arc`, `fast_rounded_rectangle`, `fast_filled_rounded_rectangle`, `fast_polygon`, `fast_polyline`, `fast_filled_polygon` | aliased | one color, any pixel type | integer: `spoint16`, `srect16`, `const_spath16` | direct runs through `fill`/`point`; no rasterizer, no cache, no allocation |
 | unqualified | `line`, `rectangle`, `ellipse`, `arc`, `rounded_rectangle`, `polygon`, `polyline`, `path`, and the `filled_` pairs | anti-aliased | any paint: color, gradient, texture | integer and float overloads | shared coverage, paint and composite |
 
 The rasterizer behind the unqualified family is a hybrid: the cell rasterizer for fills and long strokes, and the band-limited 2.x distance field for short strokes and joins. Output is close to the SVG rules, not pixel-exact.
@@ -89,6 +89,20 @@ Phase 1 delivers the value types and the bitmap, plus tests for clear, fill and 
 - `line_cap`, `line_join` and `fill_rule` stay, but move to the draw headers when they land. `stroke_style` becomes fixed point at the `draw_common` level.
 - **Preprocessor names drop `HTCW_`.** Every gfx3 define is `GFX_*`: `GFX_CORE_HPP`, `GFX_VERSION_MAJOR`, `GFX_BIG_ENDIAN`, and so on. The only `HTCW_*` names left are the ones htcw\_bits itself reads (`HTCW_BIG_ENDIAN`, `HTCW_LITTLE_ENDIAN`, `HTCW_MAX_WORD`). gfx\_core forwards the `GFX_` endian overrides to those, so users never set an `HTCW_` define for gfx.
 - Floating point is assumed by default. Defining `GFX_NO_FLOATING_POINT` compiles out every public float API. That covers `channelr` and the other float pixel accessors and constructors, float blend overloads, `pointf`/`rectf`/`pathf`, `matrix`, `path_builder`, the float overloads of the draw routines, and float gradient and texture constructors. The integer and fixed-point core (`fast_*`, the integer overloads and `gfx_draw_common`) is unaffected, because it never uses floats.
+
+### Math (`gfx_math.hpp`)
+
+All the arithmetic that isn't specific to one module lives in `gfx::math`, so there is one copy in flash.
+
+- **Integer helpers:** `clamp`, `abs`, `trunc_div`, `floor_div`, `ceil_div`, `round_div`, `mul_div` (a rounded a·b/c in a wider type) and `isqrt`.
+- **Fixed point on plain integers**, with the fraction bits as a template argument: `fx_one`, `fx_half`, `fx_from_int`, `fx_floor`, `fx_ceil`, `fx_round`, `fx_frac`, `fx_mul`, `fx_div`, `fx_rescale<From, To>`, `fx_lerp` and `fx_sqrt`, plus the float conversions (compiled out by `GFX_NO_FLOATING_POINT`). The pixel conversions and the fast draws use these.
+- **`fixed<T, Frac>`**, a value type built on those functions, with operators and explicit conversions between precisions. Aliases: `fixed16_16`, `fixed24_8` and `ufixed16`. It is meant for the anti-aliased overloads and public geometry.
+- **Trig in whole degrees:** `sin_deg` and `cos_deg`, scaled by 32767. They use the 2.x/LVGL table, stored once as an inline variable.
+- **Rounding is chosen for code size.** Fixed-point results round halves up with one add and a shift, and have no sign branch. Integer division rounds halves away from zero.
+- **No 64-bit divides on the hot paths.** They are a slow library call on ESP32 and other 32-bit MCUs.
+  - Where the operand width is known at compile time, `uint_for_bits<N>` picks 32-bit math. Channel blends, `channel8` and the palette distance do this, so they never divide in 64 bits for channels of 24 bits or less.
+  - Elsewhere, the division helpers check at run time and divide in 32 bits when the operands fit.
+  - Compositing over an opaque background normalizes with a shift. Over a translucent background, the weights drop to Q12 so the divide is a 32-bit one.
 
 ### Positioning (`gfx_positioning.hpp`)
 
@@ -403,7 +417,12 @@ Each phase ends with green tests in `gfx3_test` on your Windows machine and on L
 0. **Harness (done).** Bare CMake project with `gfx/` as its own subproject (target `htcw_gfx`), fetching `htcw_io` 1.4.9 and with it `htcw_bits` 1.4.7. It has a heap-free `TEST`/`CHECK` runner and a gfx-independent `.bmp` writer for output images. It builds warning-free under `-Wall -Wextra` on gcc and clang. MSVC uses `/W4 /Zc:__cplusplus`, which still needs a first run on your machine.
 1. **Core, positioning, pixel, palette, bitmap (done: 19 tests, 226 checks, clean on gcc and clang).** Covers everything in the Phase 1 design section. *Exit:* the pinned-layout table passes, and `clear`, `fill` and `point` pass at every listed bit depth and endianness, with output images.
 2. **Allocators and cache.** `allocator`, `arena_allocator`, `fixed_pool_allocator`, `buffer_allocator` and `draw_cache`. *Exit:* unit tests, including exhaustion behavior.
-3. **Fast draws (done: 11 tests, about 4,700 checks, clean on gcc, clang -Wpedantic, ASan/UBSan and -Wconversion).** `fast_point`, `fast_line`, `fast_rectangle`, `fast_filled_rectangle`, `fast_ellipse`, `fast_filled_ellipse`, `fast_rounded_rectangle`, `fast_filled_rounded_rectangle`, `fast_polygon`, `fast_polyline` and `fast_filled_polygon`, on any draw destination including surfaces. Every pixel is written once, so translucent colors never double-blend, and a clipped draw matches the unclipped one inside the clip. Still to come: `fast_arc`/`fast_filled_arc`, bitmap blits and copy.
+3. **Fast draws (done except blits: 17 tests, about 9,600 checks, plus 5 `gfx_math` tests; clean on gcc, clang -Wpedantic, ASan/UBSan, `GFX_NO_FLOATING_POINT`, -Wconversion and MSVC /W4).** `fast_point`, `fast_line`, `fast_rectangle`, `fast_filled_rectangle`, `fast_ellipse`, `fast_filled_ellipse`, `fast_arc`, `fast_filled_arc`, `fast_rounded_rectangle`, `fast_filled_rounded_rectangle`, `fast_polygon`, `fast_polyline` and `fast_filled_polygon` work on any draw destination, including surfaces. Every pixel is written once, so translucent colors never double-blend, and a clipped draw matches the unclipped one inside the clip.
+   - Arcs take start and end angles in whole degrees, like 2.x `aa_arc`: 0 is east and they sweep clockwise. A sweep of 0 or less draws nothing; 360 or more draws the whole ellipse.
+   - On an ellipse the angles are parametric, as in SVG and canvas.
+   - A pixel belongs to an arc when its center is in [start, end), so arcs that split 360° tile the ellipse exactly.
+   - `fast_filled_arc` is a pie wedge. A ring segment waits for the AA stroke.
+   - Still to come: bitmap blits and copy.
 4. **Common rasterizer and solid paint.** The extracted 24.8 raster, span output, the compositor with fast paths, and banding under a deliberately tiny cache. *Exit:* `filled_polygon` with non-zero and even-odd fill, holes, and identical output from a 512-byte cache and a large one.
 5. Anti-aliased integer overloads on the common pipeline. Exit: reference-image tests in gfx3\_test, with each routine’s coverage source chosen from gfx\_bench timings.
 6. `path_builder`, flattening, the stroker and the float overloads. Includes dashes, joins, caps and the matrix.
@@ -419,6 +438,8 @@ Each phase ends with green tests in `gfx3_test` on your Windows machine and on L
 - [x] Coverage source per anti-aliased routine: the hybrid is decided (cells for fills and long strokes, distance field for short strokes and joins). The cut-over points, such as line length, are set from gfx\_bench timings when the rasterizer lands.
 - [x] 18-bit: aliases keep their 2.x meaning (`rgb_pixel<18>` is packed). The panel layout is the `rgb666_pixel` helper, built from `channel_traits` with `nop` padding.
 - [x] Float APIs, `channelr` included, stay on by default. `GFX_NO_FLOATING_POINT` removes them.
+- [x] Arcs take start and end angles in whole degrees, with the 2.x `aa_arc` convention: 0 is east, they sweep clockwise, and the bounding rectangle is any size (an ellipse). There are no 2.x flipped-corner quarter arcs.
+- [x] Fixed-point and integer math lives in `gfx_math.hpp`, as free `fx_` functions plus a `fixed<T, Frac>` type. Flash size and avoiding 64-bit divides come before exact rounding.
 - [ ] Coordinates stay 16-bit (`size16`, `srect16`). Is any target bigger than 32767 px on a side?
 - [ ] Library name and versioning: does `htcw_gfx` 3.0 replace 2.x in the same repo on a branch, or go in a new repo?
 - [ ] Classic ESP32 (Core2) is measured. Run `gfx_bench` on S3, C3/C6 and P4 later, to set the per-target thresholds.

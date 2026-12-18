@@ -18,6 +18,7 @@
 /// Rectangles are inclusive (x2,y2 is the last pixel). Lines are given as a
 /// rectangle from (x1,y1) to (x2,y2), or as two points.
 #include "gfx_draw_common.hpp"
+#include "gfx_math.hpp"
 
 namespace gfx {
 /// How the inside of a self-intersecting or multi-contour shape is decided.
@@ -29,21 +30,6 @@ enum struct fill_rule {
 };
 
 namespace helpers {
-// floor(sqrt(v))
-inline uint32_t isqrt64(uint64_t v) {
-    uint64_t res = 0, bit = uint64_t(1) << 62;
-    while (bit > v) bit >>= 2;
-    while (bit != 0) {
-        if (v >= res + bit) {
-            v -= res + bit;
-            res = (res >> 1) + bit;
-        } else {
-            res >>= 1;
-        }
-        bit >>= 2;
-    }
-    return uint32_t(res);
-}
 // A box of W x H pixels whose corners are quarters of a cw x ch ellipse
 // (cw <= W, ch <= H). cw = W and ch = H is an ellipse; smaller corners make a
 // rounded rectangle. A pixel is inside when its center is inside the
@@ -67,9 +53,9 @@ struct round_shape {
         // t = 2ry+1-ch. With 8 fraction bits: d^2 * 65536 <= cw^2 * 65536 - s^2
         const int t = 2 * ry + 1 - ch;
         const uint64_t at = uint64_t(t < 0 ? -t : t);
-        const uint64_t s = (at * uint64_t(cw) * 256u) / uint64_t(ch);
+        const uint64_t s = math::trunc_div<uint64_t>(at * uint64_t(cw) * 256u, uint64_t(ch));
         const uint64_t lim = uint64_t(cw) * uint64_t(cw) * 65536u;
-        int d = lim > s * s ? int(isqrt64(lim - s * s) / 256u) : 0;
+        int d = lim > s * s ? int(math::isqrt(lim - s * s) >> 8) : 0;
         if (d > cw - 1) d = cw - 1;
         if ((d & 1) != ((cw - 1) & 1)) --d;
         if (d < 0) d = (cw - 1) & 1;  // keep at least the middle pixel(s)
@@ -115,18 +101,19 @@ gfx_result draw_round_shape(Writer& w, const srect16& r, int cw, int ch, bool fi
     return res;
 }
 
-// clipped Bresenham that writes whole horizontal or vertical runs at a time
+// clipped Bresenham that writes whole horizontal or vertical runs at a time.
+// last = false leaves off the end pixel, so joined segments share no pixels.
 template <typename Writer>
-gfx_result fast_line_impl(Writer& w, int x0, int y0, int x1, int y1) {
+gfx_result fast_line_impl(Writer& w, int x0, int y0, int x1, int y1, bool last = true) {
     const srect16& c = w.clip();
-    if (x0 == x1) return w.vline(x0, y0, y1);
-    if (y0 == y1) return w.hline(x0, x1, y0);
     const int dx = x1 > x0 ? x1 - x0 : x0 - x1;
     const int dy = y1 > y0 ? y1 - y0 : y0 - y1;
     const int sx = x0 < x1 ? 1 : -1;
     const int sy = y0 < y1 ? 1 : -1;
-    // ceil(a / b) for b > 0
-    auto ceil_div = [](int64_t num, int64_t den) -> int64_t { return num >= 0 ? (num + den - 1) / den : -((-num) / den); };
+    if (!last && dx == 0 && dy == 0) return gfx_result::success;
+    if (x0 == x1) return w.vline(x0, y0, last ? y1 : y1 - sy);
+    if (y0 == y1) return w.hline(x0, last ? x1 : x1 - sx, y0);
+    const int end = last ? 0 : 1;  // major steps left off the end
     gfx_result r = gfx_result::success;
     if (dx >= dy) {
         const int64_t e0 = dx / 2;
@@ -140,9 +127,9 @@ gfx_result fast_line_impl(Writer& w, int x0, int y0, int x1, int y1) {
             ihi = x0 - c.x1;
         }
         if (ilo < 0) ilo = 0;
-        if (ihi > dx) ihi = dx;
+        if (ihi > dx - end) ihi = dx - end;
         if (ilo > ihi) return gfx_result::success;
-        const int64_t k = ceil_div(int64_t(dy) * ilo - e0, dx);
+        const int64_t k = math::ceil_div<int64_t>(int64_t(dy) * ilo - e0, dx);
         int64_t e = e0 - int64_t(dy) * ilo + int64_t(dx) * k;
         int cur_y = y0 + sy * int(k);
         int run_x0 = x0 + sx * ilo;
@@ -175,9 +162,9 @@ gfx_result fast_line_impl(Writer& w, int x0, int y0, int x1, int y1) {
             ihi = y0 - c.y1;
         }
         if (ilo < 0) ilo = 0;
-        if (ihi > dy) ihi = dy;
+        if (ihi > dy - end) ihi = dy - end;
         if (ilo > ihi) return gfx_result::success;
-        const int64_t k = ceil_div(int64_t(dx) * ilo - e0, dy);
+        const int64_t k = math::ceil_div<int64_t>(int64_t(dx) * ilo - e0, dy);
         int64_t e = e0 - int64_t(dx) * ilo + int64_t(dy) * k;
         int cur_x = x0 + sx * int(k);
         int run_y0 = y0 + sy * ilo;
@@ -203,12 +190,16 @@ gfx_result fast_line_impl(Writer& w, int x0, int y0, int x1, int y1) {
     return r;
 }
 
-// x (in 24.8) where edge a-b crosses the horizontal line at ys16 (16.16)
+// x (in 24.8) where edge a-b crosses the horizontal line at ys16 (16.16),
+// which must be a pixel center (row + 0.5).
+// x = a.x + (y - a.y) * dx / dy, truncated. y - a.y is an odd number of
+// halves, k/2, so the 24.8 offset is k * dx * 128 / dy: at screen sizes that
+// fits 32 bits, and trunc_div then avoids a 64-bit divide.
 inline int32_t poly_edge_x(const spoint16& a, const spoint16& b, int32_t ys16) {
-    const int64_t ay16 = int64_t(a.y) * 65536;
+    const int64_t k = (int64_t(ys16) - math::fx_from_int<16>(int64_t(a.y))) >> 15;
     const int64_t dyv = int64_t(b.y) - a.y;
     const int64_t dxv = int64_t(b.x) - a.x;
-    return int32_t(int64_t(a.x) * 256 + ((ys16 - ay16) * dxv * 256) / (dyv * 65536));
+    return int32_t(math::fx_from_int<8>(int64_t(a.x)) + math::trunc_div<int64_t>(k * dxv * 128, dyv));
 }
 // the next crossing strictly after (last_x, last_edge) in (x, edge) order.
 // O(n) per crossing and zero storage.
@@ -218,8 +209,8 @@ inline bool poly_next_crossing(const spoint16* pts, size_t n, int32_t ys16, int3
     for (size_t i = 0; i < n; ++i) {
         const spoint16& a = pts[i];
         const spoint16& b = pts[(i + 1 == n) ? 0 : i + 1];
-        const bool a_above = int32_t(a.y) * 65536 < ys16;
-        if (a_above == (int32_t(b.y) * 65536 < ys16)) continue;
+        const bool a_above = math::fx_from_int<16>(int32_t(a.y)) < ys16;
+        if (a_above == (math::fx_from_int<16>(int32_t(b.y)) < ys16)) continue;
         const int32_t x = poly_edge_x(a, b, ys16);
         if (x < last_x || (x == last_x && int(i) <= last_edge)) continue;
         if (!found || x < *out_x || (x == *out_x && int(i) < *out_edge)) {
@@ -230,6 +221,165 @@ inline bool poly_next_crossing(const spoint16* pts, size_t n, int32_t ys16, int3
         }
     }
     return found;
+}
+
+// The angular part of an arc: the pixels of a W x H box at (x0,y0) whose
+// centers lie at a parametric angle in [start, start+sweep), 0 < sweep < 360.
+// A pixel center (u,v) relative to the box center maps to the circle point
+// (u*H, v*W), so the test is integer cross products against the start and
+// end directions: no division and no atan2. 0 = east, clockwise on screen.
+// The center pixel of an odd-sized box counts as east (angle 0), so arcs that
+// split 360 degrees between them tile the ellipse with no gaps or overlaps.
+struct ellipse_sector {
+    int x0, y0, W, H;
+    int32_t sx, sy, ex, ey;  // unit start/end directions, Q15
+    bool reflex;             // sweep > 180
+
+    ellipse_sector(int box_x, int box_y, int w, int h, int start, int32_t sweep)
+        : x0(box_x), y0(box_y), W(w), H(h), sx(math::cos_deg(start)), sy(math::sin_deg(start)),
+          ex(math::cos_deg(int((start + sweep) % 360))), ey(math::sin_deg(int((start + sweep) % 360))), reflex(sweep > 180) {}
+
+    // the circle-space position of pixel (x,y)'s center
+    void map(int x, int y, int64_t* px, int64_t* py) const {
+        *px = int64_t(2 * (x - x0) + 1 - W) * H;
+        *py = int64_t(2 * (y - y0) + 1 - H) * W;
+        if (*px == 0 && *py == 0) *px = 1;  // the center counts as east
+    }
+    // P on or clockwise of ray A (within 180 degrees), start ray included
+    static bool after(int32_t ax, int32_t ay, int64_t px, int64_t py) {
+        const int64_t c = ax * py - ay * px;
+        return c > 0 || (c == 0 && ax * px + ay * py > 0);
+    }
+    // P counterclockwise of ray B (within 180 degrees), the ray itself excluded,
+    // its opposite included
+    static bool before(int32_t bx, int32_t by, int64_t px, int64_t py) {
+        const int64_t c = bx * py - by * px;
+        return c < 0 || (c == 0 && bx * px + by * py < 0);
+    }
+    bool inside(int x, int y) const {
+        int64_t px, py;
+        map(x, y, &px, &py);
+        if (reflex) return !(after(ex, ey, px, py) && before(sx, sy, px, py));
+        return after(sx, sy, px, py) && before(ex, ey, px, py);
+    }
+    // the pixels of [lo,hi] on row y that pass a test that is monotone along a
+    // row (true on one end, false on the other). out = [a,b], empty if a > b.
+    template <bool After>
+    void half_line(int32_t dx, int32_t dy, int lo, int hi, int y, int* a, int* b) const {
+        auto test = [&](int x) {
+            int64_t px, py;
+            map(x, y, &px, &py);
+            return After ? after(dx, dy, px, py) : before(dx, dy, px, py);
+        };
+        const bool tl = test(lo), th = test(hi);
+        if (tl == th) {
+            *a = tl ? lo : 1;
+            *b = tl ? hi : 0;
+            return;
+        }
+        // find the last x whose result matches the low end's
+        int l = lo, h = hi;
+        while (h - l > 1) {
+            const int m = l + (h - l) / 2;
+            (test(m) == tl ? l : h) = m;
+        }
+        if (tl) {
+            *a = lo;
+            *b = l;
+        } else {
+            *a = h;
+            *b = hi;
+        }
+    }
+    // the runs of row y within [lo,hi] (lo <= hi) that are inside: up to two,
+    // as x pairs in out. returns how many.
+    int spans(int lo, int hi, int y, int* out) const {
+        int a1, b1, a2, b2;
+        if (!reflex) {
+            half_line<true>(sx, sy, lo, hi, y, &a1, &b1);
+            half_line<false>(ex, ey, lo, hi, y, &a2, &b2);
+            const int a = a1 > a2 ? a1 : a2, b = b1 < b2 ? b1 : b2;
+            if (a > b) return 0;
+            out[0] = a;
+            out[1] = b;
+            return 1;
+        }
+        // the complement of the convex gap [end, start)
+        half_line<true>(ex, ey, lo, hi, y, &a1, &b1);
+        half_line<false>(sx, sy, lo, hi, y, &a2, &b2);
+        const int a = a1 > a2 ? a1 : a2, b = b1 < b2 ? b1 : b2;
+        if (a > b) {
+            out[0] = lo;
+            out[1] = hi;
+            return 1;
+        }
+        int n = 0;
+        if (a > lo) {
+            out[0] = lo;
+            out[1] = a - 1;
+            n = 1;
+        }
+        if (b < hi) {
+            out[2 * n] = b + 1;
+            out[2 * n + 1] = hi;
+            ++n;
+        }
+        return n;
+    }
+};
+
+// forwards the runs of a writer that fall inside an ellipse_sector
+template <typename Writer>
+class sector_writer final {
+    Writer& m_w;
+    const ellipse_sector& m_s;
+
+   public:
+    sector_writer(Writer& w, const ellipse_sector& s) : m_w(w), m_s(s) {}
+    const srect16& clip() const { return m_w.clip(); }
+    gfx_result hline(int xa, int xb, int y) {
+        const srect16& c = m_w.clip();
+        if (y < c.y1 || y > c.y2) return gfx_result::success;
+        int lo = xa < xb ? xa : xb, hi = xa < xb ? xb : xa;
+        if (lo < c.x1) lo = c.x1;
+        if (hi > c.x2) hi = c.x2;
+        if (lo > hi) return gfx_result::success;
+        int sp[4];
+        const int n = m_s.spans(lo, hi, y, sp);
+        for (int i = 0; i < n; ++i) {
+            const gfx_result r = m_w.hline(sp[2 * i], sp[2 * i + 1], y);
+            if (r != gfx_result::success) return r;
+        }
+        return gfx_result::success;
+    }
+};
+
+// fast_arc / fast_filled_arc
+template <typename Writer>
+gfx_result fast_arc_impl(Writer& w, const srect16& bounds, int16_t start_angle, int16_t end_angle, bool filled) {
+    const int32_t sweep = int32_t(end_angle) - int32_t(start_angle);
+    if (sweep <= 0 || !w.visible()) return gfx_result::success;
+    const srect16 r = bounds.normalize();
+    const bool degenerate = r.x1 == r.x2 || r.y1 == r.y2;
+    if (sweep >= 360) {
+        if (degenerate) return w.rect(r.x1, r.y1, r.x2, r.y2);
+        return draw_round_shape(w, r, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1, filled);
+    }
+    int s = start_angle % 360;
+    if (s < 0) s += 360;
+    const ellipse_sector sec(r.x1, r.y1, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1, s, sweep);
+    sector_writer<Writer> sw(w, sec);
+    if (degenerate) {
+        // a one-pixel-wide or one-pixel-tall box is its own outline and fill
+        const srect16& c = w.clip();
+        const int y0 = r.y1 > c.y1 ? r.y1 : c.y1, y1 = r.y2 < c.y2 ? r.y2 : c.y2;
+        for (int y = y0; y <= y1; ++y) {
+            const gfx_result res = sw.hline(r.x1, r.x2, y);
+            if (res != gfx_result::success) return res;
+        }
+        return gfx_result::success;
+    }
+    return draw_round_shape(sw, r, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1, filled);
 }
 }  // namespace helpers
 
@@ -328,6 +478,51 @@ gfx_result fast_filled_ellipse(Destination& destination, const srect16& bounds, 
     return helpers::draw_round_shape(w, r, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1, true);
 }
 
+/// Draws part of the outline of the ellipse that fits a rectangle, one pixel
+/// wide: the pixels of fast_ellipse() between two angles.
+///
+/// Angles are whole degrees with 0 at east (3 o'clock), increasing clockwise
+/// on screen, as in 2.x's aa_arc. The arc sweeps clockwise from start_angle to
+/// end_angle: a sweep (end_angle - start_angle) of 0 or less draws nothing,
+/// and 360 or more draws the whole ellipse. Either angle may be negative or
+/// past 360. On an ellipse the angles are parametric, as in SVG and the
+/// canvas ellipse() call: 45 degrees is the point (rx*cos 45, ry*sin 45) from
+/// the center. On a circle that is the geometric angle.
+///
+/// A pixel belongs to the arc when its center is at an angle in
+/// [start_angle, end_angle), so arcs that split 360 degrees between them
+/// draw each pixel of the ellipse once.
+/// @param destination the draw destination
+/// @param bounds the rectangle the ellipse fits (inclusive; corners in any order)
+/// @param start_angle where the arc starts, in degrees
+/// @param end_angle where the arc ends, in degrees, clockwise from start_angle
+/// @param color the color, in any pixel type
+/// @param clip optional clipping rectangle
+template <typename Destination, typename PixelType>
+gfx_result fast_arc(Destination& destination, const srect16& bounds, int16_t start_angle, int16_t end_angle, PixelType color, const srect16* clip = nullptr) {
+    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
+    helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
+    return helpers::fast_arc_impl(w, bounds, start_angle, end_angle, false);
+}
+
+/// Fills a pie wedge of the ellipse that fits a rectangle: the pixels of
+/// fast_filled_ellipse() between two angles. The angles work as they do for
+/// fast_arc(). Wedges that split 360 degrees between them fill the ellipse
+/// with each pixel written once. A very narrow wedge can miss the center
+/// pixel(s): only pixels whose centers fall inside the wedge are drawn.
+/// @param destination the draw destination
+/// @param bounds the rectangle the ellipse fits (inclusive; corners in any order)
+/// @param start_angle where the wedge starts, in degrees
+/// @param end_angle where the wedge ends, in degrees, clockwise from start_angle
+/// @param color the color, in any pixel type
+/// @param clip optional clipping rectangle
+template <typename Destination, typename PixelType>
+gfx_result fast_filled_arc(Destination& destination, const srect16& bounds, int16_t start_angle, int16_t end_angle, PixelType color, const srect16* clip = nullptr) {
+    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
+    helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
+    return helpers::fast_arc_impl(w, bounds, start_angle, end_angle, true);
+}
+
 /// Draws the outline of a rectangle with rounded corners, one pixel wide.
 /// @param destination the draw destination
 /// @param rect the rectangle (inclusive; corners in any order)
@@ -381,6 +576,8 @@ gfx_result fast_filled_rounded_rectangle(Destination& destination, const srect16
 }
 
 /// Draws connected one-pixel lines through a path's points, without closing it.
+/// Each joint is written once. Segments that cross or double back over each
+/// other still overlap there.
 /// @param destination the draw destination
 /// @param path the points
 /// @param color the color, in any pixel type
@@ -391,25 +588,34 @@ gfx_result fast_polyline(Destination& destination, const_spath16 path, PixelType
     helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
     if (!w.visible() || path.empty()) return gfx_result::success;
     if (path.size() == 1) return w.pixel(path[0].x, path[0].y);
+    // each segment leaves off its end pixel, which the next one starts with
     for (size_t i = 0; i + 1 < path.size(); ++i) {
-        const gfx_result r = helpers::fast_line_impl(w, path[i].x, path[i].y, path[i + 1].x, path[i + 1].y);
+        const gfx_result r = helpers::fast_line_impl(w, path[i].x, path[i].y, path[i + 1].x, path[i + 1].y, false);
         if (r != gfx_result::success) return r;
     }
-    return gfx_result::success;
+    const spoint16 last = path[path.size() - 1];
+    return w.pixel(last.x, last.y);
 }
 
-/// Draws the closed outline through a path's points, one pixel wide.
+/// Draws the closed outline through a path's points, one pixel wide. Each
+/// corner is written once. Edges that cross each other still overlap there.
 /// @param destination the draw destination
 /// @param path the points; the last connects back to the first
 /// @param color the color, in any pixel type
 /// @param clip optional clipping rectangle
 template <typename Destination, typename PixelType>
 gfx_result fast_polygon(Destination& destination, const_spath16 path, PixelType color, const srect16* clip = nullptr) {
-    const gfx_result r = fast_polyline(destination, path, color, clip);
-    if (r != gfx_result::success || path.size() < 3) return r;
+    if (path.size() < 3) return fast_polyline(destination, path, color, clip);
+    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
-    const spoint16 last = path[path.size() - 1], first = path[0];
-    return helpers::fast_line_impl(w, last.x, last.y, first.x, first.y);
+    if (!w.visible()) return gfx_result::success;
+    // every edge leaves off its end pixel, which the next edge starts with
+    for (size_t i = 0; i < path.size(); ++i) {
+        const spoint16 a = path[i], b = path[i + 1 == path.size() ? 0 : i + 1];
+        const gfx_result r = helpers::fast_line_impl(w, a.x, a.y, b.x, b.y, false);
+        if (r != gfx_result::success) return r;
+    }
+    return gfx_result::success;
 }
 
 /// Fills the polygon through a path's points. Pixels whose centers are inside
@@ -432,7 +638,7 @@ gfx_result fast_filled_polygon(Destination& destination, const_spath16 path, Pix
     pr = pr.crop(w.clip());
     const spoint16* pts = path.begin();
     for (int py = pr.y1; py <= pr.y2; ++py) {
-        const int32_t ys16 = py * 65536 + 32768;  // pixel center
+        const int32_t ys16 = math::fx_from_int<16>(int32_t(py)) + math::fx_half<16>;  // pixel center
         int32_t last_x = INT32_MIN;
         int last_edge = -1;
         int winding = 0, parity = 0;
@@ -457,8 +663,8 @@ gfx_result fast_filled_polygon(Destination& destination, const_spath16 path, Pix
                 xs = x;
             } else if (was_in && !now_in) {
                 // pixels whose centers (x + 0.5) fall in [xs, x)
-                const int px0 = int((xs - 128 + 255) >> 8);
-                const int px1 = int((x - 128 - 1) >> 8);
+                const int px0 = int(math::fx_ceil<8>(xs - math::fx_half<8>));
+                const int px1 = int(math::fx_floor<8>(x - math::fx_half<8> - 1));
                 if (px0 <= px1) {
                     const gfx_result r = w.hline(px0, px1, py);
                     if (r != gfx_result::success) return r;

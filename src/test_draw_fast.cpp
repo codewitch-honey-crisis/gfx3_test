@@ -273,6 +273,36 @@ TEST(fast_polylines_and_polygons) {
     bool closes = true;
     for (int i = 0; i < 64 * 48; ++i) closes &= !(l.n[i] != 0) || (b.n[i] != 0);
     CHECK(closes);
+    // every joint and corner is written once
+    CHECK_EQ(a.max_writes(), 1);
+    CHECK_EQ(b.max_writes(), 1);
+    // and nothing is lost: the polyline is the union of its full segments
+    ct u;
+    for (int i = 0; i < 2; ++i) CHECK(draw::fast_line(u, tri[i], tri[i + 1], ink) == gfx_result::success);
+    CHECK(a.same_pixels(u));
+    CHECK(draw::fast_line(u, tri[2], tri[0], ink) == gfx_result::success);
+    CHECK(b.same_pixels(u));
+    // half-open segments of random polylines still cover every full segment's pixels
+    rng rr{99};
+    for (int n = 0; n < 200; ++n) {
+        spoint16 pts[6];
+        for (auto& q : pts) q = spoint16(int16_t(rr.next(-10, 73)), int16_t(rr.next(-10, 57)));
+        ct pl, pg, full;
+        CHECK(draw::fast_polyline(pl, const_spath16(pts), ink) == gfx_result::success);
+        CHECK(draw::fast_polygon(pg, const_spath16(pts), ink) == gfx_result::success);
+        for (int i = 0; i < 5; ++i) CHECK(draw::fast_line(full, pts[i], pts[i + 1], ink) == gfx_result::success);
+        CHECK(pl.same_pixels(full));
+        CHECK(draw::fast_line(full, pts[5], pts[0], ink) == gfx_result::success);
+        CHECK(pg.same_pixels(full));
+        const srect16 k = srect16(int16_t(rr.next(-5, 30)), int16_t(rr.next(-5, 20)), int16_t(rr.next(20, 70)), int16_t(rr.next(15, 52))).normalize();
+        // random polygons cross themselves, so compare pixels, not write counts
+        ct kc;
+        CHECK(draw::fast_polygon(kc, const_spath16(pts), ink, &k) == gfx_result::success);
+        bool same = true;
+        for (int y = 0; y < 48; ++y)
+            for (int x = 0; x < 64; ++x) same &= kc.on(x, y) == (pg.on(x, y) && x >= k.x1 && x <= k.x2 && y >= k.y1 && y <= k.y2);
+        CHECK(same);
+    }
     // a single point path draws the point; an empty one draws nothing
     ct p;
     spoint16 one[] = {{7, 8}};
@@ -368,6 +398,163 @@ TEST(fast_targets) {
         for (uint16_t x = 0; x < 40; ++x) filled += s.point(point16(x, y)).channel<0>() == 9;
     CHECK_EQ(filled, 20 * 20);
     CHECK(s.point(point16(10, 5)).channel<0>() == 9 && s.point(point16(9, 5)).channel<0>() == 0);
+}
+
+TEST(fast_arc_sweep_limits) {
+    const srect16 b(3, 4, 44, 37);
+    ct e, a;
+    // 360 or more is the whole ellipse, outline and fill
+    CHECK(draw::fast_ellipse(e, b, ink) == gfx_result::success);
+    CHECK(draw::fast_arc(a, b, int16_t(17), int16_t(377), ink) == gfx_result::success);
+    CHECK(a.same_pixels(e));
+    a.reset();
+    CHECK(draw::fast_arc(a, b, int16_t(-90), int16_t(900), ink) == gfx_result::success);
+    CHECK(a.same_pixels(e));
+    e.reset();
+    a.reset();
+    CHECK(draw::fast_filled_ellipse(e, b, ink) == gfx_result::success);
+    CHECK(draw::fast_filled_arc(a, b, int16_t(0), int16_t(360), ink) == gfx_result::success);
+    CHECK(a.same_pixels(e));
+    // no sweep or a backward sweep draws nothing
+    a.reset();
+    CHECK(draw::fast_filled_arc(a, b, int16_t(40), int16_t(40), ink) == gfx_result::success);
+    CHECK(draw::fast_filled_arc(a, b, int16_t(90), int16_t(10), ink) == gfx_result::success);
+    CHECK(draw::fast_arc(a, b, int16_t(90), int16_t(-10), ink) == gfx_result::success);
+    CHECK_EQ(a.count(), 0);
+}
+
+TEST(fast_arc_direction) {
+    // 0 is east and angles run clockwise on screen (y down), as in 2.x aa_arc:
+    // 0..90 is the lower right quarter, 180..270 the upper left
+    const srect16 b(4, 4, 43, 43);  // even: no pixel center on the axes
+    const int cx2 = b.x1 + b.x2;    // twice the center
+    const struct {
+        int s, e, sx, sy;  // expected signs of x and y about the center
+    } q[] = {{0, 90, 1, 1}, {90, 180, -1, 1}, {180, 270, -1, -1}, {270, 360, 1, -1}, {-90, 0, 1, -1}};
+    for (const auto& k : q) {
+        ct t;
+        CHECK(draw::fast_filled_arc(t, b, int16_t(k.s), int16_t(k.e), ink) == gfx_result::success);
+        bool ok = t.count() > 0;
+        for (int y = 0; y < 48; ++y)
+            for (int x = 0; x < 64; ++x)
+                if (t.on(x, y)) ok &= (2 * x + 1 - (cx2 + 1)) * k.sx > 0 && (2 * y + 1 - (cx2 + 1)) * k.sy > 0;
+        CHECK(ok);
+    }
+    // a thin wedge around 270 holds the top of the ellipse, around 90 the bottom
+    ct top, bot;
+    CHECK(draw::fast_arc(top, b, int16_t(265), int16_t(275), ink) == gfx_result::success);
+    CHECK(draw::fast_arc(bot, b, int16_t(85), int16_t(95), ink) == gfx_result::success);
+    CHECK(top.on(23, 4) && !top.on(23, 43) && bot.on(23, 43) && !bot.on(23, 4));
+}
+
+TEST(fast_arc_tiles) {
+    // wedges and arcs that split 360 degrees between them rebuild the ellipse
+    // exactly, each pixel written once. Odd and even boxes, circles and
+    // ellipses, boundaries on exact diagonals and axes.
+    rng r{777};
+    for (int i = 0; i < 300; ++i) {
+        const int w = r.next(1, 60), h = r.next(1, 44);
+        const int x1 = r.next(-8, 63 - w / 2), y1 = r.next(-8, 47 - h / 2);
+        const srect16 b(int16_t(x1), int16_t(y1), int16_t(x1 + w - 1), int16_t(y1 + h - 1));
+        int cuts[6];
+        const int n = r.next(1, 5);
+        int a = r.next(-400, 400);
+        if (i % 3 == 0) a = 45 * r.next(-8, 8);  // land on diagonals and axes
+        cuts[0] = a;
+        for (int k = 1; k < n; ++k) {
+            a += (i % 3 == 0) ? 45 * r.next(0, 2) : r.next(0, 200);
+            if (a > cuts[0] + 360) a = cuts[0] + 360;
+            cuts[k] = a;
+        }
+        cuts[n] = cuts[0] + 360;
+        ct ef, eo, af, ao;
+        CHECK(draw::fast_filled_ellipse(ef, b, ink) == gfx_result::success);
+        CHECK(draw::fast_ellipse(eo, b, ink) == gfx_result::success);
+        for (int k = 0; k < n; ++k) {
+            CHECK(draw::fast_filled_arc(af, b, int16_t(cuts[k]), int16_t(cuts[k + 1]), ink) == gfx_result::success);
+            CHECK(draw::fast_arc(ao, b, int16_t(cuts[k]), int16_t(cuts[k + 1]), ink) == gfx_result::success);
+        }
+        const bool ok = af.same_pixels(ef) && ao.same_pixels(eo) && af.max_writes() <= 1 && ao.max_writes() <= 1;
+        if (!ok) printf("    tile %dx%d at %d,%d cuts %d: fill %d/%d outline %d/%d\n", w, h, x1, y1, n, af.same_pixels(ef), af.max_writes(), ao.same_pixels(eo), ao.max_writes());
+        CHECK(ok);
+    }
+}
+
+TEST(fast_arc_matches_pixel_test) {
+    // the per-row runs equal a per-pixel test of the same rule, and clipped
+    // arcs equal unclipped ones inside the clip
+    rng r{4242};
+    for (int i = 0; i < 300; ++i) {
+        const int w = r.next(2, 70), h = r.next(2, 56);
+        const int x1 = r.next(-10, 40), y1 = r.next(-10, 30);
+        const srect16 b(int16_t(x1), int16_t(y1), int16_t(x1 + w - 1), int16_t(y1 + h - 1));
+        const int s = r.next(-720, 720), sw = r.next(1, 359);
+        ct f, o, ef, eo;
+        CHECK(draw::fast_filled_arc(f, b, int16_t(s), int16_t(s + sw), ink) == gfx_result::success);
+        CHECK(draw::fast_arc(o, b, int16_t(s), int16_t(s + sw), ink) == gfx_result::success);
+        CHECK(draw::fast_filled_ellipse(ef, b, ink) == gfx_result::success);
+        CHECK(draw::fast_ellipse(eo, b, ink) == gfx_result::success);
+        int sn = s % 360;
+        if (sn < 0) sn += 360;
+        const helpers::ellipse_sector sec(b.x1, b.y1, w, h, sn, sw);
+        bool ok = true;
+        for (int y = 0; y < 48; ++y) {
+            for (int x = 0; x < 64; ++x) {
+                const bool in = sec.inside(x, y);
+                ok &= f.on(x, y) == (ef.on(x, y) && in);
+                ok &= o.on(x, y) == (eo.on(x, y) && in);
+            }
+        }
+        if (!ok) printf("    arc %dx%d at %d,%d from %d sweep %d\n", w, h, x1, y1, s, sw);
+        CHECK(ok);
+        const srect16 clip(int16_t(r.next(-5, 40)), int16_t(r.next(-5, 30)), int16_t(r.next(10, 70)), int16_t(r.next(10, 52)));
+        CHECK(clip_matches([&](ct& d, const srect16* k) { return draw::fast_filled_arc(d, b, int16_t(s), int16_t(s + sw), ink, k); }, clip));
+        CHECK(clip_matches([&](ct& d, const srect16* k) { return draw::fast_arc(d, b, int16_t(s), int16_t(s + sw), ink, k); }, clip));
+    }
+}
+
+TEST(fast_arc_far_offscreen) {
+    // a huge ellipse mostly outside the target: only the visible rows are walked
+    ct t;
+    const srect16 b(-30000, -30000, 30000, 30000);
+    CHECK(draw::fast_filled_arc(t, b, int16_t(180), int16_t(270), ink) == gfx_result::success);
+    CHECK_EQ(t.count(), 0);  // the target is in the lower right quarter
+    // the box is odd, so its center is pixel (0,0): column 0 below it is
+    // exactly 90 degrees, which [0, 90) leaves to the next wedge
+    CHECK(draw::fast_filled_arc(t, b, int16_t(0), int16_t(90), ink) == gfx_result::success);
+    CHECK_EQ(t.count(), 63 * 48 + 1);
+    CHECK(t.on(0, 0) && !t.on(0, 1) && t.on(1, 47));
+    CHECK_EQ(t.max_writes(), 1);
+    CHECK(draw::fast_filled_arc(t, b, int16_t(90), int16_t(180), ink) == gfx_result::success);
+    CHECK_EQ(t.count(), 64 * 48);
+    CHECK_EQ(t.max_writes(), 1);
+}
+
+TEST(images_fast_arcs) {
+    using p = rgb_pixel<16>;
+    static_bitmap<p, 160, 120> b;
+    b.fill(color<p>::midnight_blue);
+    // a pie chart: wedges that split the circle, outlined by matching arcs
+    const p slices[] = {color<p>::orange, color<p>::steel_blue, color<p>::lime_green, color<p>::crimson, color<p>::gold};
+    const int16_t cuts[] = {-90, 0, 75, 160, 230, 270};
+    const srect16 pie(6, 6, 76, 76);
+    for (int i = 0; i < 5; ++i) {
+        draw::fast_filled_arc(b, pie, cuts[i], cuts[i + 1], slices[i]);
+    }
+    draw::fast_arc(b, srect16(2, 2, 80, 80), int16_t(-90), int16_t(90), color<p>::white);
+    // gauges on an ellipse: a translucent track and a solid value
+    const srect16 g(86, 10, 154, 70);
+    draw::fast_filled_arc(b, g, int16_t(135), int16_t(405), rgba_pixel<32>(255, 255, 255, 64));
+    draw::fast_filled_arc(b, g, int16_t(135), int16_t(300), color<p>::orange);
+    draw::fast_filled_ellipse(b, srect16(104, 24, 136, 56), color<p>::midnight_blue);
+    draw::fast_arc(b, g, int16_t(135), int16_t(405), color<p>::white);
+    // a fan of thin arcs, partly clipped off the bottom edge
+    for (int i = 0; i < 6; ++i) {
+        const int16_t k = int16_t(4 + i * 6);
+        draw::fast_arc(b, srect16(int16_t(90 + k), int16_t(84 + k), int16_t(150 - k), int16_t(140 - k)), int16_t(180 + i * 10), int16_t(360 - i * 10), color<p>::yellow);
+    }
+    draw::fast_filled_arc(b, srect16(10, 86, 70, 126), int16_t(200), int16_t(340), color<p>::dark_red);
+    CHECK(dump("out/phase3_fast_arcs.bmp", b));
 }
 
 TEST(images_fast_draws) {

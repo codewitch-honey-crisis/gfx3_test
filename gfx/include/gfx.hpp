@@ -3,6 +3,7 @@
 /// @file gfx.hpp
 /// Umbrella header for gfx3. Headers are added here as each phase lands.
 #include "gfx_core.hpp"
+#include "gfx_math.hpp"
 #include "gfx_positioning.hpp"
 #include "gfx_pixel.hpp"
 #include "gfx_color.hpp"
