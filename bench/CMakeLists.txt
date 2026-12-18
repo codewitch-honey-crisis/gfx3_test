@@ -1,27 +1,22 @@
 cmake_minimum_required(VERSION 3.24)
-# Comparison bench, kept apart from gfx3_test on purpose: it measures gfx 2.x
-# only (its aa_ distance-field routines against its canvas / FreeType-derived
-# rasterizer) to inform the gfx3 rasterizer design.
-project(gfx_bench VERSION 0.1)
+# gfx3 bench. Builds gfx3 from this repository's gfx/ folder, so it always
+# measures the working tree. gfx 2.x is the parent project (..): the two share
+# the gfx namespace and can't link into one program, so they are separate
+# builds that print the same collatable CSV (../common/bench_report.hpp,
+# ../collate.py).
+project(gfx3_bench VERSION 0.1)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
-set(CMAKE_STATIC_LIBRARY_PREFIX "")
-set(CMAKE_SHARED_LIBRARY_PREFIX "")
+set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-include(FetchContent)
-FetchContent_Declare(htcw_gfx
-    GIT_REPOSITORY https://github.com/codewitch-honey-crisis/gfx.git
-    GIT_TAG 2.11.9
-    GIT_SHALLOW ON
-    FIND_PACKAGE_ARGS 2.11.9
-)
-FetchContent_MakeAvailable(htcw_gfx)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../gfx" gfx3)
 
-add_executable(gfx_bench src/main.cpp)
+add_executable(gfx3_bench src/main.cpp)
 if(MSVC)
-    target_compile_options(gfx_bench PRIVATE /Zc:__cplusplus)
+    target_compile_options(gfx3_bench PRIVATE /Zc:__cplusplus)
 endif()
-target_link_libraries(gfx_bench htcw_gfx)
+target_link_libraries(gfx3_bench htcw_gfx)
+target_include_directories(gfx3_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../common")

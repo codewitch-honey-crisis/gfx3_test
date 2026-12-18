@@ -1,9 +1,9 @@
-# gfx 3.0 handoff (2026-12-18, session 2)
+# gfx 3.0 handoff (2026-12-18, sessions 2-3)
 
 Repo: `codewitch-honey-crisis/gfx3_test`, a bare CMake harness with the gfx3 library under `gfx/`.
 The plan doc is checked into the same repo. Read it first; it records the design decisions.
 The 2.x reference is `codewitch-honey-crisis/gfx` (htcw_gfx 2.11.9). Comparisons and timings live in
-the separate `gfx_bench` project, never in gfx3_test.
+`bench/` (gfx_bench), never in the test program; see `bench/README.md`.
 
 Changes reach the user as a zip of the changed files at their repo paths, or as a git patch (plus the
 command to apply it from the gfx3_test folder) when files are removed.
@@ -18,6 +18,7 @@ command to apply it from the gfx3_test folder) when files are removed.
 | 2 Allocators + draw_cache | Not started (deferred). |
 | 3a `draw::fast_*` | Done except blits: arcs landed this session. |
 | 3b Common rasterizer, paints, AA draws, path_builder, fonts, images | Not started. |
+| Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop and ESP32, with collatable CSV (session 3). |
 
 Tests: 41 tests, 12,234 checks, 0 failures. The gfx headers have no warnings on:
 - gcc Release
@@ -46,9 +47,46 @@ guarded against ahead of time (see Gotchas).
   - Over an opaque background, the composite in `convert(src, bg)` normalizes with a shift. Over a translucent background, it uses Q12 weights and a 32-bit divide.
 - **Polylines and polygons now write each joint and corner once.** Segments are half-open, and `fast_line_impl(..., last=false)` leaves off the end pixel. This was a session 1 bug: joints were written twice, so translucent colors double-blended there. Segments that cross each other still overlap.
 
+## Bench (session 3)
+
+- **Two programs:** `bench/` builds gfx 2.11.9 and `bench/gfx3/` builds gfx3 from `gfx/`. They share the `gfx` namespace, so they can't be one program.
+- **Shared code:** `bench/common/bench_report.hpp` holds the timer and the reporter. Every result is a `bench,lib,target,group,case,variant,ns,calls` row.
+- **Collating:** `bench/collate.py` joins CSVs or raw serial logs per target, with a ratio column when there are two inputs. It also compares before and after runs of one library.
+- **ESP32:** one PIO project with `gfx2-<board>` and `gfx3-<board>` envs and one runner. The include path picks the case list. gfx3 comes in via `symlink://../../gfx` and the new `gfx/library.json`.
+  - These envs were not built in session 3: the PIO registry is blocked from that workspace.
+  - The device runner was compiled 32-bit (`-m32`, gcc and clang) against stub Arduino headers, for both libraries.
+  - The gfx3 test suite passes as 32-bit code.
+- **Add cases as features land**, with a 2.x pair wherever 2.x has the same kind of draw. Compare like with like: the same kind of shape at the same size, not pixel for pixel.
+
+**Fill fix (session 3).** `bitmap::fill` was slower than 2.x for three reasons:
+- After writing the first row, it `memcpy`'d that row into every other row: a read plus a write per byte, twice the memory traffic, and much worse in PSRAM.
+- It wrote 565 one 16-bit pixel at a time.
+- It multiplied out every row address.
+
+What it does now:
+- Every row is written from registers, stepping a row pointer.
+- 565 is doubled into 32-bit words; 24-bit writes a three-word pattern after aligning; 32-bit uses word stores. Odd buffer addresses fall back to `memcpy` per pixel.
+- Whole rows with no padding are one run.
+- `bits_set_range` (1-bit) masks the partial bytes at either end with one mask each, the same approach as htcw_bits `set_bits`, so htcw_bits needs no change.
+- The new test `bitmap_fill_unaligned_buffers` checks every pixel type against a reference at buffer offsets 0 to 3.
+
+**Desktop numbers (interleaved, filtered runs):**
+- **Opaque fills:** about 1.0–1.5× vs 2.x (rectangles, `bitmap.fill`); filled ellipses and rounded rectangles 1.2–1.6×; 24-bit 2–3×.
+- **Per-call cost:** a 4x4 fill costs about 25 ns in both libraries.
+- **Noise:** whole-suite runs on the cloud VM swing about ±30%, so compare with the filter argument and back-to-back runs.
+
+**Still slower than 2.x:**
+
+| What | gfx3 vs 2.x | Likely cause |
+| --- | --- | --- |
+| Outlines: ellipse, rounded rectangle | about 0.3× | About 300 tiny runs, each through `solid_writer` → `fill_rect` → `bitmap::fill` with its intersect/crop/normalize (about 25 ns per run). Needs a cheaper per-run path for bitmaps. |
+| Quarter arcs | 0.16–0.44× | Walks every row of the full ellipse with two binary searches. Cull to the sector's bounding box first. |
+| Translucent fills | 0.4–0.6× | The per-pixel blend goes through the Q16 RGBA intermediate. Needs a same-type 565 blend fast path. |
+| 1-bit filled rectangle | about 0.9× | About 1 ns per row in near-identical loops. Re-check on ESP32. |
+
 ## Next steps
 
-1. Rebuild on MSVC and fix anything it reports.
+1. Rebuild on MSVC (tests and both bench programs) and fix anything it reports. Build the ESP32 bench envs and run gfx2 and gfx3 on a board.
 2. Draw-level bitmap blit/copy: source → destination with clip, using `copy_to` fast paths when they apply. Ask about the API first (see the open questions).
 3. Phase 2: the allocator implementations and `draw_cache`.
 4. Common cell rasterizer, solid paint and compositor (565 fast paths), then the AA integer overloads, then paints. Use `math::fixed` and the `fx_` functions there; don't add new local fixed-point helpers.

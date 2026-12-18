@@ -430,7 +430,12 @@ Each phase ends with green tests in `gfx3_test` on your Windows machine and on L
 8. **Fonts.** The `ttf_decoder` cut-down of stb\_truetype, `tt_font` on the common rasterizer, then the win/vlw fonts and text layout.
 9. Images and vector documents. PNG and JPG ported, then SVG and TVG as clients of the float overloads.
 
-`gfx3_test` holds no 2.x code or comparisons. Comparisons against 2.x, and timings, live in the separate `gfx_bench` project, which gets gfx3 cases added alongside the 2.x ones as each phase lands.
+The test program in `gfx3_test` holds no 2.x code and no timings. Comparisons against 2.x, and timings, live in `gfx_bench`, under `bench/` in the same repository (see `bench/README.md`).
+- It is two programs, because 2.x and gfx3 share the `gfx` namespace. The gfx 2.x program fetches 2.11.9. The gfx3 program builds this repository's `gfx/` folder, so it always measures the working tree.
+- Both print the same CSV rows. `bench/collate.py` joins them per target into one table, and it also compares before and after runs of one library.
+- The `draw` group pairs 2.x's aliased draws with gfx3's `fast_*`, like for like. The `gfx3` group covers what 2.x lacks. The `aa` group keeps the 2.x aa-versus-canvas study.
+- New gfx3 routines get bench cases as each phase lands, paired with a 2.x case wherever 2.x has the same kind of draw.
+- On ESP32 the same runner builds for either library (`gfx2-<board>` / `gfx3-<board>` envs). gfx3 comes in through `gfx/library.json` and a `symlink://` dependency.
 
 ## Open questions
 

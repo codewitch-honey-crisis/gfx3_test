@@ -1,0 +1,132 @@
+// Shared by every bench runner (gfx2 and gfx3, desktop and ESP32). No gfx
+// dependency, so both libraries can use it without their namespaces meeting.
+//
+// Output is collatable: besides the readable table printed as cases run,
+// csv() emits one line per result:
+//
+//   bench,<lib>,<target>,<group>,<case>,<variant>,<ns_per_call>,<calls>
+//
+// Every line starts with "bench," so collate.py can pull them out of a CSV
+// file or straight out of a serial monitor log. Rows from different libraries
+// on the same target join on (group, case, variant). Names never contain
+// commas.
+#ifndef GFX_BENCH_REPORT_HPP
+#define GFX_BENCH_REPORT_HPP
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+// the device build routes output to its serial port
+#ifndef BENCH_PRINTF
+#define BENCH_PRINTF printf
+#endif
+
+namespace bench {
+// most results one run keeps (static storage, not stack)
+static constexpr size_t k_max_results = 160;
+
+struct result {
+    const char* group;
+    const char* name;
+    const char* variant;
+    double ns;
+    long calls;
+};
+
+class reporter final {
+    const char* m_lib;
+    char m_target[64];
+    result m_rows[k_max_results];
+    size_t m_count;
+
+   public:
+    reporter(const char* lib, const char* target) : m_lib(lib), m_target(), m_rows(), m_count(0) {
+        snprintf(m_target, sizeof(m_target), "%s", target);
+    }
+    const char* lib() const { return m_lib; }
+    const char* target() const { return m_target; }
+    void begin(const char* description) const {
+        BENCH_PRINTF("%s on %s: %s\nns per call, lower is better\n\n", m_lib, m_target, description);
+        BENCH_PRINTF("%-6s %-38s %-9s %12s %9s\n", "group", "case", "variant", "ns", "calls");
+    }
+    void add(const char* group, const char* name, const char* variant, double ns, long calls) {
+        BENCH_PRINTF("%-6s %-38s %-9s %12.0f %9ld\n", group, name, variant, ns, calls);
+        if (m_count < k_max_results) m_rows[m_count++] = result{group, name, variant, ns, calls};
+    }
+    // calls line(text) once for the header and once per result. Each text
+    // has no newline.
+    template <typename Line>
+    void csv(Line line) const {
+        char buf[200];
+        line("bench,lib,target,group,case,variant,ns_per_call,calls");
+        for (size_t i = 0; i < m_count; ++i) {
+            const result& r = m_rows[i];
+            snprintf(buf, sizeof(buf), "bench,%s,%s,%s,%s,%s,%.1f,%ld", m_lib, m_target, r.group, r.name, r.variant, r.ns, r.calls);
+            line(buf);
+        }
+    }
+};
+
+// Times fn: one warm-up call, then `rounds` rounds that each repeat fn in
+// doubling batches until budget_ns / rounds has passed (and at least 3
+// calls). Returns the best round's ns per call: anything that interrupts a
+// round (the OS, other load, an ISR) only adds time, so the fastest round is
+// the steadiest figure. NowNs returns a monotonic time in nanoseconds.
+// *out_calls gets the total number of calls.
+template <typename NowNs, typename Fn>
+double time_ns_per_call(NowNs now_ns, int64_t budget_ns, Fn fn, long* out_calls = nullptr, int rounds = 5) {
+    fn();
+    const int64_t round_ns = budget_ns / rounds;
+    double best = 0;
+    long total = 0;
+    for (int r = 0; r < rounds; ++r) {
+        long calls = 0, batch = 1;
+        const int64_t t0 = now_ns();
+        int64_t t1 = t0;
+        while (calls < 3 || (t1 - t0) < round_ns) {
+            for (long i = 0; i < batch; ++i) fn();
+            calls += batch;
+            if (batch < 4096) batch *= 2;
+            t1 = now_ns();
+        }
+        const double ns = (double)(t1 - t0) / (double)calls;
+        if (r == 0 || ns < best) best = ns;
+        total += calls;
+    }
+    if (out_calls) *out_calls = total;
+    return best;
+}
+
+// What a case list needs to time things: the reporter, a clock, the budget,
+// and a hook to yield between measurements (a device's scheduler; a no-op on
+// desktop).
+template <typename NowNs, typename Idle>
+struct context {
+    reporter& rep;
+    NowNs now_ns;
+    int64_t budget_ns;
+    Idle idle;
+    // when set, only cases whose group or name contains this text run
+    const char* filter;
+    template <typename Fn>
+    void run(const char* group, const char* name, const char* variant, Fn fn) {
+        if (filter && *filter && !strstr(name, filter) && !strstr(group, filter)) return;
+        long calls = 0;
+        const double ns = time_ns_per_call(now_ns, budget_ns, fn, &calls);
+        rep.add(group, name, variant, ns, calls);
+        idle();
+    }
+};
+template <typename NowNs, typename Idle>
+context<NowNs, Idle> make_context(reporter& rep, NowNs now_ns, int64_t budget_ns, Idle idle, const char* filter = nullptr) {
+    return context<NowNs, Idle>{rep, now_ns, budget_ns, idle, filter};
+}
+
+// keeps results of pure computations alive under the optimizer
+inline volatile uint32_t& sink() {
+    static volatile uint32_t s = 0;
+    return s;
+}
+}  // namespace bench
+#endif

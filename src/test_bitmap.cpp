@@ -340,3 +340,59 @@ TEST(images_phase1) {
     CHECK(ramp.copy_to(ramp.bounds(), bg, point16(0, 8)) == gfx_result::success);
     CHECK(dump("out/phase1_alpha_over.bmp", bg));
 }
+
+namespace {
+// fills random rectangles of a bitmap whose buffer starts at every byte
+// offset 0..3, and compares with a pixel-by-pixel reference. Covers the word
+// store paths, their alignment lead-ins and tails, and whole-row runs.
+template <typename P>
+bool fill_matches_reference_unaligned() {
+    constexpr uint16_t W = 37, H = 11;
+    using bmp_t = bitmap<P>;
+    const size_t sz = bmp_t::sizeof_buffer(size16(W, H));
+    static uint8_t raw[4 + 37 * 11 * 4 + 8];
+    static uint8_t ref_raw[37 * 11 * 4];
+    uint32_t seed = 1234;
+    auto next = [&](int lo, int hi) {
+        seed = seed * 1664525u + 1013904223u;
+        return lo + int((seed >> 8) % uint32_t(hi - lo + 1));
+    };
+    for (size_t off = 0; off < 4; ++off) {
+        for (int n = 0; n < 60; ++n) {
+            memset(raw, 0xA5, sizeof(raw));
+            memset(ref_raw, 0xA5, sizeof(ref_raw));
+            bmp_t b(size16(W, H), raw + off);
+            bmp_t ref(size16(W, H), ref_raw);
+            seed = seed * 1664525u + 1013904223u;
+            const P px = P::from_logical(typename P::int_type(seed & uint32_t(P::mask)));
+            rect16 r;
+            if (n % 10 == 0) {
+                r = rect16(0, uint16_t(next(0, H - 1)), W - 1, uint16_t(next(0, H - 1)));  // whole rows
+            } else {
+                r = rect16(uint16_t(next(0, W - 1)), uint16_t(next(0, H - 1)), uint16_t(next(0, W - 1)), uint16_t(next(0, H - 1)));
+            }
+            if (b.fill(r, px) != gfx_result::success) return false;
+            const rect16 rn = r.normalize();
+            for (uint16_t y = rn.y1; y <= rn.y2; ++y)
+                for (uint16_t x = rn.x1; x <= rn.x2; ++x) ref.point(point16(x, y), px);
+            if (memcmp(raw + off, ref_raw, sz) != 0) return false;
+            // nothing before or after the bitmap's memory was touched
+            for (size_t i = 0; i < off; ++i)
+                if (raw[i] != 0xA5) return false;
+            for (size_t i = off + sz; i < sizeof(raw); ++i)
+                if (raw[i] != 0xA5) return false;
+        }
+    }
+    return true;
+}
+}  // namespace
+
+TEST(bitmap_fill_unaligned_buffers) {
+    CHECK(fill_matches_reference_unaligned<rgb_pixel<16>>());
+    CHECK(fill_matches_reference_unaligned<pixel<endian::big, channel_traits<channel_name::R, 5>, channel_traits<channel_name::G, 6>, channel_traits<channel_name::B, 5>>>());
+    CHECK(fill_matches_reference_unaligned<rgb_pixel<24>>());
+    CHECK(fill_matches_reference_unaligned<rgba_pixel<32>>());
+    CHECK(fill_matches_reference_unaligned<gsc_pixel<8>>());
+    CHECK(fill_matches_reference_unaligned<gsc_pixel<1>>());
+    CHECK(fill_matches_reference_unaligned<gsc_pixel<4>>());
+}

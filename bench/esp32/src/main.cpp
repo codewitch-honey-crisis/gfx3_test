@@ -1,5 +1,6 @@
-// ESP32 runner for the shared bench cases (../src/bench_cases.hpp).
-// Prints the same table as the desktop build over the serial monitor.
+// ESP32 bench runner for gfx2 and gfx3. The env's include path decides which
+// case list "bench_cases.hpp" is: ../src (gfx2-* envs) or ../gfx3/src (gfx3-*).
+// Prints the table as cases run, then the CSV rows for ../collate.py.
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
@@ -7,22 +8,18 @@
 #define BENCH_PRINTF Serial.printf
 #include "bench_cases.hpp"
 
-using namespace gfx;
-using namespace bench;
-
 #ifndef BENCH_BUDGET_MS
 #define BENCH_BUDGET_MS 500
 #endif
 
 static void run() {
-    init_geometry();
-    const size_t bytes = bmp_t::sizeof_buffer(k_dim);
+    const size_t bytes = bench::buffer_bytes();
     // internal RAM first (what a real frame buffer would use), PSRAM if it won't fit
-    const char* where = "internal RAM";
+    bool psram = false;
     void* mem = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!mem) {
         mem = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        where = "PSRAM";
+        psram = true;
     }
     if (!mem) {
         Serial.printf("cannot allocate %u contiguous bytes for the 320x240 bitmap "
@@ -30,19 +27,20 @@ static void run() {
                       (unsigned)bytes, (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
         return;
     }
-    bmp_t bmp(k_dim, mem);
-    canvas cvs(k_dim);
-    if (gfx_result::success != cvs.initialize() || gfx_result::success != draw::canvas(bmp, cvs)) {
-        Serial.println("canvas init failed");
-        return;
-    }
-    Serial.printf("target: %s, %u MHz, bitmap in %s, %d ms per measurement\n",
-                  CONFIG_IDF_TARGET, (unsigned)getCpuFrequencyMhz(), where, BENCH_BUDGET_MS);
+    // the target names the chip, clock and where the bitmap lives, so results
+    // only join with runs measured the same way
+    char target[48];
+    snprintf(target, sizeof(target), "%s@%uMHz%s", CONFIG_IDF_TARGET, (unsigned)getCpuFrequencyMhz(), psram ? "-psram" : "");
+    static bench::reporter rep(bench::k_lib, target);  // static: it holds every result
+    Serial.printf("%d ms per measurement\n", BENCH_BUDGET_MS);
+    rep.begin(bench::k_description);
     auto now_ns = [] { return (int64_t)esp_timer_get_time() * 1000; };
-    run_all(bmp, cvs, now_ns, (int64_t)BENCH_BUDGET_MS * 1000000LL,
-            [] { vTaskDelay(1); }, [](const bench_case&) {});
-    Serial.println("\ndone");
+    auto ctx = bench::make_context(rep, now_ns, (int64_t)BENCH_BUDGET_MS * 1000000LL, [] { vTaskDelay(1); });
+    bench::run_all(mem, ctx, [](const char*, const char*, const bench::bmp_t&) {});
     heap_caps_free(mem);
+    Serial.println("\n--- csv: save this log and pass it to bench/collate.py ---");
+    rep.csv([](const char* line) { Serial.println(line); });
+    Serial.println("--- end csv ---\ndone");
 }
 
 void setup() {

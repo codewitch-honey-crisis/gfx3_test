@@ -72,12 +72,14 @@ inline void bits_put_msb(uint8_t* p, unsigned o, unsigned bd, uint32_t v) {
     const uint32_t w = (bits_load_be(p, nb) & ~m) | (((v & vmask) << (32 - bd)) >> o);
     bits_store_be(p, nb, w);
 }
-// sets or clears nbits bits starting at bit o (0..7) of p
+// sets or clears nbits bits starting at bit o (0..7) of p, MSB first. The
+// partial bytes at either end are one mask each; whole bytes are stored.
 inline void bits_set_range(uint8_t* p, unsigned o, size_t nbits, bool set) {
     if (nbits == 0) return;
     if (o) {
         const unsigned h = (unsigned)((8 - o) < nbits ? (8 - o) : nbits);
-        bits_put_msb(p, o, h, set ? 0xFFu : 0u);
+        const uint8_t m = (uint8_t)((0xFFu >> o) & ~(0xFFu >> (o + h)));
+        *p = set ? (uint8_t)(*p | m) : (uint8_t)(*p & ~m);
         if (nbits <= h) return;
         ++p;
         nbits -= h;
@@ -88,7 +90,10 @@ inline void bits_set_range(uint8_t* p, unsigned o, size_t nbits, bool set) {
         p += b;
     }
     nbits &= 7;
-    if (nbits) bits_put_msb(p, 0, (unsigned)nbits, set ? 0xFFu : 0u);
+    if (nbits) {
+        const uint8_t m = (uint8_t)~(0xFFu >> nbits);
+        *p = set ? (uint8_t)(*p | m) : (uint8_t)(*p & ~m);
+    }
 }
 // copies nbits bits from src (bit so) to dst (bit dso), MSB first; other dst bits are kept
 inline void copy_bits(uint8_t* dst, unsigned dso, const uint8_t* src, unsigned so, size_t nbits) {
@@ -567,46 +572,50 @@ class bitmap : public helpers::bitmap_core<PixelType, PaletteType, RowAlignment,
         if (this->m_begin == nullptr) return gfx_result::invalid_state;
         if (!area.intersects(this->bounds())) return gfx_result::success;
         const rect16 r = area.crop(this->bounds()).normalize();
-        const size_t w = r.width();
+        constexpr size_t bd = pixel_type::bit_depth;
+        const size_t stride_bits = this->stride_bits_for(this->m_dimensions.width);
+        size_t run = r.width(), rows = r.height();
+        // whole rows with no padding between them are one long run
+        if (r.x1 == 0 && run == this->m_dimensions.width && stride_bits == run * bd) {
+            run *= rows;
+            rows = 1;
+        }
+        size_t pos = this->bit_pos(r.x1, r.y1);
         if constexpr (pixel_type::byte_aligned) {
-            constexpr size_t ps = pixel_type::packed_size;
-            uint8_t* first = this->m_begin + (this->bit_pos(r.x1, r.y1) >> 3);
-            fill_row_bytes(first, w, pixel);
-            // every other row copies the first
-            for (size_t y = size_t(r.y1) + 1; y <= r.y2; ++y) {
-                memcpy(this->m_begin + (this->bit_pos(r.x1, y) >> 3), first, w * ps);
-            }
-        } else if constexpr (pixel_type::bit_depth == 1) {
+            // each row is written from registers: no row copies, which would
+            // read memory back (slow in PSRAM) and double the traffic
+            uint8_t* p = this->m_begin + (pos >> 3);
+            const size_t stride = stride_bits >> 3;
+            for (; rows; --rows, p += stride) fill_row_bytes(p, run, pixel);
+        } else if constexpr (bd == 1) {
             const bool set = (pixel.value & 1) != 0;
-            for (size_t y = r.y1; y <= r.y2; ++y) {
-                const size_t p = this->bit_pos(r.x1, y);
-                helpers::bits_set_range(this->m_begin + (p >> 3), (unsigned)(p & 7), w, set);
+            for (; rows; --rows, pos += stride_bits) {
+                helpers::bits_set_range(this->m_begin + (pos >> 3), (unsigned)(pos & 7), run, set);
             }
         } else {
             // eight pixels span exactly bit_depth whole bytes: build that pattern once,
             // write single pixels up to a byte boundary, then copy the pattern
             using store = helpers::pixel_store<pixel_type>;
-            constexpr size_t bd = pixel_type::bit_depth;
             uint8_t pat[bd] = {};
             for (size_t i = 0; i < 8; ++i) store::write(pat, i * bd, pixel);
-            for (size_t y = r.y1; y <= r.y2; ++y) {
-                size_t pos = this->bit_pos(r.x1, y);
-                size_t n = w;
-                while (n && (pos & 7)) {
-                    store::write(this->m_begin, pos, pixel);
-                    pos += bd;
+            for (; rows; --rows, pos += stride_bits) {
+                size_t at = pos;
+                size_t n = run;
+                while (n && (at & 7)) {
+                    store::write(this->m_begin, at, pixel);
+                    at += bd;
                     --n;
                 }
-                uint8_t* pd = this->m_begin + (pos >> 3);
+                uint8_t* pd = this->m_begin + (at >> 3);
                 while (n >= 8) {
                     memcpy(pd, pat, bd);
                     pd += bd;
-                    pos += 8 * bd;
+                    at += 8 * bd;
                     n -= 8;
                 }
                 while (n) {
-                    store::write(this->m_begin, pos, pixel);
-                    pos += bd;
+                    store::write(this->m_begin, at, pixel);
+                    at += bd;
                     --n;
                 }
             }
@@ -617,23 +626,61 @@ class bitmap : public helpers::bitmap_core<PixelType, PaletteType, RowAlignment,
     gfx_result fill(pixel_type pixel) { return fill(this->bounds(), pixel); }
 
    private:
-    // writes count copies of pixel at p: one store, then doubling memcpys
+    // writes count copies of pixel at p, with word stores from registers
     static void fill_row_bytes(uint8_t* p, size_t count, pixel_type pixel) {
         constexpr size_t ps = pixel_type::packed_size;
         if (count == 0) return;
         if constexpr (ps == 1) {
             memset(p, (uint8_t)pixel.value, count);
-        } else if constexpr (ps == 2 || ps == 4) {
-            using word = helpers::conditional_t<ps == 2, uint16_t, uint32_t>;
-            const word v = (word)pixel.value;
-            size_t i = 0;
-            // the same value in every slot, so alignment and byte order don't matter
-            if ((((uintptr_t)p) & (sizeof(word) - 1)) == 0) {
-                word* pw = (word*)p;
-                for (; i < count; ++i) pw[i] = v;
-            } else {
-                for (; i < count; ++i) memcpy(p + i * ps, &v, ps);
+        } else if constexpr (ps == 2) {
+            // value is already in memory byte order, and the same value goes
+            // in both halves of a word, so byte order doesn't matter
+            const uint16_t v = (uint16_t)pixel.value;
+            if (((uintptr_t)p) & 1) {
+                for (; count; --count, p += 2) memcpy(p, &v, 2);  // odd address: no word stores
+                return;
             }
+            if (((uintptr_t)p) & 2) {
+                *(uint16_t*)p = v;
+                p += 2;
+                --count;
+            }
+            const uint32_t v2 = uint32_t(v) | (uint32_t(v) << 16);
+            uint32_t* pw = (uint32_t*)p;
+            for (size_t i = count >> 1; i; --i) *pw++ = v2;
+            if (count & 1) *(uint16_t*)pw = v;
+        } else if constexpr (ps == 3) {
+            // four pixels are three words: write pixels up to a word boundary,
+            // then the three-word pattern
+            using store = helpers::pixel_store<pixel_type>;
+            while (count && (((uintptr_t)p) & 3)) {
+                store::store(p, pixel);
+                p += 3;
+                --count;
+            }
+            uint8_t pat[12];
+            for (size_t i = 0; i < 4; ++i) store::store(pat + i * 3, pixel);
+            uint32_t w0, w1, w2;
+            memcpy(&w0, pat, 4);
+            memcpy(&w1, pat + 4, 4);
+            memcpy(&w2, pat + 8, 4);
+            uint32_t* pw = (uint32_t*)p;
+            for (; count >= 4; count -= 4) {
+                pw[0] = w0;
+                pw[1] = w1;
+                pw[2] = w2;
+                pw += 3;
+            }
+            p = (uint8_t*)pw;
+            for (; count; --count, p += 3) store::store(p, pixel);
+        } else if constexpr (ps == 4) {
+            const uint32_t v = (uint32_t)pixel.value;
+            if (((uintptr_t)p) & 3) {
+                for (; count; --count, p += 4) memcpy(p, &v, 4);
+                return;
+            }
+            uint32_t* pw = (uint32_t*)p;
+            for (; count; --count) *pw++ = v;
         } else {
             helpers::pixel_store<pixel_type>::store(p, pixel);
             size_t done = 1;
