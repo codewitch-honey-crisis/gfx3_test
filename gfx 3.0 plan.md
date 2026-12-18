@@ -1,0 +1,424 @@
+# gfx 3.0 plan
+
+Dec 18, 2026 · @honey the codewitch
+
+## Goals and ground rules
+
+gfx 3.0 is a rewrite with the same general ideas as 2.x. It removes the separate vector canvas: everything draws through `draw::`, on one fixed-point integer rasterizer, with no required heap use.
+
+- **C++17 or better only.** `gfx_cpp14.hpp`, `gfx_color_cpp14.hpp`, `GFX_IF_CONSTEXPR` and the C++14 fallbacks go away. Use `if constexpr`, `inline` variables and fold expressions directly.
+- **Endianness is part of the pixel type**, as a template argument. `HTCW_GFX_NO_SWAP` goes away.
+- **Pixels are LSB-filled.** A 24-bit pixel in a `uint32_t` sits in bits 0–23, not 8–31.
+- **Copy by default.** For scalar types (pixels, points, sizes, rects), the plain verb returns a modified copy and the `_in_place` verb mutates. Every `_inplace` suffix becomes `_in_place`.
+- **Paths are the exception.** They are views over caller storage, so every path operation is in place. Their methods are still suffixed `_in_place` for consistency, and paths simply have no copy forms.
+- **constexpr wherever it is possible.**
+- **Everything draws through `draw::`, in two families.** The `fast_*` routines are aliased, take one solid color and integer geometry, and write runs straight to the destination with no rasterizer. The unqualified routines (`line`, `filled_ellipse`, `filled_polygon`, …) are anti-aliased, take any paint, and come in integer and float overloads with an optional cache. Stroke and fill are separate calls, and no draw routine takes a matrix.
+- **No floating point in `gfx_draw_common`.** Floats stop at the float overloads of the public routines and are turned into fixed point there.
+- **Gradients and textures are general paints**, usable by every anti-aliased routine, integer or float overload. The `fast_*` routines take a single color only, which is what keeps them free of the rasterizer.
+- **No dynamic allocation** unless it can’t be avoided or avoiding it would cripple a feature. Where scratch memory is needed, the caller can supply it, or pass an allocator such as a fixed pool or an arena.
+- **Built in stages.** Phase 1 is core, positioning, pixel, palette and bitmap, plus the harness. The draw ops come after.
+
+## Decisions taken
+
+### Channel order: the first channel is the highest
+
+In the logical value, channels are read in declaration order from the most significant used bit downward. `rgb_pixel<24>` is `0x00RRGGBB`. `rgb_pixel<16>` keeps R in `0xF800`. Only the padding moves: it is now above the value instead of below it. This matches datasheets and hex color literals.
+
+### Endianness: the stored integer is the memory sample
+
+You asked for “memory layout only” if it was faster in general, and otherwise for the stored integer to be the memory sample. Neither approach is faster in general, so gfx3 uses the memory sample, as you prefer.
+
+Why neither wins: a byte swap is needed every time a value crosses between channel math and memory. The two approaches only move where the swap happens.
+
+| Operation | Memory sample (chosen) | Logical value |
+| --- | --- | --- |
+| Fill or clear with one color | Swap once, then store | Swap once, then store |
+| Copy or blit between the same pixel type | Raw copy | Raw copy |
+| Read or write a pixel to a bitmap | Raw load or store | Swap on each access |
+| Get or set a channel | Swap, then shift and mask | Shift and mask |
+| Blend one pixel into a destination | Swap destination in, swap result out | Same two swaps, in the bitmap accessors |
+| Convert to another pixel type | Swap in, convert, swap out | Swap at the bitmap edges |
+
+The per-pixel costs come out equal. Choosing the memory sample has two side effects. A pixel’s integer can be compared directly with bytes in a frame buffer. And a constexpr pixel literal for a non-native endianness looks byte-swapped in a debugger. Accessors such as `channel<>()` and `logical_value()` hide that.
+
+For non-native pixels, the memory sample is loaded so that its bytes fill from the LSB. A big-endian `rgb_pixel<24>` on a little-endian CPU holds memory bytes `R, G, B` as `0x00BBGGRR`. Its logical value is still `0x00RRGGBB`. When the CPU is big-endian too, the pixel type is simply native and nothing is swapped.
+
+Endianness only applies to byte-multiple pixels of 16 bits or more. Pixels narrower than a byte, or a non-whole number of bytes such as 18 bits, are packed MSB-first within each byte, as bitmaps already do for 1, 2 and 4 bits. For these the endian argument has to be `native`, and the code checks this with a `static_assert`.
+
+### Curves: measure, then flatten into caller storage
+
+Your suggestion is workable, and it is close to how this is usually done. [The Paths and curve flattening section below explains it in full.](#paths) In short:
+
+1. A `path_builder` records commands (move, line, quad, cubic, arc, close) into a buffer you provide.
+2. `measure()` returns how many points and how many contours the flattened result needs, at a given tolerance.
+3. `flatten()` writes the points into arrays that are at least that big, and returns what it used.
+4. The float overloads take the flattened contours as `pathf` views.
+
+Flattening is deterministic, so `measure()` and `flatten()` always agree.
+
+### Dependencies: keep htcw\_bits and htcw\_io
+
+The gfx3 core keeps using `htcw_bits` (word types, endian detection, `swap`) and `htcw_io` (streams). The harness fetches `htcw_io` 1.4.9, which brings in `htcw_bits` 1.4.7. `htcw_data` and `htcw_ml` are only needed later, for SVG and TVG, so they are added when those land. The duplicates in gfx\_core (`helpers::is_same`, `tuple`, `gfx_move`) are deleted where htcw\_bits or the language already covers them.
+
+### Naming: fast\_\* and unqualified draws
+
+The name says which family a routine is in, not which geometry type it takes. The 2.x unqualified draws become `fast_*`. The 2.x `aa_` routines and the planned `v_` routines merge into the unqualified names, as integer and float overloads.
+
+| Family | Names | Edges | Color | Geometry | Machinery |
+| --- | --- | --- | --- | --- | --- |
+| fast | `fast_point`, `fast_line`, `fast_rectangle`, `fast_filled_rectangle`, `fast_ellipse`, `fast_filled_ellipse`, `fast_rounded_rectangle`, `fast_filled_rounded_rectangle`, `fast_polygon`, `fast_polyline`, `fast_filled_polygon` | aliased | one color, any pixel type | integer: `spoint16`, `srect16`, `const_spath16` | direct runs through `fill`/`point`; no rasterizer, no cache, no allocation |
+| unqualified | `line`, `rectangle`, `ellipse`, `arc`, `rounded_rectangle`, `polygon`, `polyline`, `path`, and the `filled_` pairs | anti-aliased | any paint: color, gradient, texture | integer and float overloads | shared coverage, paint and composite |
+
+The rasterizer behind the unqualified family is a hybrid: the cell rasterizer for fills and long strokes, and the band-limited 2.x distance field for short strokes and joins. Output is close to the SVG rules, not pixel-exact.
+
+## Layering and module map
+
+*Diagram: Every anti-aliased draw shares one integer pipeline (gfx3 layers · API, geometry, shared pipeline, destination)*
+
+Geometry differs by entry point, but the anti-aliased routines share coverage, paint and composite. That is why gradients and textures work with every anti-aliased routine, and why floats never reach `gfx_draw_common`. The `fast_*` routines skip that pipeline: they take one color and write runs directly. Phase 1 builds the bottom row: pixel, palette and bitmap.
+
+## Phase 1 design: core, positioning, pixel, palette, bitmap
+
+Phase 1 delivers the value types and the bitmap, plus tests for clear, fill and point. Nothing in phase 1 allocates.
+
+### Core (`gfx_core.hpp`)
+
+- Requires C++17. On MSVC it needs `/Zc:__cplusplus`, and the library target sets that flag publicly.
+- Keeps `gfx_result`, `GFX_FORCE_INLINE`, the `GFX_BIG_ENDIAN / GFX_LITTLE_ENDIAN` overrides and the stream aliases.
+- Adds `enum struct endian { little, big, native }`.
+- `line_cap`, `line_join` and `fill_rule` stay, but move to the draw headers when they land. `stroke_style` becomes fixed point at the `draw_common` level.
+- **Preprocessor names drop `HTCW_`.** Every gfx3 define is `GFX_*`: `GFX_CORE_HPP`, `GFX_VERSION_MAJOR`, `GFX_BIG_ENDIAN`, and so on. The only `HTCW_*` names left are the ones htcw\_bits itself reads (`HTCW_BIG_ENDIAN`, `HTCW_LITTLE_ENDIAN`, `HTCW_MAX_WORD`). gfx\_core forwards the `GFX_` endian overrides to those, so users never set an `HTCW_` define for gfx.
+- Floating point is assumed by default. Defining `GFX_NO_FLOATING_POINT` compiles out every public float API. That covers `channelr` and the other float pixel accessors and constructors, float blend overloads, `pointf`/`rectf`/`pathf`, `matrix`, `path_builder`, the float overloads of the draw routines, and float gradient and texture constructors. The integer and fixed-point core (`fast_*`, the integer overloads and `gfx_draw_common`) is unaffected, because it never uses floats.
+
+### Positioning (`gfx_positioning.hpp`)
+
+- `pointx`, `sizex` and `rectx` are fully constexpr literal types.
+- Each operation comes as a pair: `offset()` returns a copy, and `offset_in_place()` mutates and returns `*this`. The same goes for `inflate`, `normalize`, `center`, `center_horizontal`, `center_vertical`, `crop`, `flip_horizontal`, `flip_vertical`, `split`, `merge` and so on.
+- `pathf` stays what it already is: a non-owning view of `size` and `point*`. Every operation on it is in place and keeps the `_in_place` suffix, with no copy counterpart: `offset_in_place`, `scale_in_place`, `transform_in_place`. Read-only queries such as `bounds()` and `intersects()` return values.
+- **Yes, a const path is needed.** Without it, a `const pointf[]` (for example a constexpr table in flash) can’t be drawn without a `const_cast`. It is cheap to add. One template, `basic_path<PointT>`, covers both cases. `pathf` is `basic_path<pointf>` and `const_pathf` is `basic_path<const pointf>`. The mutating members are only enabled when the point type isn’t const, and a `pathf` converts implicitly to a `const_pathf`. Every `draw::` routine takes `const_pathx`.
+- A path can be built from an array with `template<size_t N> constexpr basic_path(PointT (&points)[N])`, so `draw::polygon(bmp, const_pathf(kStar), ...)` needs no size argument.
+
+### Pixel (`gfx_pixel.hpp`)
+
+The declaration becomes `template <gfx::endian Endian, typename... ChannelTraits> struct pixel;`. The aliases default to native order: `rgb_pixel<16>`, `rgb_pixel<16, endian::big>`, `rgba_pixel<32>`, `gsc_pixel<8>` and so on. The metadata is kept: the `channel_by_index`, `channel_by_name`, `has_channel_names` and `is_color_model` traits, the color models, and `color<P>` named colors.
+
+Storage is held in two forms:
+
+- `value`: the stored memory sample in `int_type`, LSB-filled (see Decisions).
+- `logical_value()`: constexpr. It equals `value` when the pixel is native.
+
+The pixel API moves to copy by default:
+
+| 2.x | 3.0 copy (returns a new pixel) | 3.0 in place (mutates, returns `*this`) |
+| --- | --- | --- |
+| `channel<I>(v)` mutates | `channel<I>(v)` | `channel_in_place<I>(v)` |
+| `channel<Name>(v)` mutates | `channel<Name>(v)` | `channel_in_place<Name>(v)` |
+| `channel8<I>(v)`, `channelr<I>(v)` | same names, return a copy | `channel8_in_place`, `channelr_in_place` |
+| `blend(rhs, ratio, &out)` | `blend(rhs, ratio8)` | `blend_in_place(rhs, ratio8)` |
+| `premultiply()` | `premultiply(amount)` | `premultiply_in_place(amount)` |
+| `convert(src, &dst)` | `convert<Dst>(src)`, constexpr, for non-indexed types | n/a |
+
+Getters such as `channel<I>()` and `channel8<I>()` are unchanged. Conversions involving palettes keep the `gfx_result` + out-parameter form, because a palette lookup can fail. Floating-point channel accessors (`channelr`) are kept as a convenience, but the internal conversion and blend math stays Q16 integer, as 2.11 already does it. Blend ratios are 8- or 16-bit integers, with float overloads that convert to them.
+
+#### 18-bit pixels
+
+The `using` aliases keep their 2.x meaning: the number is the total bit count. `rgb_pixel<16>` is 16 bits and `rgb_pixel<18>` is a packed 18-bit 6/6/6 pixel, exactly as the alias computes it today. The only change to the aliases is the new endian argument, which defaults to `native`.
+
+The display format is a separate helper, built the way you define it by hand: from `channel_traits` with `nop` padding channels.
+
+- **`rgb666_pixel<E>`** is `R6, nop2, G6, nop2, B6, nop2`: 24 bits, with each color in the top 6 bits of its own byte. ILI9341, ILI9488 and ST7796 panels take this over SPI. Because it is byte-aligned, endianness applies.
+- **Hand definitions:** the helper has three `nop2` channels (24 bits), the same as hand-written 2.x definitions. A definition with only the two inner nops is 22 bits; because gfx3 fills from the top, its R lands in the low bits of the first byte. The phase 1 tests pin both layouts.
+
+Converting between the two is an ordinary pixel conversion.
+
+#### Pinned layouts
+
+The phase 1 tests pin literal values in a table: R=0x12, G=0x34, B=0x56 stored as `rgb_pixel<16>`, `rgb_pixel<24>` and `rgba_pixel<32>` in both endiannesses, as `rgb666_pixel` and `rgb_pixel<18>`, and as 1-, 2- and 4-bit grayscale. Each row checks `value`, `logical_value()` and the bytes in a bitmap buffer.
+
+### Palette (`gfx_palette.hpp`)
+
+The concept is unchanged. A palette points at a caller table, which may be constexpr, so it never allocates. Nearest-color search moves to integer distance (`diff_sum8`). Each palette is a cheap value type, and bitmaps hold it by pointer as they do now.
+
+### Bitmap (`gfx_bitmap.hpp`)
+
+Bitmaps keep their 2.x role and features. They stay non-owning views, support any bit depth, and keep palettes, `point`/`fill`/`clear`/`copy_to`, pixel iterators and proxies, blt spans, `sizeof_buffer` and `create_bitmap`. Bitmaps stay thin, because `draw::` does the real work through the source and destination concept. These eight improvements are accepted for phase 1:
+
+1. **Row alignment in the type.** `bitmap<P, Pal, RowAlignment>` fixes the memory layout at compile time, so the type still tells you the footprint. `RowAlignment` 0 (the default) packs rows end to end, as in 2.x. N starts every row on an N-byte boundary, for GDI DIBs (4) or DMA-aligned rows. `sizeof_buffer(size)` is `constexpr`, so it sizes static and dynamic buffers alike. Bitmaps have no runtime stride.
+2. **Surfaces instead of sub-views.** `surface<Target>` (in `gfx_surface.hpp`) is a rectangle of any draw target, used as a draw target itself, modeled on uix’s `control_surface`. It translates and clips, and the rectangle may hang off the target’s edges, for a control scrolled partly off screen. It passes `fill`, `clear`, `copy_to` and `span`/`cspan` through to the target, so the target’s fast paths survive. It works at every bit depth, and surfaces nest. A surface is read-only over a const target, readable and writable otherwise. It is a template, not virtual, and it must not outlive its target.
+3. **Fixed storage helper.** `static_bitmap<P, W, H>` owns a correctly sized array, which works as a global or on the stack, with no heap.
+4. **Allocator-aware creation, still a helper.** `create_bitmap(size, allocator&)` and `create_bitmap(size, malloc_fn)` allocate and nothing more. As in 2.x, the bitmap never owns or frees its memory. Its rows are packed, so `bmp.buffer().data` is the allocated pointer for the caller to free. `create_bitmap_from(source, size, ...)` clones an empty, writable bitmap of a source, palette included. For padded rows, allocate `sizeof_buffer(size, stride)` yourself.
+5. **Raw access through spans.** `begin()`, `end()` and `row()` are gone. `span(pt)` / `cspan(pt)` return a `gfx_span` / `gfx_cspan` from a pixel to the end of its row (or a surface’s edge), for byte-aligned pixel types. `buffer()` / `cbuffer()` return the bitmap’s whole block, row padding included.
+6. **Faster fills.** `fill`/`clear` use the memory sample directly: a pattern store for 8-, 16- and 32-bit pixels, and a 3-byte pattern for 24-bit.
+7. **Draw targets are checked, caps are gone.** `is_draw_source_v<T>` (readable) and `is_draw_destination_v<T>` (writable) give readable `static_assert` errors in place of deep template failures. `gfx_caps` is removed from the contract. Draw code asks the type directly: `has_fill_v`, `has_clear_v`, `has_span_v`, `has_cspan_v` and `has_copy_to_v<Src, Dst>`.
+8. **`[[nodiscard]]` where failure is realistic.** Calls that allocate or do I/O (`create_bitmap`, and later image and font loading) warn when their result is ignored. Defining `GFX_STRICT` extends that to every `gfx_result`.
+
+### Phase 1 tests
+
+- Pixel layouts (the pinned table above), constexpr round trips, `channel` vs `channel_in_place`, and `convert<>` across RGB, gray, YCbCr and indexed.
+- Bitmap `clear` and `fill` (full and rect, clipped edges) at 1, 4, 8, 16, 18 and 24 bits and big/little 565, `point` reads and writes, iterators, stride and views.
+- Each visual test also writes a `.bmp` to `out/` through the gfx-independent writer.
+
+### Phase 1 implementation notes
+
+- **Default pixels:** a default-constructed pixel takes each channel’s default value, so alpha is opaque. In 2.x the value was zeroed.
+- **Constructors with padding:** pixels that have `nop` channels also get a constructor that skips them, so `rgb666_pixel<>(r, g, b)` works.
+- **RGBW:** RGB to RGBW is now integer math. W takes three times the common component, which inverts the 2.x RGBW-to-RGB rule. 2.x used float trigonometry here.
+- **YCbCr:** YCbCr to RGB uses Q16 coefficients, not 2.x’s 8-bit intermediate, so results can differ by 1.
+- **`[[nodiscard]]`:** copying methods (`offset()`, `channel<>(v)` and so on) always warn when their result is ignored, because that is always a bug. `gfx_result` is only `[[nodiscard]]` under `GFX_STRICT`; otherwise just the calls that allocate or do I/O warn.
+- **2.x bugs fixed:**
+  - rect `inflate_inplace` (set `y1 = -y`)
+  - `delta_x` and `delta_y` direction
+  - `gsc_palette::nearest`
+  - operator precedence in the 1-bit fill offset
+- **Row access:** bitmaps no longer implement the virtual `blt_span` interface. `row(y)`, `stride()` and `gfx_caps::blt_rows` replace it.
+- **Views:** views work at every bit depth, because they carry a bit offset.
+- **Not yet compiled with MSVC.**
+- **Ownership:** bitmaps never own or free memory. `create_bitmap` / `create_bitmap_from` only allocate (from an `allocator` or a malloc-style function), and the caller frees `bmp.buffer().data`. `static_bitmap` holds its buffer by value.
+
+## Allocation policy and allocators
+
+Nothing in gfx3 allocates unless the caller asks it to. Anything that needs scratch memory gets it from a cache object, and a cache is backed by either a caller buffer or an allocator.
+
+### The allocator interface
+
+The allocator is a small, type-erased struct, so any routine can take one without becoming a template on it:
+
+```cpp
+struct allocator {
+    void* (*allocate)(void* state, size_t size, size_t align);
+    void* (*reallocate)(void* state, void* ptr, size_t old_size, size_t new_size, size_t align); // may be null
+    void  (*deallocate)(void* state, void* ptr, size_t size);
+    void* state;
+};
+allocator& default_allocator();   // malloc/realloc/free
+```
+
+Passing the old size to `reallocate` and the size to `deallocate` lets pool and arena allocators skip a header on every block.
+
+Shipped allocators, none of which touch the heap after construction:
+
+- **`arena_allocator`** is a bump pointer over a caller buffer, with `reset()` and no per-block free. It suits per-frame and per-draw scratch: flattening, stroking, rasterizer cells, glyph outlines.
+- **`fixed_pool_allocator<BlockSize, Count>`** holds same-size blocks on a free list in static storage. It suits long-lived objects of one size, such as glyph cache entries.
+- **`buffer_allocator`** is a single-shot allocator over one buffer. It fails if a second live block is requested.
+
+### Caches
+
+A `draw_cache` (the 2.x `mask_draw_cache`, generalized) holds rasterizer cells, the coverage scanline and the gradient lookup table. You can build it three ways:
+
+- **Over a fixed buffer.** It never grows. When the buffer is too small for a shape, the rasterizer works in horizontal bands (see Draw architecture), so a draw still succeeds, only slower.
+- **Over an allocator.** It grows and keeps its high-water mark between calls.
+- **Not at all.** A routine passed `nullptr` uses a small fixed stack buffer, within the stack budget below, and bands.
+
+### Stack budget
+
+Stack is as scarce as heap on the targets that matter. FreeRTOS tasks often have only a few KB, and 2.x saw draws fail with a 256-entry table on the stack. So every `draw::` routine has a documented worst-case stack use. Large scratch (cells, lookup tables, flattened points) goes in the cache when there is one, and otherwise in small fixed stack buffers, never in large arrays. The ESP32 build of `gfx_bench` is compiled with `-fstack-usage` and reports each routine’s frame size, so a regression shows up as a number, not a crash. The budget target is a few hundred bytes per call; the exact figure is set from the first measurements.
+
+The last case is the important guarantee: every `draw::` routine works with no heap at all. Caches only buy speed.
+
+## Draw architecture
+
+Every anti-aliased routine goes through three shared stages in `gfx_draw_common`: coverage, paint and composite. All three use only integer and fixed-point math. Floats exist only in the float overloads of the public routines, and they are converted once at entry. The `fast_*` routines use only the clipping and solid-color run writer from `gfx_draw_common`.
+
+### Coverage: one fixed-point scanline rasterizer
+
+The base of the common rasterizer is already in the tree. `plutovg-ft-raster.cpp` is a FreeType “gray” raster port, and it already does what gfx3 needs:
+
+- 32-bit integer only, with no floats and no 64-bit types
+- 24.8 coordinates
+- area/cover cells, with non-zero and even-odd fill rules
+- horizontal banding when its cell pool overflows
+- a pluggable allocator
+
+The plan is to lift it out of plutovg, rename it, and change two things:
+
+- Its input becomes gfx3 fixed-point contours, instead of a `PVG_FT_Outline`.
+- Its output becomes span callbacks, `(y, x, length, coverage)`, which feed the paint stage.
+
+With banding, a fixed cache of any size still renders correctly. That is how the no-heap guarantee holds.
+
+Every anti-aliased routine is a geometry generator on top of the shared pipeline, emitting coverage spans into the same paint and composite stages. The 2.x benchmark below shows that neither coverage method wins everywhere, so the rasterizer is a hybrid and each routine picks its coverage source. Output is close to the SVG rules rather than pixel-exact, which is enough for embedded displays:
+
+- **Distance field** (the 2.x analytic code, ported to emit spans) for strokes with joins (polylines and polygon outlines), short lines, and tiny filled circles. On ESP32 it is 2–5× faster on these.
+- **Cell rasterizer** for long lines, stroked rounded rectangles and arcs, where it is 4–5× faster on ESP32.
+- **Either** for large fills: they tie on ESP32, so the simpler cell rasterizer is used.
+- Crossover points differ between x86 and ESP32 (the small rounded rectangle and the arc flip), so routines that could go either way dispatch on bounding-box size, with a threshold set per target in `gfx_conf.h`. Gradients and textures work either way, because paint and composite are shared.
+
+### 2.x benchmark: distance field vs cell rasterizer
+
+This was measured in the separate `gfx_bench` project, not in `gfx3_test`. It ran gfx 2.11.9 on a 320×240 RGB565 bitmap, on x86-64 at -O2, timing the same shapes through `draw::aa_*` and through the canvas (plutovg’s FreeType-derived rasterizer and stroker). Output images were checked to match, apart from anti-aliased edges and half-pixel placement.
+
+| Shape | x86 aa\_ (µs) | x86 canvas (µs) | ESP32 aa\_ (ms) | ESP32 canvas (ms) | Faster on ESP32 |
+| --- | --- | --- | --- | --- | --- |
+| Line w1, 290×190 diagonal | 86.8 | 17.6 | 17.38 | 3.36 | canvas, 5.2× |
+| Rounded rect stroke 200×150 r24 w3 | 82.3 | 24.5 | 21.39 | 4.82 | canvas, 4.4× |
+| Line w5, 290×190 diagonal | 91.7 | 20.8 | 18.31 | 4.60 | canvas, 4.0× |
+| Filled rounded rect 24×24 r6 | 1.06 | 1.46 | 0.553 | 0.391 | canvas, 1.4× |
+| Arc 270° r60 w4 | 22.4 | 24.6 | 6.33 | 4.47 | canvas, 1.4× |
+| Filled circle r100 | 54.6 | 21.9 | 16.98 | 16.29 | even |
+| Filled rounded rect 200×150 r24 | 20.5 | 7.1 | 12.70 | 13.00 | even |
+| Filled circle r8 | 0.78 | 1.67 | 0.207 | 0.333 | aa\_, 1.6× |
+| Polygon star outline w2 miter | 48.9 | 84.4 | 7.49 | 14.66 | aa\_, 2.0× |
+| Short line 20×6 w3 round | 0.79 | 1.85 | 0.153 | 0.439 | aa\_, 2.9× |
+| Polyline 32 points w3 round joins | 131 | 1378 | 24.36 | 119.26 | aa\_, 4.9× |
+
+ESP32 means an M5Stack Core2: a classic ESP32 at 240 MHz, with the bitmap in PSRAM, because 150 KB doesn’t fit in internal RAM. The aa\_ column uses a reused cache. An MSVC Release build on Windows matched the x86 column to within about 1.5× per case.
+
+What the numbers show:
+
+- **The 2.x distance-field routines do work across an area, not just the outline.** A 1-pixel diagonal line costs about as much as filling its bounding box: 17 ms on ESP32. gfx3 must keep coverage work proportional to the pixels a shape actually covers, whichever method a routine uses.
+- **Large fills are limited by how fast pixels can be written.** Both methods ran at about 400 ns per pixel on the Core2. With the bitmap in PSRAM, writing the pixels costs more than computing coverage. So the biggest ESP32 win in gfx3 is the compositor: writing solid interior runs as pattern stores through row pointers, not pixel by pixel.
+- **The canvas stroker is expensive for joins everywhere,** at 4.9× slower on ESP32 and about 10× on x86. The gfx3 stroker port needs its own benchmark before it replaces anything.
+- **Reusing the cache saves about 5–7% on small shapes on ESP32,** and nothing measurable on x86.
+
+Not yet measured: S3, C3/C6 (no FPU) and P4. `gfx_bench` has environments ready for those.
+
+### Paint: solid, gradient, texture
+
+Paint moves out of the vector code into `gfx_draw_paint.hpp`, next to `draw_common`. A paint is a small value type that fills a run of colors for a span:
+
+- **`solid_paint<P>`** holds one pixel of any type `P`. Pass a bare pixel and it becomes a solid paint. It is converted to the destination’s pixel type once per draw, never per pixel. When `P` already is the destination’s type, nothing is converted at all.
+- **`linear_gradient` and `radial_gradient`** take stops (offset plus a color of any pixel type) and a spread mode (pad, repeat, reflect). Per draw, the stops are baked into a lookup table in the destination’s pixel type, plus an 8-bit alpha per entry when the stops have alpha. The table has 64 entries by default, as in 2.x, where 256 entries on the stack made some draws fail; `GFX_GRADIENT_LUT_SIZE` changes it. Neighboring entries are blended by the position’s fraction, so a small table doesn’t band. The table lives in the draw cache when one is passed, and otherwise on the stack: 128 bytes for RGB565, 320 at most. A gradient into an RGB565 bitmap is then a table of 565 values blended by the 565 fast path. Positions step in 16.16 along each span. The radial gradient uses an integer square root in place of `sqrtf`. Stop offsets and geometry come in as floats at the `v_` boundary and are converted to fixed point there.
+- **`texture_paint<Source>`** works with any draw source (a bitmap, or later an image), in its own pixel type. When the source’s pixel type matches the destination’s, samples are used as they are; otherwise each sample is converted once. It holds an inverse affine transform in 16.16, uses nearest or bilinear integer sampling, and takes the same spread modes.
+
+Because paint is separate from geometry, every anti-aliased routine takes a gradient or texture, integer overloads included. The `fast_*` routines don’t: they take one color, converted once per call, and that keeps them off the rasterizer.
+
+### Choosing a paint
+
+A routine takes its paint as one argument, and the argument’s type selects solid, gradient or texture at compile time. There is no runtime switch for the common cases:
+
+```cpp
+// solid: pass any pixel; it is converted to the destination's pixel type at compile time
+draw::filled_ellipse(bmp, rectf(10, 10, 90, 60), color<rgb_pixel<16>>::purple);
+
+// gradient: stops are a caller array, so nothing is copied and nothing is allocated
+const gradient_stop stops[] = {{0.0f, color<rgba_pixel<32>>::red}, {1.0f, color<rgba_pixel<32>>::blue}};
+linear_gradient grad({10, 0}, {90, 0}, stops);
+draw::filled_ellipse(bmp, rectf(10, 10, 90, 60), grad);
+
+// texture: any draw source, with its own placement and spread mode
+draw::filled_ellipse(bmp, rectf(10, 10, 90, 60), texture(photo, {0, 0}, spread_method::repeat));
+
+// stroke: the same paint argument, plus a stroke style
+draw::ellipse(bmp, rectf(10, 10, 90, 60), stroke_style{2.5f}, grad);
+```
+
+The mechanism:
+
+- The routines are templates on the paint type. A `paint_traits<T>` adapter treats a bare pixel as `solid_paint<T>` and passes real paint types through. Any other type fails with a readable `static_assert` (“not a pixel or paint type”).
+- Every paint type has a `fill_span(x, y, count, out)` member. A solid paint also exposes its single pixel, and the compositor uses `if constexpr` to pick the 2.x solid fast path from that. Passing a plain pixel therefore compiles to the same code as 2.x.
+- `any_paint` covers paint chosen at runtime, such as an SVG renderer reading `fill="url(#g)"` or `fill="red"`. It is a tagged union of the three kinds, with no heap, and it switches once per span, not once per pixel. Routines accept it like any other paint.
+
+Placement is the one place a matrix is still accepted. Gradients and textures carry their own geometry: gradient endpoints, a texture’s offset and scale, and optionally a `matrix` for rotation. This is all given as floats at construction and converted to 16.16 fixed point when the draw starts.
+
+### Composite: blend spans into the destination
+
+There is no fixed intermediate pixel format: `vector_pixel` (BGRA) goes away. Every routine takes colors in any pixel type and composites in the destination’s own pixel type. The 2.x `aa_row_impl` fast paths for 565, RGB888, RGBA8888 and indexed pixels become the compositor’s specializations, so anti-aliased and vector drawing into an RGB565 bitmap blends coverage straight in 565. Under the chosen endianness, the fast paths gain big-endian variants, such as big-endian 565 for SPI panels. Other pixel types use a generic path through `convert`. Clipping happens here, once, against the destination bounds and an optional clip rect.
+
+### Strokes
+
+A stroke turns a polyline, width, cap, join, miter limit and optional dash into one or more outline contours. It uses the same measure/emit split as path flattening. Its logic is ported from `plutovg-ft-stroker.cpp`, which is also FreeType fixed point, but its `realloc` and `calloc` calls are replaced: it either writes into a caller or arena buffer, or measures first. The outline is then filled with non-zero.
+
+### Public routines
+
+- **Stroke and fill are separate calls.** `ellipse` strokes and `filled_ellipse` fills. Every shape is split the same way: `rectangle`/`filled_rectangle`, `rounded_rectangle`/`filled_rounded_rectangle`, `ellipse`/`filled_ellipse` and `arc`/`filled_arc` (a pie slice). `line` is stroke only. To draw an outlined shape, make two calls, fill first. The `fast_*` family uses the same pairs.
+- Simple point lists work the way they do in 2.x; flattened paths get their own pair. `polygon`, `filled_polygon` and `polyline` each take one path, integer (`const_spath16`) or float (`const_pathf`), as they do in 2.x. A flattened path is a different kind of thing: several contours, each one open or closed, which together can make holes. It is drawn with `path` (stroke, capping open contours and joining closed ones) and `filled_path` (fill all contours together under the `fill_rule`). Both accept a `const_flattened_path` or a `const path_builder&` (flattened into the cache first).
+- Stroke routines take a `stroke_style`: width, cap, join, miter limit and an optional dash. `filled_polygon` and `filled_path` take a `fill_rule`.
+- **No matrix parameter.** To transform a shape, transform its points first, with `transform_in_place(matrix)` on a `pathf` or on a `path_builder` before flattening.
+- Float overloads take `pointf`, `rectf` and `const_pathf`. Integer overloads take `srect16`, `spoint16` and `const_spath16`, with integer or 8.8 widths, and the same polygon/filled polygon/polyline trio.
+- **Every routine takes a paint** (see Choosing a paint, above), plus an optional `draw_cache*` and clip rect.
+- **Plain routines** (`point`, `line`, `polygon`, `filled_polygon`, `polyline`, `filled_rectangle`, `bitmap`, `text`) keep their 2.x shape, with the `_in_place` and endianness changes. The filled ones accept any paint too.
+
+## Paths and curve flattening
+
+The rasterizer only understands straight edges, so curves become many short lines before they reach it. That conversion is called *flattening*. Your measure-then-execute idea is the right shape for doing it without allocation.
+
+### The two kinds of path
+
+- **A command path** is what SVG, TVG, TrueType and hand-written drawing code produce: “move to here, line to there, cubic curve through these two control points to that point, close”. A quad takes 2 points and a cubic takes 3. An arc takes its own parameters, and it is converted to cubics when it is recorded.
+- **A flattened path** is what the rasterizer eats: one or more contours, each just a series of `pointf`. That is exactly `pathf`. Several contours are needed for shapes with holes, like the letter “O” or a donut.
+
+### How it works with no heap
+
+1. `path_builder` records commands into storage you hand it. Each command’s size is known up front (a cubic is one tag byte plus 3 points), so `path_builder::size_for(commands, points)` is exact, and a static buffer works.
+2. `measure(tolerance, &point_count, &contour_count)` walks the commands and works out how many line segments each curve needs at that tolerance. Tolerance is the maximum allowed distance between the curve and its straight-line approximation, for example 0.25 px. Curves that bend more get more points.
+3. `flatten(tolerance, points, point_capacity, contours, contour_capacity)` runs the same calculation again and writes the points, plus one `path_contour` (first point, count, open or closed) per subpath. It returns a `flattened_path` view over those arrays, or `out_of_memory` if the capacity was too small. Because it uses the same math as `measure`, the counts always match.
+4. The `flattened_path` goes to `draw::path` or `draw::filled_path`. Any single contour of it can also be taken out as a `const_pathf` and passed to `polygon`, `filled_polygon` or `polyline`.
+
+```cpp
+uint8_t cmd_buf[256];
+path_builder pb(cmd_buf, sizeof(cmd_buf));
+pb.move_to({10, 10});
+pb.cubic_to({40, 0}, {60, 40}, {90, 10});
+pb.line_to({90, 60});
+pb.close();
+
+size_t npts, ncont;
+pb.measure(0.25f, &npts, &ncont);
+pointf pts[64];          // or from an arena, sized by npts
+path_contour conts[4];   // or sized by ncont
+flattened_path fp;
+pb.flatten(0.25f, pts, 64, conts, 4, &fp);
+draw::filled_path(bmp, fp, fill_rule::non_zero, color<rgb_pixel<16>>::purple);
+draw::path(bmp, fp, stroke_style{1.5f}, color<rgb_pixel<16>>::black);
+```
+
+### Convenience overloads
+
+Two-pass code is tedious for everyday drawing, so ` path and  ``filled_path` also accept a `const path_builder&` directly. They measure it, flatten it into the cache, and then stroke or fill. With no cache, they flatten in bands from a stack buffer. To transform a path, call `path_builder::transform_in_place(matrix)` first. It rewrites the recorded points, including curve control points, which is exact for affine transforms.
+
+### Precision
+
+Flattening runs in float, because the commands are floats. That is allowed, since it happens before `draw_common`. The flattened points are converted to 24.8 fixed point when they enter the rasterizer. Text and TrueType skip the float step: glyph outlines are integer font units, so they flatten straight to fixed point.
+
+## TrueType and retiring plutovg
+
+Yes: stb\_truetype can be cut down to a TTF/OTF decoder. Both callers already use only its decoding API. Between them, `gfx_tt_font.cpp` and `plutovg-font.cpp` call `InitFont`, `FindGlyphIndex`, `GetGlyphShape`/`FreeShape`, the metric, box and kern functions, and `ScaleForPixelHeight`. Neither calls stb’s bitmap rasterizer.
+
+### The TrueType plan
+
+1. Strip stb’s rasterizer, SDF and packing code from the local copy (`stbtt__rasterize`, `MakeGlyphBitmap*`, `GetGlyphSDF`, `PackFont*`), and drop `stb_rect_pack.h`. What remains is the table parser, cmap, glyph outlines (TrueType quads and CFF cubics), metrics and kerning.
+2. Wrap it in one internal `ttf_decoder` that both the font code and any later SVG `<text>` support go through, so there is a single copy.
+3. Route its allocation through gfx3’s allocator. `GetGlyphShape` is the only allocating call, and stb already passes a user pointer to `STBTT_malloc(size, userdata)`. That pointer becomes an `allocator*`, normally an `arena_allocator` that is reset after each glyph. Today the macro ignores the pointer and calls `malloc`.
+4. Glyph vertices are integer font units. They are scaled straight into 24.8 fixed point by the font scale (held as 16.16), flattened in fixed point, and passed to the common rasterizer. No float is involved per glyph.
+5. An optional glyph coverage cache (an alpha bitmap per glyph) sits on a `fixed_pool_allocator`. It is off by default.
+
+### What happens to plutovg
+
+| File | Fate |
+| --- | --- |
+| `plutovg-ft-raster.cpp` | Becomes the common coverage rasterizer, after its input and output are changed (see Draw architecture) |
+| `plutovg-ft-stroker.cpp` | Logic ported to the gfx3 stroker, with the measure/emit split and no `realloc` |
+| `plutovg-ft-math.cpp` | Kept as fixed-point math helpers (trigonometry, vector length) |
+| `plutovg-path.cpp` | Its arc-to-cubic and rounded-rectangle math moves into `path_builder` |
+| `plutovg-matrix.cpp` | Becomes `gfx::matrix`, a float affine type used by `transform_in_place` on paths and for gradient and texture placement. Draw routines never take one |
+| `plutovg-paint.cpp`, `plutovg-blend.cpp` | Replaced by gfx3 paint and composite. The gradient spread logic is reused |
+| `plutovg-canvas.cpp`, `plutovg-rasterize.cpp`, `plutovg-font.cpp`, `gfx_canvas*.cpp` | Removed |
+
+SVG and TVG rendering (`gfx_svg.cpp`, `gfx_tvg.cpp`) are rewritten later as clients of `path_builder` and the float draw overloads, and they bring back the htcw\_data and htcw\_ml dependencies.
+
+## Phases and milestones
+
+Each phase ends with green tests in `gfx3_test` on your Windows machine and on Linux (gcc and clang). Phase 0 is done.
+
+0. **Harness (done).** Bare CMake project with `gfx/` as its own subproject (target `htcw_gfx`), fetching `htcw_io` 1.4.9 and with it `htcw_bits` 1.4.7. It has a heap-free `TEST`/`CHECK` runner and a gfx-independent `.bmp` writer for output images. It builds warning-free under `-Wall -Wextra` on gcc and clang. MSVC uses `/W4 /Zc:__cplusplus`, which still needs a first run on your machine.
+1. **Core, positioning, pixel, palette, bitmap (done: 19 tests, 226 checks, clean on gcc and clang).** Covers everything in the Phase 1 design section. *Exit:* the pinned-layout table passes, and `clear`, `fill` and `point` pass at every listed bit depth and endianness, with output images.
+2. **Allocators and cache.** `allocator`, `arena_allocator`, `fixed_pool_allocator`, `buffer_allocator` and `draw_cache`. *Exit:* unit tests, including exhaustion behavior.
+3. **Fast draws (done: 11 tests, about 4,700 checks, clean on gcc, clang -Wpedantic, ASan/UBSan and -Wconversion).** `fast_point`, `fast_line`, `fast_rectangle`, `fast_filled_rectangle`, `fast_ellipse`, `fast_filled_ellipse`, `fast_rounded_rectangle`, `fast_filled_rounded_rectangle`, `fast_polygon`, `fast_polyline` and `fast_filled_polygon`, on any draw destination including surfaces. Every pixel is written once, so translucent colors never double-blend, and a clipped draw matches the unclipped one inside the clip. Still to come: `fast_arc`/`fast_filled_arc`, bitmap blits and copy.
+4. **Common rasterizer and solid paint.** The extracted 24.8 raster, span output, the compositor with fast paths, and banding under a deliberately tiny cache. *Exit:* `filled_polygon` with non-zero and even-odd fill, holes, and identical output from a 512-byte cache and a large one.
+5. Anti-aliased integer overloads on the common pipeline. Exit: reference-image tests in gfx3\_test, with each routine’s coverage source chosen from gfx\_bench timings.
+6. `path_builder`, flattening, the stroker and the float overloads. Includes dashes, joins, caps and the matrix.
+7. Gradients and textures in `gfx_draw_paint`, usable by every anti-aliased routine.
+8. **Fonts.** The `ttf_decoder` cut-down of stb\_truetype, `tt_font` on the common rasterizer, then the win/vlw fonts and text layout.
+9. Images and vector documents. PNG and JPG ported, then SVG and TVG as clients of the float overloads.
+
+`gfx3_test` holds no 2.x code or comparisons. Comparisons against 2.x, and timings, live in the separate `gfx_bench` project, which gets gfx3 cases added alongside the 2.x ones as each phase lands.
+
+## Open questions
+
+- [x] Bitmap improvements: all eight are accepted for phase 1.
+- [x] Coverage source per anti-aliased routine: the hybrid is decided (cells for fills and long strokes, distance field for short strokes and joins). The cut-over points, such as line length, are set from gfx\_bench timings when the rasterizer lands.
+- [x] 18-bit: aliases keep their 2.x meaning (`rgb_pixel<18>` is packed). The panel layout is the `rgb666_pixel` helper, built from `channel_traits` with `nop` padding.
+- [x] Float APIs, `channelr` included, stay on by default. `GFX_NO_FLOATING_POINT` removes them.
+- [ ] Coordinates stay 16-bit (`size16`, `srect16`). Is any target bigger than 32767 px on a side?
+- [ ] Library name and versioning: does `htcw_gfx` 3.0 replace 2.x in the same repo on a branch, or go in a new repo?
+- [ ] Classic ESP32 (Core2) is measured. Run `gfx_bench` on S3, C3/C6 and P4 later, to set the per-target thresholds.

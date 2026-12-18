@@ -1,0 +1,1211 @@
+#ifndef GFX_PIXEL_HPP
+#define GFX_PIXEL_HPP
+/// @file gfx_pixel.hpp
+/// Pixel formats, channel access, conversion and blending.
+///
+/// A pixel type is a list of channels plus a byte order:
+///
+///     using rgb565 = pixel<endian::native,
+///         channel_traits<channel_name::R, 5>,
+///         channel_traits<channel_name::G, 6>,
+///         channel_traits<channel_name::B, 5>>;
+///
+/// Layout. Channels are packed in declaration order, the first channel in the
+/// highest used bits. The value fills from the least significant bit: a 24-bit
+/// pixel in a uint32_t uses bits 0-23 (0x00RRGGBB for R,G,B).
+///
+/// Byte order. A pixel's integer `value` is its memory sample: the pixel's
+/// bytes exactly as they sit in a bitmap, loaded as a native integer into the
+/// low bytes. For a native-endian pixel that is simply the logical value. For
+/// a non-native pixel, logical_value() swaps the bytes back. Byte order only
+/// applies to pixels that are a whole number of bytes; any other size must be
+/// native, and is packed MSB-first within bitmap rows.
+///
+/// Copy by default. Plain verbs (channel(v), blend8(...)) return a modified
+/// copy; `_in_place` verbs mutate and return *this.
+#include "gfx_core.hpp"
+#ifndef GFX_NO_FLOATING_POINT
+#include <math.h>
+#endif
+
+/// Declares a channel name type inside channel_name.
+#define GFX_CHANNEL_NAME(x)                                  \
+    struct x {                                               \
+        static constexpr const char* value() { return #x; } \
+    };
+
+namespace gfx {
+
+/// Predefined channel names. A channel's name decides what it means in
+/// conversions; nop channels are padding and are ignored.
+struct channel_name {
+    /// Red.
+    GFX_CHANNEL_NAME(R)
+    /// Green.
+    GFX_CHANNEL_NAME(G)
+    /// Blue.
+    GFX_CHANNEL_NAME(B)
+    /// Alpha (opacity). Not a color channel.
+    GFX_CHANNEL_NAME(A)
+    /// Hue (HSV, HSL).
+    GFX_CHANNEL_NAME(H)
+    /// Saturation (HSV, HSL).
+    GFX_CHANNEL_NAME(S)
+    /// Value (HSV) or red projection (Y'UV).
+    GFX_CHANNEL_NAME(V)
+    /// Blue projection (Y'UV).
+    GFX_CHANNEL_NAME(U)
+    /// Luma (Y'UV, YCbCr) or yellow (CMYK).
+    GFX_CHANNEL_NAME(Y)
+    /// Luminosity (grayscale, HSL).
+    GFX_CHANNEL_NAME(L)
+    /// Blue difference (YCbCr, as in JPEG).
+    GFX_CHANNEL_NAME(Cb)
+    /// Red difference (YCbCr, as in JPEG).
+    GFX_CHANNEL_NAME(Cr)
+    /// Cyan (CMYK).
+    GFX_CHANNEL_NAME(C)
+    /// Magenta (CMYK).
+    GFX_CHANNEL_NAME(M)
+    /// Black (CMYK).
+    GFX_CHANNEL_NAME(K)
+    /// White (RGBW).
+    GFX_CHANNEL_NAME(W)
+    /// Palette index (indexed color).
+    GFX_CHANNEL_NAME(index)
+    /// Padding. Holds no data.
+    GFX_CHANNEL_NAME(nop)
+};
+
+namespace helpers {
+// the largest value of a BitDepth-bit unsigned integer
+constexpr uint64_t channel_max_for(size_t bit_depth) {
+    return bit_depth >= 64 ? ~uint64_t(0) : ((uint64_t(1) << bit_depth) - 1);
+}
+template <typename Name>
+inline constexpr bool is_nop_v = is_same_v<Name, channel_name::nop>;
+}  // namespace helpers
+
+/// Describes one channel of a pixel.
+/// @tparam Name a channel_name type (channel_name::R, ...)
+/// @tparam BitDepth the number of bits (1 to 64)
+/// @tparam Min the smallest valid value
+/// @tparam Max the largest valid value (default: all bits set; 0 for nop)
+/// @tparam Default the value a default-constructed pixel gets (default: Min)
+/// @tparam Scale the value that means "full", used when converting (default: Max)
+/// @tparam ColorChannel whether the channel carries color (default: not for A or nop)
+template <typename Name, size_t BitDepth,
+          bits::uintx<bits::get_word_size(BitDepth)> Min = 0,
+          bits::uintx<bits::get_word_size(BitDepth)> Max = helpers::is_nop_v<Name> ? 0 : bits::uintx<bits::get_word_size(BitDepth)>(helpers::channel_max_for(BitDepth)),
+          bits::uintx<bits::get_word_size(BitDepth)> Default = helpers::is_nop_v<Name> ? 0 : Min,
+          bits::uintx<bits::get_word_size(BitDepth)> Scale = helpers::is_nop_v<Name> ? 1 : Max,
+          bool ColorChannel = !(helpers::is_nop_v<Name> || helpers::is_same_v<Name, channel_name::A>)>
+struct channel_traits {
+    /// This type.
+    using type = channel_traits;
+    /// The channel's name type.
+    using name_type = Name;
+    /// The smallest unsigned integer type that holds the channel.
+    using int_type = bits::uintx<bits::get_word_size(BitDepth)>;
+#ifndef GFX_NO_FLOATING_POINT
+    /// The floating point type used by the real-valued accessors.
+    using real_type = helpers::conditional_t<(BitDepth > 16), double, float>;
+#endif
+    /// The number of bits.
+    static constexpr size_t bit_depth = BitDepth;
+    /// The smallest valid value.
+    static constexpr int_type min = Min;
+    /// The largest valid value.
+    static constexpr int_type max = Max;
+    /// The default value.
+    static constexpr int_type default_ = Default;
+    /// The value that means "full".
+    static constexpr int_type scale = Scale;
+    /// A mask of BitDepth low bits.
+    static constexpr int_type mask = int_type(helpers::channel_max_for(BitDepth));
+    /// True if the channel carries color.
+    static constexpr bool color_channel = ColorChannel;
+    /// The channel's name as text.
+    static constexpr const char* name() { return Name::value(); }
+
+    static_assert(BitDepth > 0, "Bit depth must be greater than 0");
+    static_assert(BitDepth <= 64, "Bit depth must be 64 or less");
+    static_assert(Min <= Max, "Min must be less than or equal to Max");
+    static_assert(Default >= Min && Default <= Max, "Default must be between Min and Max");
+    static_assert(uint64_t(Max) <= helpers::channel_max_for(BitDepth), "Max does not fit in the bit depth");
+    static_assert(Scale > 0, "Scale must not be zero");
+};
+
+namespace helpers {
+// the type at Index in a pack
+template <size_t Index, typename T, typename... Ts>
+struct type_at { using type = typename type_at<Index - 1, Ts...>::type; };
+template <typename T, typename... Ts>
+struct type_at<0, T, Ts...> { using type = T; };
+
+// how far channel Index is shifted left in a pixel's logical value
+template <typename... Channels>
+constexpr size_t channel_shift(size_t index) {
+    constexpr size_t depths[] = {Channels::bit_depth...};
+    size_t total = 0;
+    for (size_t i = 0; i < sizeof...(Channels); ++i) total += depths[i];
+    size_t left = 0;
+    for (size_t i = 0; i < index; ++i) left += depths[i];
+    return total - left - depths[index];
+}
+// true if one of the channels is named Name and carries color
+template <typename Name, typename... Channels>
+constexpr bool is_color_name_in() {
+    return ((is_same_v<Name, typename Channels::name_type> && Channels::color_channel) || ...);
+}
+// the index of Name among Names, or -1
+template <typename Name, typename... Names>
+constexpr int index_of() {
+    constexpr bool matches[] = {false, is_same_v<Name, Names>...};
+    for (size_t i = 1; i < sizeof(matches) / sizeof(bool); ++i) {
+        if (matches[i]) return int(i - 1);
+    }
+    return -1;
+}
+}  // namespace helpers
+
+/// Describes one channel at a specific position within a pixel type.
+/// Obtain it with PixelType::channel_by_index<I> or channel_by_name<Name>.
+template <typename PixelType, typename ChannelTraits, size_t Index, size_t Shift>
+struct pixel_channel final {
+    /// The pixel type this channel belongs to.
+    using pixel_type = PixelType;
+    /// The channel's traits.
+    using traits = ChannelTraits;
+    /// The channel's name type.
+    using name_type = typename ChannelTraits::name_type;
+    /// The channel's integer type.
+    using int_type = typename ChannelTraits::int_type;
+#ifndef GFX_NO_FLOATING_POINT
+    /// The channel's floating point type.
+    using real_type = typename ChannelTraits::real_type;
+#endif
+    /// The pixel's integer type.
+    using pixel_int_type = typename PixelType::int_type;
+    /// The channel's position among the pixel's channels.
+    static constexpr size_t index = Index;
+    /// The number of bits.
+    static constexpr size_t bit_depth = ChannelTraits::bit_depth;
+    /// How far the channel is shifted left within the pixel's logical value.
+    static constexpr size_t shift = Shift;
+    /// A mask of the channel's bits, unshifted.
+    static constexpr int_type value_mask = ChannelTraits::mask;
+    /// A mask of the channel's bits within the pixel's logical value.
+    static constexpr pixel_int_type channel_mask = pixel_int_type(pixel_int_type(value_mask) << shift);
+    /// The smallest valid value.
+    static constexpr int_type min = ChannelTraits::min;
+    /// The largest valid value.
+    static constexpr int_type max = ChannelTraits::max;
+    /// The default value.
+    static constexpr int_type default_ = ChannelTraits::default_;
+    /// The value that means "full".
+    static constexpr int_type scale = ChannelTraits::scale;
+    /// True if the channel carries color.
+    static constexpr bool color_channel = ChannelTraits::color_channel;
+    /// The channel's name as text.
+    static constexpr const char* name() { return ChannelTraits::name(); }
+};
+
+// ---------------------------------------------------------------------------
+// fixed point helpers (Q16: 65536 represents 1.0). Integer only, constexpr.
+namespace helpers {
+constexpr uint32_t fp16_one = 65536u;
+constexpr uint32_t fp16_half = 32768u;
+// raw channel value -> Q16 [0..65536], capped at 16 bits of precision
+constexpr uint32_t channel_to_fp16(uint64_t v, size_t bit_depth, uint64_t scale) {
+    if (scale == 0) return 0;
+    const int s = (bit_depth > 16) ? (int)(bit_depth - 16) : 0;
+    const uint64_t vv = v >> s;
+    uint64_t sc = scale >> s;
+    if (sc == 0) sc = 1;
+    if (vv <= 0xFFFFu && sc <= 0xFFFFu) {
+        return ((uint32_t)vv * fp16_one + ((uint32_t)sc >> 1)) / (uint32_t)sc;
+    }
+    return (uint32_t)((vv * (uint64_t)fp16_one + (sc >> 1)) / sc);
+}
+template <typename Channel>
+constexpr uint32_t channel_to_fp16_t(uint64_t v) {
+    return channel_to_fp16(v, Channel::bit_depth, (uint64_t)Channel::scale);
+}
+// Q16 [0..65536] -> channel value, rounded and clamped
+template <typename Channel>
+constexpr typename Channel::int_type fp16_to_channel(uint32_t n) {
+    uint64_t dv = ((uint64_t)Channel::scale <= 0xFFFFu && n <= fp16_one)
+                      ? (uint64_t)(((uint32_t)n * (uint32_t)Channel::scale + fp16_half) >> 16)
+                      : (((uint64_t)n * (uint64_t)Channel::scale + (uint64_t)fp16_half) >> 16);
+    if (dv < (uint64_t)Channel::min) dv = (uint64_t)Channel::min;
+    if (dv > (uint64_t)Channel::max) dv = (uint64_t)Channel::max;
+    return (typename Channel::int_type)dv;
+}
+constexpr uint32_t fp16_mul(uint32_t a, uint32_t b) {
+    return (uint32_t)(((uint64_t)a * (uint64_t)b + (uint64_t)fp16_half) >> 16);
+}
+constexpr int64_t fp16_smul(int64_t a, int64_t b) {
+    const int64_t p = a * b;
+    return (p >= 0) ? ((p + (int64_t)fp16_half) >> 16) : -(((-p) + (int64_t)fp16_half) >> 16);
+}
+constexpr uint32_t fp16_clampu(int64_t v) {
+    return (uint32_t)(v < 0 ? 0 : (v > (int64_t)fp16_one ? (int64_t)fp16_one : v));
+}
+constexpr uint32_t fp16_hue2rgb(int64_t p, int64_t q, int64_t t) {
+    if (t < 0) t += (int64_t)fp16_one;
+    if (t > (int64_t)fp16_one) t -= (int64_t)fp16_one;
+    const int64_t s6 = (int64_t)fp16_one / 6;
+    const int64_t h2 = (int64_t)fp16_one / 2;
+    const int64_t t3 = (2 * (int64_t)fp16_one) / 3;
+    if (t < s6) return fp16_clampu(p + fp16_smul(q - p, 6 * t));
+    if (t < h2) return fp16_clampu(q);
+    if (t < t3) return fp16_clampu(p + fp16_smul(q - p, (t3 - t) * 6));
+    return fp16_clampu(p);
+}
+// rescales a value between two channels' ranges
+template <typename ChannelLhs, typename ChannelRhs>
+constexpr typename ChannelRhs::int_type convert_channel_depth(uint64_t v) {
+    if constexpr (ChannelLhs::bit_depth == ChannelRhs::bit_depth && ChannelLhs::scale == ChannelRhs::scale) {
+        return (typename ChannelRhs::int_type)v;
+    } else {
+        return fp16_to_channel<ChannelRhs>(channel_to_fp16_t<ChannelLhs>(v));
+    }
+}
+}  // namespace helpers
+
+/// A pixel: a set of channels packed into one integer, in a given byte order.
+/// @tparam Endian the byte order of the pixel in memory (endian::native for most uses)
+/// @tparam ChannelTraits the channels, first channel in the highest bits
+template <endian Endian, typename... ChannelTraits>
+struct pixel {
+    static_assert(sizeof...(ChannelTraits) > 0, "A pixel must have at least one channel");
+
+    /// This type.
+    using type = pixel;
+    /// The number of channels, including padding.
+    static constexpr size_t channels = sizeof...(ChannelTraits);
+    /// The total number of bits.
+    static constexpr size_t bit_depth = (ChannelTraits::bit_depth + ...);
+    /// The smallest unsigned integer type that holds the pixel.
+    using int_type = bits::uintx<bits::get_word_size(bit_depth)>;
+    /// The number of bytes the pixel occupies in a packed buffer.
+    static constexpr size_t packed_size = (bit_depth + 7) / 8;
+    /// The number of bits in packed_size bytes.
+    static constexpr size_t packed_size_bits = packed_size * 8;
+    /// True if the pixel is a whole number of bytes.
+    static constexpr bool byte_aligned = 0 == (bit_depth % 8);
+    /// The size in bytes if byte aligned, otherwise 0.
+    static constexpr size_t byte_alignment = byte_aligned ? bit_depth / 8 : 0;
+    /// The byte order this type was declared with.
+    static constexpr endian byte_order = Endian;
+    /// True if `value` holds bytes in the opposite order to the logical value.
+    static constexpr bool swapped = byte_aligned && packed_size > 1 && Endian != endian::native;
+    /// The number of color channels.
+    static constexpr size_t color_channels = ((ChannelTraits::color_channel ? 1 : 0) + ...);
+    /// The number of bits in color channels.
+    static constexpr size_t color_bit_depth = ((ChannelTraits::color_channel ? ChannelTraits::bit_depth : 0) + ...);
+    /// The number of non-padding channels.
+    static constexpr size_t value_channels = ((helpers::is_nop_v<typename ChannelTraits::name_type> ? 0 : 1) + ...);
+    /// True if there is an alpha channel.
+    static constexpr bool has_alpha = helpers::index_of<channel_name::A, typename ChannelTraits::name_type...>() >= 0;
+    /// True if this is an indexed (palette) pixel.
+    static constexpr bool is_indexed = helpers::index_of<channel_name::index, typename ChannelTraits::name_type...>() >= 0;
+    /// A mask of the bits the logical value uses.
+    static constexpr int_type mask = int_type(helpers::channel_max_for(bit_depth));
+    /// The index of the alpha channel, or 0 when there is none (check has_alpha).
+    static constexpr size_t alpha_index = has_alpha ? size_t(helpers::index_of<channel_name::A, typename ChannelTraits::name_type...>()) : 0;
+
+    static_assert(bit_depth <= HTCW_MAX_WORD, "Bit depth exceeds the largest machine word");
+    static_assert(byte_aligned || packed_size == 1 || Endian == endian::native,
+                  "Only pixels that are a whole number of bytes can have a non-native byte order");
+
+   private:
+    static constexpr size_t shift_of(size_t index) { return helpers::channel_shift<ChannelTraits...>(index); }
+    template <size_t... Is>
+    struct index_list {};
+    template <size_t N, size_t... Is>
+    struct make_list : make_list<N - 1, N - 1, Is...> {};
+    template <size_t... Is>
+    struct make_list<0, Is...> { using type = index_list<Is...>; };
+    using all_indices = typename make_list<channels>::type;
+
+   public:
+    /// The channel at Index (0 is the first declared).
+    template <size_t Index>
+    using channel_by_index = pixel_channel<pixel, typename helpers::type_at<Index, ChannelTraits...>::type, Index, helpers::channel_shift<ChannelTraits...>(Index)>;
+    /// The index of the channel named Name, as `::value` (-1 if absent).
+    template <typename Name>
+    struct channel_index_by_name {
+        /// The index, or -1.
+        static constexpr int value = helpers::index_of<Name, typename ChannelTraits::name_type...>();
+    };
+    /// The channel named Name. A compile error if absent.
+    template <typename Name>
+    using channel_by_name = channel_by_index<size_t(channel_index_by_name<Name>::value)>;
+    /// True (`::value`) if every name in Names is a channel of this pixel.
+    template <typename... Names>
+    struct has_channel_names {
+        /// The result.
+        static constexpr bool value = ((channel_index_by_name<Names>::value >= 0) && ...);
+    };
+    /// True (`::value`) if the color channels are exactly Names, in any order.
+    template <typename... Names>
+    struct is_color_model {
+        /// The result.
+        static constexpr bool value = sizeof...(Names) == color_channels && (helpers::is_color_name_in<Names, ChannelTraits...>() && ...);
+    };
+    /// True (`::value`) if PixelRhs has the same channels as this pixel, in the same order.
+    template <typename PixelRhs>
+    struct equals {
+        /// The result.
+        static constexpr bool value = helpers::is_same_v<typename PixelRhs::template rebind_endian<Endian>, pixel>;
+    };
+    /// True (`::value`) if PixelRhs is exactly this type.
+    template <typename PixelRhs>
+    struct equals_exact {
+        /// The result.
+        static constexpr bool value = helpers::is_same_v<PixelRhs, pixel>;
+    };
+    /// This pixel's channels with another byte order.
+    template <endian E>
+    using rebind_endian = pixel<E, ChannelTraits...>;
+
+    /// The memory sample: the pixel's bytes as they sit in a buffer, loaded
+    /// as a native integer into the low packed_size bytes.
+    int_type value;
+
+    /// Constructs a pixel with every channel at its default (alpha opaque).
+    constexpr pixel() : value(0) {
+        int_type l = 0;
+        size_t i = 0;
+        ((l = put_raw(l, shift_of(i++), ChannelTraits::mask, ChannelTraits::default_)), ...);
+        value = to_memory(l);
+    }
+    /// Constructs a pixel from a value for every channel, padding included,
+    /// in declaration order. Values are clamped to each channel's range.
+    constexpr pixel(typename ChannelTraits::int_type... values) : value(0) {
+        int_type l = 0;
+        size_t i = 0;
+        ((l = put_clamped<ChannelTraits>(l, shift_of(i++), values)), ...);
+        value = to_memory(l);
+    }
+    /// Constructs a pixel from a value for every channel except padding
+    /// (nop) channels, which are zero. Only available when the pixel has padding.
+    template <typename... Values, typename = helpers::enable_if_t<(sizeof...(Values) == value_channels) && (value_channels != channels) && (value_channels > 0)>>
+    constexpr pixel(Values... values) : value(0) {
+        const uint64_t vals[] = {uint64_t(values)...};
+        int_type l = 0;
+        size_t vi = 0, i = 0;
+        ((l = helpers::is_nop_v<typename ChannelTraits::name_type> ? (++i, l) : put_clamped<ChannelTraits>(l, shift_of(i++), vals[vi++])), ...);
+        value = to_memory(l);
+    }
+
+    /// Constructs a pixel from its memory sample.
+    static constexpr pixel from_value(int_type value) {
+        pixel result;
+        result.value = value;
+        return result;
+    }
+    /// Constructs a pixel from its logical value (channels packed, native order).
+    static constexpr pixel from_logical(int_type logical) {
+        return from_value(to_memory(logical & mask));
+    }
+#ifndef GFX_NO_FLOATING_POINT
+    /// Constructs a pixel from a real value (0 to 1) for every channel, padding included.
+    static constexpr pixel from_real(typename ChannelTraits::real_type... values) {
+        int_type l = 0;
+        size_t i = 0;
+        ((l = put_clamped<ChannelTraits>(l, shift_of(i++), real_to_int<ChannelTraits>(values))), ...);
+        return from_logical(l);
+    }
+#endif
+
+    /// The logical value: channels packed in native byte order.
+    constexpr int_type logical_value() const { return to_logical(value); }
+
+    /// True if the memory samples are equal.
+    constexpr bool operator==(const pixel& rhs) const { return value == rhs.value; }
+    /// True if the memory samples differ.
+    constexpr bool operator!=(const pixel& rhs) const { return value != rhs.value; }
+
+    // ---- channel access by index ----
+    /// Gets channel Index.
+    template <size_t Index>
+    constexpr typename channel_by_index<Index>::int_type channel() const {
+        using ch = channel_by_index<Index>;
+        return typename ch::int_type((logical_value() >> ch::shift) & ch::value_mask);
+    }
+    /// Sets channel Index, clamped to its range.
+    /// @return *this
+    template <size_t Index>
+    constexpr pixel& channel_in_place(typename channel_by_index<Index>::int_type v) {
+        using ch = channel_by_index<Index>;
+        value = to_memory(put_clamped<typename ch::traits>(logical_value(), ch::shift, v));
+        return *this;
+    }
+    /// Returns a copy with channel Index set, clamped to its range.
+    template <size_t Index>
+    [[nodiscard]] constexpr pixel channel(typename channel_by_index<Index>::int_type v) const {
+        return pixel(*this).template channel_in_place<Index>(v);
+    }
+    /// Gets channel Index scaled to 0-255.
+    template <size_t Index>
+    constexpr uint8_t channel8() const {
+        using ch = channel_by_index<Index>;
+        return uint8_t(((uint64_t)channel<Index>() * 255u + (uint64_t)ch::scale / 2) / (uint64_t)ch::scale);
+    }
+    /// Sets channel Index from a 0-255 value.
+    /// @return *this
+    template <size_t Index>
+    constexpr pixel& channel8_in_place(uint8_t v) {
+        using ch = channel_by_index<Index>;
+        return channel_in_place<Index>(typename ch::int_type(((uint64_t)v * (uint64_t)ch::scale + 127u) / 255u));
+    }
+    /// Returns a copy with channel Index set from a 0-255 value.
+    template <size_t Index>
+    [[nodiscard]] constexpr pixel channel8(uint8_t v) const {
+        return pixel(*this).template channel8_in_place<Index>(v);
+    }
+#ifndef GFX_NO_FLOATING_POINT
+    /// Gets channel Index as a real value (0 to 1 of its scale).
+    template <size_t Index>
+    constexpr typename channel_by_index<Index>::real_type channelr() const {
+        using ch = channel_by_index<Index>;
+        return typename ch::real_type(channel<Index>()) / typename ch::real_type(ch::scale);
+    }
+    /// Sets channel Index from a real value (0 to 1 of its scale).
+    /// @return *this
+    template <size_t Index>
+    constexpr pixel& channelr_in_place(typename channel_by_index<Index>::real_type v) {
+        using ch = channel_by_index<Index>;
+        return channel_in_place<Index>(typename ch::int_type(real_to_int<typename ch::traits>(v)));
+    }
+    /// Returns a copy with channel Index set from a real value.
+    template <size_t Index>
+    [[nodiscard]] constexpr pixel channelr(typename channel_by_index<Index>::real_type v) const {
+        return pixel(*this).template channelr_in_place<Index>(v);
+    }
+#endif
+
+    // ---- channel access by name ----
+    /// Gets the channel named Name.
+    template <typename Name>
+    constexpr auto channel() const {
+        return channel<size_t(channel_index_by_name<Name>::value)>();
+    }
+    /// Sets the channels named Names to values, in order.
+    /// @return *this
+    template <typename... Names>
+    constexpr pixel& channel_in_place(typename channel_by_name<Names>::int_type... values) {
+        (channel_in_place<size_t(channel_index_by_name<Names>::value)>(values), ...);
+        return *this;
+    }
+    /// Returns a copy with the channels named Names set to values, in order.
+    template <typename... Names, typename = helpers::enable_if_t<(sizeof...(Names) > 0)>>
+    [[nodiscard]] constexpr pixel channel(typename channel_by_name<Names>::int_type... values) const {
+        return pixel(*this).template channel_in_place<Names...>(values...);
+    }
+    /// Gets the channel named Name scaled to 0-255.
+    template <typename Name>
+    constexpr uint8_t channel8() const {
+        return channel8<size_t(channel_index_by_name<Name>::value)>();
+    }
+    /// Sets the channel named Name from a 0-255 value.
+    /// @return *this
+    template <typename Name>
+    constexpr pixel& channel8_in_place(uint8_t v) {
+        return channel8_in_place<size_t(channel_index_by_name<Name>::value)>(v);
+    }
+    /// Returns a copy with the channel named Name set from a 0-255 value.
+    template <typename Name>
+    [[nodiscard]] constexpr pixel channel8(uint8_t v) const {
+        return pixel(*this).template channel8_in_place<Name>(v);
+    }
+#ifndef GFX_NO_FLOATING_POINT
+    /// Gets the channel named Name as a real value (0 to 1).
+    template <typename Name>
+    constexpr auto channelr() const {
+        return channelr<size_t(channel_index_by_name<Name>::value)>();
+    }
+    /// Sets the channel named Name from a real value (0 to 1).
+    /// @return *this
+    template <typename Name>
+    constexpr pixel& channelr_in_place(typename channel_by_name<Name>::real_type v) {
+        return channelr_in_place<size_t(channel_index_by_name<Name>::value)>(v);
+    }
+    /// Returns a copy with the channel named Name set from a real value.
+    template <typename Name>
+    [[nodiscard]] constexpr pixel channelr(typename channel_by_name<Name>::real_type v) const {
+        return pixel(*this).template channelr_in_place<Name>(v);
+    }
+#endif
+
+    // ---- opacity ----
+    /// The alpha channel scaled to 0-255; 255 when there is no alpha channel.
+    constexpr uint8_t opacity8() const {
+        if constexpr (has_alpha) {
+            return channel8<alpha_index>();
+        } else {
+            return 255;
+        }
+    }
+    /// Sets the alpha channel from 0-255. Does nothing without an alpha channel.
+    /// @return *this
+    constexpr pixel& opacity8_in_place(uint8_t v) {
+        if constexpr (has_alpha) channel8_in_place<alpha_index>(v);
+        (void)v;
+        return *this;
+    }
+    /// Returns a copy with the alpha channel set from 0-255.
+    [[nodiscard]] constexpr pixel opacity8(uint8_t v) const { return pixel(*this).opacity8_in_place(v); }
+#ifndef GFX_NO_FLOATING_POINT
+    /// The alpha channel as 0 to 1; 1 when there is no alpha channel.
+    constexpr float opacity() const {
+        if constexpr (has_alpha) {
+            return float(channelr<alpha_index>());
+        } else {
+            return 1.0f;
+        }
+    }
+    /// Sets the alpha channel from 0 to 1. Does nothing without an alpha channel.
+    /// @return *this
+    constexpr pixel& opacity_in_place(float v) {
+        if constexpr (has_alpha) channelr_in_place<alpha_index>(v);
+        (void)v;
+        return *this;
+    }
+    /// Returns a copy with the alpha channel set from 0 to 1.
+    [[nodiscard]] constexpr pixel opacity(float v) const { return pixel(*this).opacity_in_place(v); }
+#endif
+
+    // ---- blending ----
+    /// Mixes rhs into this pixel. ratio 255 keeps this pixel, 0 gives rhs.
+    /// When the pixel has alpha, the ratio is weighted by the two alphas.
+    /// Not available for indexed pixels (blend through the palette instead).
+    /// @return *this
+    constexpr pixel& blend8_in_place(const pixel& rhs, uint8_t ratio) {
+        static_assert(!is_indexed, "Indexed pixels can't be blended directly");
+        if (ratio == 255) return *this;
+        if (ratio == 0) {
+            value = rhs.value;
+            return *this;
+        }
+        if constexpr (has_alpha) {
+            const uint64_t a1 = channel<alpha_index>();
+            const uint64_t a2 = rhs.template channel<alpha_index>();
+            uint64_t rr = 0;
+            if (a2 == 0) {
+                rr = (a1 != 0) ? 255u : ratio;
+            } else {
+                rr = (uint64_t)ratio * a1 / a2;
+                if (rr > 255) rr = 255;
+            }
+            ratio = uint8_t(rr);
+        }
+        const int_type l = logical_value();
+        const int_type r = rhs.logical_value();
+        int_type out = 0;
+        size_t i = 0;
+        ((out = blend_channel<ChannelTraits>(out, l, r, shift_of(i++), ratio)), ...);
+        value = to_memory(out);
+        return *this;
+    }
+    /// Returns this pixel mixed with rhs. ratio 255 gives this pixel, 0 gives rhs.
+    [[nodiscard]] constexpr pixel blend8(const pixel& rhs, uint8_t ratio) const { return pixel(*this).blend8_in_place(rhs, ratio); }
+#ifndef GFX_NO_FLOATING_POINT
+    /// Mixes rhs into this pixel. ratio 1 keeps this pixel, 0 gives rhs.
+    /// @return *this
+    constexpr pixel& blend_in_place(const pixel& rhs, float ratio) {
+        const float r = ratio < 0 ? 0.f : ratio > 1 ? 1.f : ratio;
+        return blend8_in_place(rhs, uint8_t(r * 255.f + .5f));
+    }
+    /// Returns this pixel mixed with rhs. ratio 1 gives this pixel, 0 gives rhs.
+    [[nodiscard]] constexpr pixel blend(const pixel& rhs, float ratio) const { return pixel(*this).blend_in_place(rhs, ratio); }
+#endif
+
+    /// Multiplies each color channel by amount / scale (amount 0 to the channel's scale).
+    /// @return *this
+    constexpr pixel& premultiply_in_place(uint64_t amount) {
+        static_assert(!is_indexed, "Indexed pixels can't be premultiplied");
+        const int_type l = logical_value();
+        int_type out = 0;
+        size_t i = 0;
+        ((out = premul_channel<ChannelTraits>(out, l, shift_of(i++), amount, true)), ...);
+        value = to_memory(out);
+        return *this;
+    }
+    /// Returns a copy with each color channel multiplied by amount / scale.
+    [[nodiscard]] constexpr pixel premultiply(uint64_t amount) const { return pixel(*this).premultiply_in_place(amount); }
+    /// Divides each color channel by amount / scale, undoing premultiply.
+    /// @return *this
+    constexpr pixel& unpremultiply_in_place(uint64_t amount) {
+        static_assert(!is_indexed, "Indexed pixels can't be unpremultiplied");
+        const int_type l = logical_value();
+        int_type out = 0;
+        size_t i = 0;
+        ((out = premul_channel<ChannelTraits>(out, l, shift_of(i++), amount, false)), ...);
+        value = to_memory(out);
+        return *this;
+    }
+    /// Returns a copy with each color channel divided by amount / scale.
+    [[nodiscard]] constexpr pixel unpremultiply(uint64_t amount) const { return pixel(*this).unpremultiply_in_place(amount); }
+
+    // ---- difference and error diffusion ----
+    /// The sum of squared per-channel differences, each channel scaled to 0-255.
+    /// Cheap color distance for palette matching.
+    constexpr uint32_t difference8(const pixel& rhs) const {
+        uint32_t sum = 0;
+        size_t i = 0;
+        ((sum += diff8_channel<ChannelTraits>(logical_value(), rhs.logical_value(), shift_of(i++))), ...);
+        return sum;
+    }
+#ifndef GFX_NO_FLOATING_POINT
+    /// The Euclidean distance between the pixels, each channel normalized to 0-1.
+    double difference(const pixel& rhs) const {
+        double sum = 0;
+        size_t i = 0;
+        ((sum += diffr_channel<ChannelTraits>(logical_value(), rhs.logical_value(), shift_of(i++))), ...);
+        return sqrt(sum);
+    }
+#endif
+    /// Adds a signed error to each channel (in channel units, channel order),
+    /// clamping to each channel's range. For Floyd-Steinberg dithering.
+    /// @param err one value per channel, in declaration order
+    /// @return *this
+    constexpr pixel& diffuse_in_place(const int32_t* err) {
+        static_assert(!is_indexed, "Indexed pixels can't be diffused");
+        const int_type l = logical_value();
+        int_type out = 0;
+        size_t i = 0;
+        ((out = diffuse_channel<ChannelTraits>(out, l, shift_of(i), err[i]), ++i), ...);
+        value = to_memory(out);
+        return *this;
+    }
+    /// Returns a copy with a signed error added to each channel.
+    [[nodiscard]] constexpr pixel diffuse(const int32_t* err) const { return pixel(*this).diffuse_in_place(err); }
+    /// Computes the per-channel error (*this - chosen) after quantizing to chosen.
+    /// @param out_err receives one value per channel, in declaration order
+    constexpr void diffuse_error(const pixel& chosen, int32_t* out_err) const {
+        const int_type l = logical_value();
+        const int_type c = chosen.logical_value();
+        size_t i = 0;
+        ((out_err[i] = int32_t((l >> shift_of(i)) & ChannelTraits::mask) - int32_t((c >> shift_of(i)) & ChannelTraits::mask), ++i), ...);
+    }
+
+    /// For internal use: applies Fn to every channel type with its index.
+    template <typename Fn>
+    static constexpr void for_each_channel(Fn&& fn) {
+        for_each_impl(fn, all_indices{});
+    }
+
+   private:
+    template <typename Fn, size_t... Is>
+    static constexpr void for_each_impl(Fn& fn, index_list<Is...>) {
+        (fn(channel_by_index<Is>{}), ...);
+    }
+    static constexpr int_type to_logical(int_type v) {
+        if constexpr (swapped) {
+            return helpers::swap_bytes<packed_size>(v);
+        } else {
+            return v;
+        }
+    }
+    static constexpr int_type to_memory(int_type l) {
+        if constexpr (swapped) {
+            return helpers::swap_bytes<packed_size>(l);
+        } else {
+            return l;
+        }
+    }
+    static constexpr int_type put_raw(int_type l, size_t shift, uint64_t m, uint64_t v) {
+        return int_type((l & int_type(~int_type(int_type(m) << shift))) | int_type(int_type(v & m) << shift));
+    }
+    template <typename Ch>
+    static constexpr int_type put_clamped(int_type l, size_t shift, uint64_t v) {
+        const uint64_t c = v < (uint64_t)Ch::min ? (uint64_t)Ch::min : v > (uint64_t)Ch::max ? (uint64_t)Ch::max : v;
+        return put_raw(l, shift, Ch::mask, c);
+    }
+#ifndef GFX_NO_FLOATING_POINT
+    template <typename Ch>
+    static constexpr uint64_t real_to_int(typename Ch::real_type v) {
+        if (!(v > 0)) return 0;
+        const typename Ch::real_type s = v * typename Ch::real_type(Ch::scale) + typename Ch::real_type(.5);
+        return s >= typename Ch::real_type(Ch::max) ? uint64_t(Ch::max) : uint64_t(s);
+    }
+    template <typename Ch>
+    static double diffr_channel(int_type l, int_type r, size_t shift) {
+        if constexpr (helpers::is_nop_v<typename Ch::name_type>) {
+            return 0;
+        } else {
+            const double d = (double(uint64_t((l >> shift) & Ch::mask)) - double(uint64_t((r >> shift) & Ch::mask))) / double(Ch::scale);
+            return d * d;
+        }
+    }
+#endif
+    template <typename Ch>
+    static constexpr int_type blend_channel(int_type out, int_type l, int_type r, size_t shift, uint8_t ratio) {
+        if constexpr (helpers::is_nop_v<typename Ch::name_type>) {
+            return out;
+        } else {
+            const uint64_t a = (l >> shift) & Ch::mask;
+            const uint64_t b = (r >> shift) & Ch::mask;
+            return put_raw(out, shift, Ch::mask, (a * ratio + b * (255u - ratio) + 127u) / 255u);
+        }
+    }
+    template <typename Ch>
+    static constexpr int_type premul_channel(int_type out, int_type l, size_t shift, uint64_t amount, bool multiply) {
+        const uint64_t v = (l >> shift) & Ch::mask;
+        if constexpr (!Ch::color_channel) {
+            return put_raw(out, shift, Ch::mask, v);
+        } else {
+            if (multiply) return put_raw(out, shift, Ch::mask, v * amount / (uint64_t)Ch::scale);
+            if (amount == 0) return put_raw(out, shift, Ch::mask, 0);
+            const uint64_t u = v * (uint64_t)Ch::scale / amount;
+            return put_raw(out, shift, Ch::mask, u > (uint64_t)Ch::max ? (uint64_t)Ch::max : u);
+        }
+    }
+    template <typename Ch>
+    static constexpr uint32_t diff8_channel(int_type l, int_type r, size_t shift) {
+        if constexpr (helpers::is_nop_v<typename Ch::name_type>) {
+            return 0;
+        } else {
+            const int64_t a = int64_t(uint64_t((l >> shift) & Ch::mask) * 255u / (uint64_t)Ch::scale);
+            const int64_t b = int64_t(uint64_t((r >> shift) & Ch::mask) * 255u / (uint64_t)Ch::scale);
+            return uint32_t((a - b) * (a - b));
+        }
+    }
+    template <typename Ch>
+    static constexpr int_type diffuse_channel(int_type out, int_type l, size_t shift, int32_t err) {
+        if constexpr (helpers::is_nop_v<typename Ch::name_type>) {
+            return out;
+        } else {
+            int64_t v = int64_t((l >> shift) & Ch::mask) + err;
+            if (v < int64_t(Ch::min)) v = int64_t(Ch::min);
+            if (v > int64_t(Ch::max)) v = int64_t(Ch::max);
+            return put_raw(out, shift, Ch::mask, uint64_t(v));
+        }
+    }
+};
+
+/// True (`::value`) if T is a pixel type.
+template <typename T>
+struct is_pixel { static constexpr bool value = false; };
+template <endian E, typename... Cs>
+struct is_pixel<pixel<E, Cs...>> { static constexpr bool value = true; };
+/// True if T is a pixel type.
+template <typename T>
+inline constexpr bool is_pixel_v = is_pixel<T>::value;
+
+// ---------------------------------------------------------------------------
+// predefined pixel types. BitDepth is the total bit count; channel sizes are
+// split evenly with the remainder going to the named channel.
+
+namespace helpers {
+template <size_t BitDepth, typename Name = channel_name::A>
+using alpha_traits = channel_traits<Name, BitDepth, 0,
+                                    bits::uintx<bits::get_word_size(BitDepth)>(channel_max_for(BitDepth)),
+                                    bits::uintx<bits::get_word_size(BitDepth)>(channel_max_for(BitDepth)),
+                                    bits::uintx<bits::get_word_size(BitDepth)>(channel_max_for(BitDepth))>;
+}  // namespace helpers
+
+/// RGB, each channel a third of BitDepth; the remainder goes to green
+/// (rgb_pixel<16> is 5:6:5, rgb_pixel<18> is packed 6:6:6).
+template <size_t BitDepth, endian E = endian::native>
+using rgb_pixel = pixel<E,
+                        channel_traits<channel_name::R, (BitDepth / 3)>,
+                        channel_traits<channel_name::G, ((BitDepth / 3) + (BitDepth % 3))>,
+                        channel_traits<channel_name::B, (BitDepth / 3)>>;
+/// RGB with alpha, each channel a quarter of BitDepth; the remainder goes to green.
+template <size_t BitDepth, endian E = endian::native>
+using rgba_pixel = pixel<E,
+                         channel_traits<channel_name::R, (BitDepth / 4)>,
+                         channel_traits<channel_name::G, ((BitDepth / 4) + (BitDepth % 4))>,
+                         channel_traits<channel_name::B, (BitDepth / 4)>,
+                         helpers::alpha_traits<(BitDepth / 4)>>;
+/// Alpha then RGB, each channel a quarter of BitDepth; the remainder goes to green.
+template <size_t BitDepth, endian E = endian::native>
+using argb_pixel = pixel<E,
+                         helpers::alpha_traits<(BitDepth / 4)>,
+                         channel_traits<channel_name::R, (BitDepth / 4)>,
+                         channel_traits<channel_name::G, ((BitDepth / 4) + (BitDepth % 4))>,
+                         channel_traits<channel_name::B, (BitDepth / 4)>>;
+/// 18-bit display format as SPI panels (ILI9341, ILI9488, ST7796) take it:
+/// three bytes, each color in the top 6 bits of its byte (R6 nop2 G6 nop2 B6 nop2).
+template <endian E = endian::native>
+using rgb666_pixel = pixel<E,
+                           channel_traits<channel_name::R, 6>, channel_traits<channel_name::nop, 2>,
+                           channel_traits<channel_name::G, 6>, channel_traits<channel_name::nop, 2>,
+                           channel_traits<channel_name::B, 6>, channel_traits<channel_name::nop, 2>>;
+/// Grayscale or monochrome (one L channel).
+template <size_t BitDepth, endian E = endian::native>
+using gsc_pixel = pixel<E, channel_traits<channel_name::L, BitDepth>>;
+/// Y'UV, each channel a third of BitDepth; the remainder goes to Y'.
+template <size_t BitDepth, endian E = endian::native>
+using yuv_pixel = pixel<E,
+                        channel_traits<channel_name::Y, ((BitDepth / 3) + (BitDepth % 3))>,
+                        channel_traits<channel_name::U, (BitDepth / 3)>,
+                        channel_traits<channel_name::V, (BitDepth / 3)>>;
+/// Y'UV with alpha, each channel a quarter of BitDepth; the remainder goes to Y'.
+template <size_t BitDepth, endian E = endian::native>
+using yuva_pixel = pixel<E,
+                         channel_traits<channel_name::Y, ((BitDepth / 4) + (BitDepth % 4))>,
+                         channel_traits<channel_name::U, (BitDepth / 4)>,
+                         channel_traits<channel_name::V, (BitDepth / 4)>,
+                         helpers::alpha_traits<(BitDepth / 4)>>;
+/// YCbCr (as in JPEG), each channel a third of BitDepth; the remainder goes to Y.
+template <size_t BitDepth, endian E = endian::native>
+using ycbcr_pixel = pixel<E,
+                          channel_traits<channel_name::Y, ((BitDepth / 3) + (BitDepth % 3))>,
+                          channel_traits<channel_name::Cb, (BitDepth / 3)>,
+                          channel_traits<channel_name::Cr, (BitDepth / 3)>>;
+/// YCbCr with alpha, each channel a quarter of BitDepth; the remainder goes to Y.
+template <size_t BitDepth, endian E = endian::native>
+using ycbcra_pixel = pixel<E,
+                           channel_traits<channel_name::Y, ((BitDepth / 4) + (BitDepth % 4))>,
+                           channel_traits<channel_name::Cb, (BitDepth / 4)>,
+                           channel_traits<channel_name::Cr, (BitDepth / 4)>,
+                           helpers::alpha_traits<(BitDepth / 4)>>;
+/// A palette index. Needs a palette to mean a color.
+template <size_t BitDepth, endian E = endian::native>
+using indexed_pixel = pixel<E, channel_traits<channel_name::index, BitDepth>>;
+/// HSV, each channel a third of BitDepth; the remainder goes to V.
+template <size_t BitDepth, endian E = endian::native>
+using hsv_pixel = pixel<E,
+                        channel_traits<channel_name::H, (BitDepth / 3)>,
+                        channel_traits<channel_name::S, (BitDepth / 3)>,
+                        channel_traits<channel_name::V, ((BitDepth / 3) + (BitDepth % 3))>>;
+/// HSV with alpha, each channel a quarter of BitDepth; the remainder goes to V.
+template <size_t BitDepth, endian E = endian::native>
+using hsva_pixel = pixel<E,
+                         channel_traits<channel_name::H, (BitDepth / 4)>,
+                         channel_traits<channel_name::S, (BitDepth / 4)>,
+                         channel_traits<channel_name::V, ((BitDepth / 4) + (BitDepth % 4))>,
+                         helpers::alpha_traits<(BitDepth / 4)>>;
+/// HSL, each channel a third of BitDepth; the remainder goes to L.
+template <size_t BitDepth, endian E = endian::native>
+using hsl_pixel = pixel<E,
+                        channel_traits<channel_name::H, (BitDepth / 3)>,
+                        channel_traits<channel_name::S, (BitDepth / 3)>,
+                        channel_traits<channel_name::L, ((BitDepth / 3) + (BitDepth % 3))>>;
+/// HSL with alpha, each channel a quarter of BitDepth; the remainder goes to L.
+template <size_t BitDepth, endian E = endian::native>
+using hsla_pixel = pixel<E,
+                         channel_traits<channel_name::H, (BitDepth / 4)>,
+                         channel_traits<channel_name::S, (BitDepth / 4)>,
+                         channel_traits<channel_name::L, ((BitDepth / 4) + (BitDepth % 4))>,
+                         helpers::alpha_traits<(BitDepth / 4)>>;
+/// CMYK, each channel a quarter of BitDepth; the remainder goes to K.
+template <size_t BitDepth, endian E = endian::native>
+using cmyk_pixel = pixel<E,
+                         channel_traits<channel_name::C, (BitDepth / 4)>,
+                         channel_traits<channel_name::M, (BitDepth / 4)>,
+                         channel_traits<channel_name::Y, (BitDepth / 4)>,
+                         channel_traits<channel_name::K, ((BitDepth / 4) + (BitDepth % 4))>>;
+/// CMYK with alpha, each channel a fifth of BitDepth; the remainder goes to K.
+template <size_t BitDepth, endian E = endian::native>
+using cmyka_pixel = pixel<E,
+                          channel_traits<channel_name::C, (BitDepth / 5)>,
+                          channel_traits<channel_name::M, (BitDepth / 5)>,
+                          channel_traits<channel_name::Y, (BitDepth / 5)>,
+                          channel_traits<channel_name::K, ((BitDepth / 5) + (BitDepth % 5))>,
+                          helpers::alpha_traits<(BitDepth / 5)>>;
+/// RGBW, each channel a quarter of BitDepth; the remainder goes to green.
+template <size_t BitDepth, endian E = endian::native>
+using rgbw_pixel = pixel<E,
+                         channel_traits<channel_name::R, (BitDepth / 4)>,
+                         channel_traits<channel_name::G, ((BitDepth / 4) + (BitDepth % 4))>,
+                         channel_traits<channel_name::B, (BitDepth / 4)>,
+                         channel_traits<channel_name::W, (BitDepth / 4)>>;
+/// RGBW with alpha, each channel a fifth of BitDepth; the remainder goes to green.
+template <size_t BitDepth, endian E = endian::native>
+using rgbwa_pixel = pixel<E,
+                          channel_traits<channel_name::R, (BitDepth / 5)>,
+                          channel_traits<channel_name::G, ((BitDepth / 5) + (BitDepth % 5))>,
+                          channel_traits<channel_name::B, (BitDepth / 5)>,
+                          channel_traits<channel_name::W, (BitDepth / 5)>,
+                          helpers::alpha_traits<(BitDepth / 5)>>;
+/// Alpha only (for masks). Converts to black with that alpha.
+template <size_t BitDepth, endian E = endian::native>
+using alpha_pixel = pixel<E, helpers::alpha_traits<BitDepth>>;
+
+// ---------------------------------------------------------------------------
+// conversion
+
+namespace helpers {
+// a color in Q16 RGBA, the common intermediate for conversions between color models
+struct rgba_q16 {
+    uint32_t r, g, b, a;
+};
+template <typename P, typename Name>
+constexpr uint32_t ch_q16(const P& px) {
+    using ch = typename P::template channel_by_name<Name>;
+    return channel_to_fp16_t<ch>(px.template channel<Name>());
+}
+template <typename P, typename Name>
+constexpr void set_q16(P& px, uint32_t q) {
+    using ch = typename P::template channel_by_name<Name>;
+    px.template channel_in_place<Name>(fp16_to_channel<ch>(q));
+}
+template <typename P>
+constexpr rgba_q16 to_rgba_q16(const P& px) {
+    using n = channel_name;
+    rgba_q16 o{0, 0, 0, fp16_one};
+    if constexpr (P::has_alpha) o.a = ch_q16<P, n::A>(px);
+    if constexpr (P::template is_color_model<n::R, n::G, n::B>::value) {
+        o.r = ch_q16<P, n::R>(px);
+        o.g = ch_q16<P, n::G>(px);
+        o.b = ch_q16<P, n::B>(px);
+    } else if constexpr (P::template is_color_model<n::R, n::G, n::B, n::W>::value) {
+        // white contributes a third to each of R, G and B (21845 = 1/3 in Q16)
+        const uint32_t w = fp16_mul(ch_q16<P, n::W>(px), 21845);
+        o.r = fp16_clampu((int64_t)ch_q16<P, n::R>(px) + w);
+        o.g = fp16_clampu((int64_t)ch_q16<P, n::G>(px) + w);
+        o.b = fp16_clampu((int64_t)ch_q16<P, n::B>(px) + w);
+    } else if constexpr (P::template is_color_model<n::L>::value) {
+        o.r = o.g = o.b = ch_q16<P, n::L>(px);
+    } else if constexpr (P::template is_color_model<n::Y, n::U, n::V>::value) {
+        // BT.601 studio swing: coefficients x65536
+        // 1.164=76284 1.596=104595 0.392=25690 0.813=53281 2.017=132187
+        const int64_t y = (int64_t)ch_q16<P, n::Y>(px) * 255 - 16 * (int64_t)fp16_one;
+        const int64_t u = (int64_t)ch_q16<P, n::U>(px) * 255 - 128 * (int64_t)fp16_one;
+        const int64_t v = (int64_t)ch_q16<P, n::V>(px) * 255 - 128 * (int64_t)fp16_one;
+        o.r = fp16_clampu((fp16_smul(y, 76284) + fp16_smul(v, 104595)) / 255);
+        o.g = fp16_clampu((fp16_smul(y, 76284) - fp16_smul(u, 25690) - fp16_smul(v, 53281)) / 255);
+        o.b = fp16_clampu((fp16_smul(y, 76284) + fp16_smul(u, 132187)) / 255);
+    } else if constexpr (P::template is_color_model<n::Y, n::Cb, n::Cr>::value) {
+        // BT.601 full range (JFIF): 1.402=91881 0.344136=22554 0.714136=46802 1.772=116130
+        const int64_t y = ch_q16<P, n::Y>(px);
+        const int64_t cb = (int64_t)ch_q16<P, n::Cb>(px) - fp16_half;
+        const int64_t cr = (int64_t)ch_q16<P, n::Cr>(px) - fp16_half;
+        o.r = fp16_clampu(y + fp16_smul(cr, 91881));
+        o.g = fp16_clampu(y - fp16_smul(cb, 22554) - fp16_smul(cr, 46802));
+        o.b = fp16_clampu(y + fp16_smul(cb, 116130));
+    } else if constexpr (P::template is_color_model<n::H, n::S, n::V>::value) {
+        const uint32_t h = ch_q16<P, n::H>(px), s = ch_q16<P, n::S>(px), v = ch_q16<P, n::V>(px);
+        const uint64_t h6 = (uint64_t)h * 6;
+        const int i = (int)(h6 >> 16);
+        const uint32_t f = (uint32_t)(h6 & 0xFFFFu);
+        const uint32_t p = fp16_mul(v, fp16_one - s);
+        const uint32_t q = fp16_mul(v, fp16_one - fp16_mul(f, s));
+        const uint32_t t = fp16_mul(v, fp16_one - fp16_mul(fp16_one - f, s));
+        switch (i % 6) {
+            case 0: o.r = v; o.g = t; o.b = p; break;
+            case 1: o.r = q; o.g = v; o.b = p; break;
+            case 2: o.r = p; o.g = v; o.b = t; break;
+            case 3: o.r = p; o.g = q; o.b = v; break;
+            case 4: o.r = t; o.g = p; o.b = v; break;
+            default: o.r = v; o.g = p; o.b = q; break;
+        }
+    } else if constexpr (P::template is_color_model<n::H, n::S, n::L>::value) {
+        const uint32_t h = ch_q16<P, n::H>(px), s = ch_q16<P, n::S>(px), l = ch_q16<P, n::L>(px);
+        if (s == 0) {
+            o.r = o.g = o.b = l;
+        } else {
+            const int64_t q = (l < fp16_half) ? (int64_t)fp16_mul(l, fp16_one + s) : ((int64_t)l + s - fp16_smul(l, s));
+            const int64_t p = 2 * (int64_t)l - q;
+            const int64_t third = (int64_t)fp16_one / 3;
+            o.r = fp16_hue2rgb(p, q, (int64_t)h + third);
+            o.g = fp16_hue2rgb(p, q, (int64_t)h);
+            o.b = fp16_hue2rgb(p, q, (int64_t)h - third);
+        }
+    } else if constexpr (P::template is_color_model<n::C, n::M, n::Y, n::K>::value) {
+        const uint32_t ik = fp16_one - ch_q16<P, n::K>(px);
+        o.r = fp16_mul(fp16_one - ch_q16<P, n::C>(px), ik);
+        o.g = fp16_mul(fp16_one - ch_q16<P, n::M>(px), ik);
+        o.b = fp16_mul(fp16_one - ch_q16<P, n::Y>(px), ik);
+    } else if constexpr (P::color_channels == 0) {
+        // alpha only: black
+    } else {
+        static_assert(P::color_channels == 0 && !P::color_channels, "Unsupported source color model");
+    }
+    return o;
+}
+// hue in Q16 [0..65536) from Q16 rgb; also returns max, min
+constexpr uint32_t q16_hue(uint32_t r, uint32_t g, uint32_t b, uint32_t mx, uint32_t mn) {
+    if (mx == mn) return 0;
+    const uint32_t c = mx - mn;
+    int64_t seg = 0, off = 0;
+    if (mx == r) {
+        seg = (int64_t)g - (int64_t)b;
+        off = (seg < 0) ? 6 : 0;
+    } else if (mx == g) {
+        seg = (int64_t)b - (int64_t)r;
+        off = 2;
+    } else {
+        seg = (int64_t)r - (int64_t)g;
+        off = 4;
+    }
+    const int64_t h6 = (seg * (int64_t)fp16_one) / (int64_t)c + off * (int64_t)fp16_one;
+    return (uint32_t)((h6 + 3) / 6);
+}
+template <typename P>
+constexpr P from_rgba_q16(const rgba_q16& c) {
+    using n = channel_name;
+    P px = P::from_logical(0);
+    if constexpr (P::has_alpha) set_q16<P, n::A>(px, c.a);
+    const uint32_t mx = c.r > c.g ? (c.r > c.b ? c.r : c.b) : (c.g > c.b ? c.g : c.b);
+    const uint32_t mn = c.r < c.g ? (c.r < c.b ? c.r : c.b) : (c.g < c.b ? c.g : c.b);
+    if constexpr (P::template is_color_model<n::R, n::G, n::B>::value) {
+        set_q16<P, n::R>(px, c.r);
+        set_q16<P, n::G>(px, c.g);
+        set_q16<P, n::B>(px, c.b);
+    } else if constexpr (P::template is_color_model<n::R, n::G, n::B, n::W>::value) {
+        // inverse of the RGBW source rule: W carries 3x the common component
+        const uint32_t w = mn * 3 > fp16_one ? fp16_one : mn * 3;
+        const uint32_t w3 = fp16_mul(w, 21845);
+        set_q16<P, n::R>(px, fp16_clampu((int64_t)c.r - w3));
+        set_q16<P, n::G>(px, fp16_clampu((int64_t)c.g - w3));
+        set_q16<P, n::B>(px, fp16_clampu((int64_t)c.b - w3));
+        set_q16<P, n::W>(px, w);
+    } else if constexpr (P::template is_color_model<n::L>::value) {
+        // luma: .299/.587/.114 (19595 + 38470 + 7471 = 65536)
+        set_q16<P, n::L>(px, (uint32_t)(((uint64_t)c.r * 19595 + (uint64_t)c.g * 38470 + (uint64_t)c.b * 7471) >> 16));
+    } else if constexpr (P::template is_color_model<n::Y, n::U, n::V>::value) {
+        const int64_t r = c.r, g = c.g, b = c.b;
+        set_q16<P, n::Y>(px, fp16_clampu(fp16_smul(r, 16843) + fp16_smul(g, 33030) + fp16_smul(b, 6423) + 4112));
+        set_q16<P, n::U>(px, fp16_clampu(fp16_smul(r, -9699) + fp16_smul(g, -19070) + fp16_smul(b, 28770) + 32896));
+        set_q16<P, n::V>(px, fp16_clampu(fp16_smul(r, 28770) + fp16_smul(g, -24117) + fp16_smul(b, -4653) + 32896));
+    } else if constexpr (P::template is_color_model<n::Y, n::Cb, n::Cr>::value) {
+        const int64_t y = fp16_smul(c.r, 19595) + fp16_smul(c.g, 38470) + fp16_smul(c.b, 7471);
+        set_q16<P, n::Y>(px, fp16_clampu(y));
+        set_q16<P, n::Cb>(px, fp16_clampu(fp16_smul((int64_t)c.b - y, 36981) + (int64_t)fp16_half));
+        set_q16<P, n::Cr>(px, fp16_clampu(fp16_smul((int64_t)c.r - y, 46741) + (int64_t)fp16_half));
+    } else if constexpr (P::template is_color_model<n::H, n::S, n::V>::value) {
+        set_q16<P, n::H>(px, q16_hue(c.r, c.g, c.b, mx, mn));
+        set_q16<P, n::S>(px, mx == 0 ? 0 : (uint32_t)(((uint64_t)(mx - mn) * fp16_one + (mx >> 1)) / mx));
+        set_q16<P, n::V>(px, mx);
+    } else if constexpr (P::template is_color_model<n::H, n::S, n::L>::value) {
+        const uint32_t l = (mx + mn) >> 1;
+        uint32_t s = 0;
+        if (mx != mn) {
+            const uint64_t denom = (l > fp16_half) ? (2ull * fp16_one - mx - mn) : ((uint64_t)mx + mn);
+            if (denom) s = (uint32_t)(((uint64_t)(mx - mn) * fp16_one + (denom >> 1)) / denom);
+        }
+        set_q16<P, n::H>(px, q16_hue(c.r, c.g, c.b, mx, mn));
+        set_q16<P, n::S>(px, s);
+        set_q16<P, n::L>(px, l);
+    } else if constexpr (P::template is_color_model<n::C, n::M, n::Y, n::K>::value) {
+        set_q16<P, n::K>(px, fp16_one - mx);
+        if (mx) {
+            set_q16<P, n::C>(px, (uint32_t)(((uint64_t)(mx - c.r) * fp16_one + (mx >> 1)) / mx));
+            set_q16<P, n::M>(px, (uint32_t)(((uint64_t)(mx - c.g) * fp16_one + (mx >> 1)) / mx));
+            set_q16<P, n::Y>(px, (uint32_t)(((uint64_t)(mx - c.b) * fp16_one + (mx >> 1)) / mx));
+        }
+    } else if constexpr (P::color_channels == 0) {
+        // alpha only: nothing else to set
+    } else {
+        static_assert(P::color_channels == 0 && !P::color_channels, "Unsupported destination color model");
+    }
+    return px;
+}
+// true if both pixels have the same color channel names (alpha and padding aside)
+template <typename Src, typename Dst>
+struct same_color_model {
+    template <typename Ch>
+    static constexpr bool dst_has() {
+        if constexpr (!Ch::color_channel) {
+            return true;
+        } else {
+            constexpr int idx = Dst::template channel_index_by_name<typename Ch::name_type>::value;
+            if constexpr (idx < 0) {
+                return false;
+            } else {
+                return Dst::template channel_by_index<size_t(idx)>::color_channel;
+            }
+        }
+    }
+    static constexpr bool compute() {
+        if constexpr (Src::color_channels != Dst::color_channels || Src::color_channels == 0) {
+            return false;
+        } else {
+            bool ok = true;
+            Src::for_each_channel([&](auto ch) { ok = ok && dst_has<decltype(ch)>(); });
+            return ok;
+        }
+    }
+    static constexpr bool value = compute();
+};
+}  // namespace helpers
+
+/// Converts a pixel to another pixel type.
+///
+/// Pixels of the same color model (same color channel names, any depth,
+/// order or byte order) convert channel by channel. Others go through a 16.16
+/// fixed point RGBA intermediate. A destination alpha channel takes the
+/// source's alpha, or opaque if the source has none. Neither pixel may be
+/// indexed: use a palette for that (see gfx_palette.hpp).
+/// @tparam Dst the destination pixel type
+template <typename Dst, typename Src, typename = helpers::enable_if_t<is_pixel_v<Dst> && is_pixel_v<Src>>>
+constexpr Dst convert(Src source) {
+    if constexpr (helpers::is_same_v<Src, Dst>) {
+        return source;
+    } else {
+        static_assert(!Src::is_indexed && !Dst::is_indexed, "Indexed pixels convert through a palette");
+        if constexpr (helpers::same_color_model<Src, Dst>::value) {
+            Dst result = Dst::from_logical(0);
+            Dst::for_each_channel([&](auto dch) {
+                using dc = decltype(dch);
+                using name = typename dc::name_type;
+                if constexpr (dc::color_channel) {
+                    using sc = typename Src::template channel_by_name<name>;
+                    result.template channel_in_place<dc::index>(
+                        helpers::convert_channel_depth<sc, dc>(source.template channel<sc::index>()));
+                } else if constexpr (helpers::is_same_v<name, channel_name::A>) {
+                    if constexpr (Src::has_alpha) {
+                        using sa = typename Src::template channel_by_name<channel_name::A>;
+                        result.template channel_in_place<dc::index>(
+                            helpers::convert_channel_depth<sa, dc>(source.template channel<sa::index>()));
+                    } else {
+                        result.template channel_in_place<dc::index>(dc::max);
+                    }
+                }
+            });
+            return result;
+        } else {
+            return helpers::from_rgba_q16<Dst>(helpers::to_rgba_q16(source));
+        }
+    }
+}
+
+/// Converts a pixel to another pixel type and composites it over background
+/// (Porter-Duff "over", using the source's alpha). Without a source alpha
+/// channel this is the same as convert<Dst>(source).
+/// @tparam Dst the destination pixel type
+template <typename Dst, typename Src, typename = helpers::enable_if_t<is_pixel_v<Dst> && is_pixel_v<Src>>>
+constexpr Dst convert(Src source, Dst background) {
+    if constexpr (!Src::has_alpha) {
+        return convert<Dst>(source);
+    } else {
+        const helpers::rgba_q16 s = helpers::to_rgba_q16(source);
+        if (s.a >= helpers::fp16_one) return convert<Dst>(source);
+        if (s.a == 0) return background;
+        const helpers::rgba_q16 b = helpers::to_rgba_q16(background);
+        // weights in Q16: source sa, background ba * (1 - sa)
+        const uint64_t fw = s.a;
+        const uint64_t bw = helpers::fp16_mul(b.a, helpers::fp16_one - s.a);
+        const uint64_t tw = fw + bw;
+        helpers::rgba_q16 o{0, 0, 0, (uint32_t)(tw > helpers::fp16_one ? helpers::fp16_one : tw)};
+        if (tw) {
+            o.r = (uint32_t)((s.r * fw + b.r * bw + tw / 2) / tw);
+            o.g = (uint32_t)((s.g * fw + b.g * bw + tw / 2) / tw);
+            o.b = (uint32_t)((s.b * fw + b.b * bw + tw / 2) / tw);
+        }
+        return helpers::from_rgba_q16<Dst>(o);
+    }
+}
+
+/// Converts a pixel, writing the result through a pointer (2.x style).
+/// @param source the pixel to convert
+/// @param result receives the converted pixel
+/// @param background optional: composite over this pixel using the source's alpha
+/// @return invalid_argument if result is null, otherwise success
+template <typename Src, typename Dst, typename = helpers::enable_if_t<is_pixel_v<Dst> && is_pixel_v<Src>>>
+constexpr gfx_result convert(Src source, Dst* result, const Dst* background = nullptr) {
+    if (result == nullptr) return gfx_result::invalid_argument;
+    *result = (background == nullptr) ? convert<Dst>(source) : convert<Dst>(source, *background);
+    return gfx_result::success;
+}
+
+}  // namespace gfx
+#endif

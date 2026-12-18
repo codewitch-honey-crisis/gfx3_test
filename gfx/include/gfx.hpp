@@ -1,0 +1,15 @@
+#ifndef GFX_HPP
+#define GFX_HPP
+/// @file gfx.hpp
+/// Umbrella header for gfx3. Headers are added here as each phase lands.
+#include "gfx_core.hpp"
+#include "gfx_positioning.hpp"
+#include "gfx_pixel.hpp"
+#include "gfx_color.hpp"
+#include "gfx_palette.hpp"
+#include "gfx_target.hpp"
+#include "gfx_bitmap.hpp"
+#include "gfx_surface.hpp"
+#include "gfx_draw_common.hpp"
+#include "gfx_draw_fast.hpp"
+#endif

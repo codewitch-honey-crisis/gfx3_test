@@ -1,0 +1,342 @@
+// phase 1: bitmaps
+#include <gfx.hpp>
+#include <stdlib.h>
+
+#include "bmp_out.hpp"
+#include "test_harness.hpp"
+
+using namespace gfx;
+using n = channel_name;
+
+static_assert(is_draw_source_v<bitmap<rgb_pixel<16>>>);
+static_assert(is_draw_destination_v<bitmap<rgb_pixel<16>>>);
+static_assert(is_draw_source_v<const_bitmap<gsc_pixel<4>>>);
+static_assert(!is_draw_destination_v<const_bitmap<gsc_pixel<4>>>);
+static_assert(has_fill_v<bitmap<rgb_pixel<24>>>);
+static_assert(has_span_v<bitmap<rgb_pixel<24>>> && has_cspan_v<bitmap<rgb_pixel<24>>>);
+static_assert(!has_span_v<bitmap<gsc_pixel<4>>>);  // no byte-addressable rows
+static_assert(!has_span_v<const_bitmap<rgb_pixel<24>>> && has_cspan_v<const_bitmap<rgb_pixel<24>>>);
+// surfaces follow their target
+static_assert(is_draw_source_v<surface<bitmap<rgb_pixel<16>>>> && is_draw_destination_v<surface<bitmap<rgb_pixel<16>>>>);
+static_assert(is_draw_source_v<surface<const bitmap<rgb_pixel<16>>>> && !is_draw_destination_v<surface<const bitmap<rgb_pixel<16>>>>);
+static_assert(has_span_v<surface<bitmap<rgb_pixel<16>>>> && !has_span_v<surface<const bitmap<rgb_pixel<16>>>>);
+static_assert(has_fill_v<surface<bitmap<gsc_pixel<1>>>>);
+// the row layout is part of the type
+static_assert(bitmap<rgb_pixel<24>>::sizeof_buffer(5, 4) == 60);
+static_assert(bitmap<rgb_pixel<24>, palette_none<rgb_pixel<24>>, 4>::sizeof_buffer(5, 4) == 16 * 3 + 15);
+static_assert(bitmap<gsc_pixel<4>>::sizeof_buffer(5, 3) == 8);                                   // 60 bits, rows run on
+static_assert(bitmap<gsc_pixel<4>, palette_none<gsc_pixel<4>>, 1>::sizeof_buffer(5, 3) == 9);    // rows start on bytes
+
+namespace {
+// a value that differs per pixel type but is never zero
+template <typename P>
+P marker() {
+    P px = P::from_logical(0);
+    P::for_each_channel([&](auto ch) {
+        using c = decltype(ch);
+        if constexpr (!helpers::is_same_v<typename c::name_type, channel_name::nop>) {
+            px.template channel_in_place<c::index>(typename c::int_type(c::max - c::max / 3));
+        }
+    });
+    return px;
+}
+
+// fill a rect (partly off the bitmap) and verify every pixel by reading it back
+template <typename P, size_t RowAlignment = 0>
+bool fill_and_verify(uint16_t w, uint16_t h) {
+    using bmp_t = bitmap<P, palette_none<P>, RowAlignment>;
+    const size_t sz = bmp_t::sizeof_buffer(size16(w, h));
+    uint8_t* mem = (uint8_t*)malloc(sz + 8);
+    if (!mem) return false;
+    memset(mem, 0xEE, sz + 8);  // sentinel past the end
+    bmp_t b(size16(w, h), mem);
+    const size_t stride = RowAlignment ? b.stride() : 0;
+    bool ok = b.clear() == gfx_result::success;
+    const P m = marker<P>();
+    const rect16 r(3, 2, uint16_t(w + 10), uint16_t(h - 2));  // runs off the right edge
+    ok = ok && b.fill(r, m) == gfx_result::success;
+    const rect16 clip = r.crop(b.bounds());
+    for (uint16_t y = 0; y < h && ok; ++y) {
+        for (uint16_t x = 0; x < w && ok; ++x) {
+            const P got = b.point(point16(x, y));
+            const P want = clip.intersects(point16(x, y)) ? m : P::from_logical(0);
+            if (got != want) ok = false;
+        }
+    }
+    for (size_t i = sz; i < sz + 8; ++i) {
+        if (mem[i] != 0xEE) ok = false;
+    }
+    if (stride) {
+        // padding bytes at the end of each row were left alone by clear and fill
+        const size_t row_bytes = (size_t(w) * P::bit_depth + 7) / 8;
+        for (uint16_t y = 0; y + 1 < h; ++y) {
+            for (size_t i = row_bytes; i < stride; ++i) {
+                if (mem[y * stride + i] != 0xEE) ok = false;
+            }
+        }
+    }
+    free(mem);
+    return ok;
+}
+}  // namespace
+
+TEST(bitmap_fill_clear_all_depths) {
+    CHECK(fill_and_verify<gsc_pixel<1>>(13, 7));
+    CHECK(fill_and_verify<gsc_pixel<2>>(13, 7));
+    CHECK(fill_and_verify<gsc_pixel<4>>(13, 7));
+    CHECK(fill_and_verify<indexed_pixel<4>>(13, 7));
+    CHECK(fill_and_verify<gsc_pixel<8>>(13, 7));
+    CHECK(fill_and_verify<rgb_pixel<16, endian::little>>(13, 7));
+    CHECK(fill_and_verify<rgb_pixel<16, endian::big>>(13, 7));
+    CHECK(fill_and_verify<rgb_pixel<18>>(13, 7));
+    CHECK(fill_and_verify<rgb666_pixel<endian::big>>(13, 7));
+    CHECK(fill_and_verify<rgb_pixel<24, endian::little>>(13, 7));
+    CHECK(fill_and_verify<rgb_pixel<24, endian::big>>(13, 7));
+    CHECK(fill_and_verify<rgba_pixel<32, endian::big>>(13, 7));
+    CHECK(fill_and_verify<rgb_pixel<48>>(5, 4));
+    // padded rows
+    CHECK((fill_and_verify<rgb_pixel<24>, 4>(5, 4)));
+    CHECK((fill_and_verify<gsc_pixel<4>, 4>(5, 4)));
+    CHECK((fill_and_verify<rgb_pixel<18>, 8>(5, 4)));
+    CHECK((fill_and_verify<gsc_pixel<1>, 1>(13, 7)));
+}
+
+TEST(bitmap_point_and_iterators) {
+    static_bitmap<rgb_pixel<16>, 7, 5> b;
+    CHECK(b.point(point16(3, 2), color<rgb_pixel<16>>::red) == gfx_result::success);
+    CHECK(b.point(point16(3, 2)) == color<rgb_pixel<16>>::red);
+    CHECK(b.point(point16(100, 2), color<rgb_pixel<16>>::red) == gfx_result::success);  // clipped, ignored
+    CHECK(b.point(point16(100, 2)) == rgb_pixel<16>());                               // outside reads default
+    CHECK(color<rgb_pixel<16>>::red == b[point16(3, 2)]);
+    b[size_t(0)] = color<rgb_pixel<16>>::blue;
+    b[size_t(1)] = b[size_t(0)];  // proxies copy the pixel
+    CHECK(b.point(point16(1, 0)) == color<rgb_pixel<16>>::blue);
+
+    // iterate and write through proxies on a sub-byte bitmap with odd width
+    uint8_t buf[16] = {0};
+    bitmap<gsc_pixel<4>> g(size16(5, 3), buf);
+    uint8_t v = 0;
+    for (auto px : g.pixels()) px = gsc_pixel<4>(uint8_t(v++ & 15));
+    size_t count = 0;
+    bool ok = true;
+    for (gsc_pixel<4> px : g.cpixels()) ok = ok && px.channel<0>() == (count++ & 15);
+    CHECK(ok);
+    CHECK_EQ(count, 15u);
+    CHECK_EQ(g.point(point16(4, 2)).channel<0>(), 14);
+}
+
+TEST(surfaces) {
+    using p888 = rgb_pixel<24>;
+    static_bitmap<p888, 10, 8> b;
+    surface s(b, srect16(2, 3, 5, 6));
+    CHECK_EQ(s.dimensions().width, 4);
+    CHECK_EQ(s.dimensions().height, 4);
+    CHECK(s.fill(color<p888>::white) == gfx_result::success);
+    CHECK(b.point(point16(2, 3)) == color<p888>::white);
+    CHECK(b.point(point16(5, 6)) == color<p888>::white);
+    CHECK(b.point(point16(6, 6)) == p888::from_logical(0));
+    CHECK(b.point(point16(2, 7)) == p888::from_logical(0));
+    CHECK(s.point(point16(0, 0)) == color<p888>::white);
+    CHECK(s.point(point16(4, 0), color<p888>::red) == gfx_result::success);  // outside the surface: ignored
+    CHECK(b.point(point16(6, 3)) == p888::from_logical(0));
+    // spans pass through, cut at the surface's edge
+    const gfx_span sp = s.span(point16(1, 0));
+    CHECK_EQ(sp.length, 3u * 3u);
+    CHECK(sp.data == b.span(point16(3, 3)).data);
+    CHECK(!s.span(point16(4, 0)));
+    CHECK_EQ(b.buffer().length, b.size_bytes());
+
+    // a surface hanging off the target's top left (a control scrolled partly off screen)
+    surface off(b, srect16(-3, -2, 2, 1));
+    CHECK_EQ(off.dimensions().width, 6);
+    b.clear();
+    CHECK(off.fill(color<p888>::red) == gfx_result::success);
+    CHECK(b.point(point16(0, 0)) == color<p888>::red);
+    CHECK(b.point(point16(2, 1)) == color<p888>::red);
+    CHECK(b.point(point16(3, 1)) == p888::from_logical(0));
+    CHECK(b.point(point16(0, 2)) == p888::from_logical(0));
+    CHECK(off.point(point16(0, 0)) == p888());       // off the target reads default
+    CHECK(off.point(point16(3, 2)) == color<p888>::red);
+    CHECK(off.span(point16(3, 2)).length == 3u * 3u);
+    CHECK(!off.span(point16(0, 0)));
+    // copy_to from a surface that hangs off: only the part on the target copies,
+    // and it lands where it would have
+    static_bitmap<p888, 8, 8> dst;
+    CHECK(off.copy_to(off.bounds(), dst, point16(1, 1)) == gfx_result::success);
+    CHECK(dst.point(point16(4, 3)) == color<p888>::red);   // surface (3,2) -> dst (1+3, 1+2)
+    CHECK(dst.point(point16(3, 3)) == p888::from_logical(0));
+    // and one hanging off the bottom right
+    surface br(b, srect16(8, 6, 13, 11));
+    CHECK(br.fill(color<p888>::blue) == gfx_result::success);
+    CHECK(b.point(point16(9, 7)) == color<p888>::blue);
+
+    // nested surfaces
+    surface inner(s, srect16(1, 1, 2, 2));
+    CHECK(inner.fill(color<p888>::green) == gfx_result::success);
+    CHECK(b.point(point16(3, 4)) == color<p888>::green);
+    CHECK(b.point(point16(4, 5)) == color<p888>::green);
+    CHECK(inner.span(point16(0, 0)).length == 2u * 3u);
+
+    // sub-byte target: surfaces just translate, so any depth works
+    uint8_t buf[32] = {0};
+    bitmap<gsc_pixel<4>> g(size16(7, 4), buf);
+    surface gs(g, srect16(0, 1, 2, 2));
+    CHECK(gs.fill(gsc_pixel<4>(9)) == gfx_result::success);
+    bool ok = true;
+    for (uint16_t y = 0; y < 4; ++y) {
+        for (uint16_t x = 0; x < 7; ++x) {
+            const bool inside = x <= 2 && y >= 1 && y <= 2;
+            ok = ok && g.point(point16(x, y)).channel<0>() == (inside ? 9 : 0);
+        }
+    }
+    CHECK(ok);
+    // read-only surface over a const target
+    const const_bitmap<gsc_pixel<4>> cg = g;
+    surface ro(cg, srect16(0, 1, 2, 2));
+    CHECK_EQ(ro.point(point16(2, 1)).channel<0>(), 9);
+}
+
+namespace {
+struct counting_heap {
+    size_t live = 0;
+    size_t allocations = 0;
+    static void* alloc(void* st, size_t size, size_t) {
+        auto* self = (counting_heap*)st;
+        self->live += size;
+        ++self->allocations;
+        return malloc(size);
+    }
+    static void dealloc(void* st, void* p, size_t size) {
+        ((counting_heap*)st)->live -= size;
+        free(p);
+    }
+};
+}  // namespace
+
+TEST(bitmap_create_with_allocator) {
+    counting_heap heap;
+    allocator a{counting_heap::alloc, nullptr, counting_heap::dealloc, &heap};
+    auto b = create_bitmap<rgb_pixel<16>>(size16(10, 10), a);
+    CHECK(b.initialized());
+    CHECK_EQ(heap.live, 200u);
+    // clone an empty, writable bitmap of another source, palette included
+    using pal_t = ega_palette<rgb_pixel<24>>;
+    pal_t pal;
+    static_bitmap<pal_t::pixel_type, 4, 4, pal_t> src(&pal);
+    auto clone = create_bitmap_from(src, size16(6, 2), a);
+    CHECK(clone.palette() == &pal);
+    CHECK_EQ(heap.live, 200u + 6);  // 12 four-bit pixels
+    // the caller frees: buffer() of a create_bitmap() result is the allocation
+    a.deallocate(a.state, b.buffer().data, b.buffer().length);
+    a.deallocate(a.state, clone.buffer().data, clone.buffer().length);
+    CHECK_EQ(heap.live, 0u);
+    CHECK_EQ(heap.allocations, 2u);
+    // malloc-style overload
+    auto m = create_bitmap<gsc_pixel<8>>(size16(3, 3), ::malloc);
+    CHECK(m.initialized());
+    ::free(m.buffer().data);
+}
+
+TEST(bitmap_copy_to) {
+    using p565 = rgb_pixel<16>;
+    using p888 = rgb_pixel<24>;
+    static_bitmap<p565, 8, 8> a;
+    a.fill(color<p565>::red);
+    a.fill(rect16(0, 0, 3, 3), color<p565>::green);
+    // same type: row copy, cropped at the destination edge
+    static_bitmap<p565, 8, 8> b;
+    b.clear();
+    CHECK(a.copy_to(rect16(0, 0, 7, 7), b, point16(4, 4)) == gfx_result::success);
+    CHECK(b.point(point16(4, 4)) == color<p565>::green);
+    CHECK(b.point(point16(7, 7)) == color<p565>::green);
+    CHECK(b.point(point16(3, 3)) == p565::from_logical(0));
+    // overlapping copy within one bitmap (moves down and right)
+    CHECK(a.copy_to(rect16(0, 0, 5, 5), a, point16(2, 2)) == gfx_result::success);
+    CHECK(a.point(point16(2, 2)) == color<p565>::green);
+    CHECK(a.point(point16(5, 5)) == color<p565>::green);
+    CHECK(a.point(point16(7, 7)) == color<p565>::red);
+    // different type: converts
+    static_bitmap<p888, 8, 8> c;
+    CHECK(a.copy_to(a.bounds(), c, point16(0, 0)) == gfx_result::success);
+    CHECK(c.point(point16(0, 0)) == convert<p888>(color<p565>::green));
+    // alpha source composites over the destination
+    static_bitmap<rgba_pixel<32>, 2, 1> s;
+    s.fill(rgba_pixel<32>(255, 255, 255, 0));
+    s.point(point16(1, 0), rgba_pixel<32>(255, 255, 255, 255));
+    c.fill(color<p888>::black);
+    CHECK(s.copy_to(s.bounds(), c, point16(0, 0)) == gfx_result::success);
+    CHECK(c.point(point16(0, 0)) == color<p888>::black);  // transparent: unchanged
+    CHECK(c.point(point16(1, 0)) == color<p888>::white);
+    // to an indexed bitmap through its palette
+    using pal_t = ega_palette<p888>;
+    pal_t pal;
+    static_bitmap<pal_t::pixel_type, 8, 8, pal_t> ib(&pal);
+    CHECK(c.copy_to(c.bounds(), ib, point16(0, 0)) == gfx_result::success);
+    CHECK(ib.point(point16(1, 0)) == pal_t::white);
+    // and from a const_bitmap
+    const_bitmap<p565> ca = a;
+    CHECK(ca.copy_to(rect16(2, 2, 2, 2), b, point16(0, 0)) == gfx_result::success);
+    CHECK(b.point(point16(0, 0)) == color<p565>::green);
+}
+
+TEST(bitmap_static_copies_pixels) {
+    static_bitmap<gsc_pixel<8>, 4, 4> a;
+    a.fill(gsc_pixel<8>(42));
+    static_bitmap<gsc_pixel<8>, 4, 4> b = a;
+    CHECK(b.buffer().data != a.buffer().data);
+    CHECK_EQ(b.point(point16(3, 3)).channel<0>(), 42);
+    a.fill(gsc_pixel<8>(1));
+    CHECK_EQ(b.point(point16(3, 3)).channel<0>(), 42);
+}
+
+// ---- images for eyeballing ---------------------------------------------------
+namespace {
+template <typename Bmp>
+bool dump(const char* path, const Bmp& b) {
+    return test::write_bmp(path, b.dimensions().width, b.dimensions().height, [&](int x, int y) {
+        typename Bmp::pixel_type px = b.point(point16(uint16_t(x), uint16_t(y)));
+        rgb_pixel<24> c;
+        convert_palette_to(b, px, &c);
+        return 0xFF000000u | uint32_t(c.logical_value());
+    });
+}
+}  // namespace
+
+TEST(images_phase1) {
+    // fills in several formats, side by side, each converted to 24-bit for output
+    using p565 = rgb_pixel<16, endian::big>;
+    static_bitmap<p565, 96, 64> a;
+    a.fill(color<p565>::midnight_blue);
+    a.fill(rect16(8, 8, 39, 55), color<p565>::orange);
+    a.fill(rect16(24, 16, 71, 47), color<p565>::cornflower_blue);
+    a.fill(rect16(80, 0, 200, 200), color<p565>::white);  // clipped
+    // points: a spiral of single pixels
+    for (int i = 0; i < 400; ++i) {
+        const int x = 48 + (i * 7 % 41) - 20, y = 32 + (i * 11 % 29) - 14;
+        a.point(point16(uint16_t(x), uint16_t(y)), color<p565>::yellow);
+    }
+    CHECK(dump("out/phase1_fill_565be.bmp", a));
+
+    // 4-bit gray ramp with a surface filled in the middle
+    static_bitmap<gsc_pixel<4>, 64, 32> g;
+    for (uint16_t x = 0; x < 64; ++x) g.fill(rect16(x, 0, x, 31), gsc_pixel<4>(uint8_t(x / 4)));
+    surface(g, srect16(20, 10, 43, 21)).fill(gsc_pixel<4>(15));
+    CHECK(dump("out/phase1_gray4_ramp.bmp", g));
+
+    // the 16 EGA colors through an indexed bitmap
+    using pal_t = ega_palette<rgb_pixel<24>>;
+    pal_t pal;
+    static_bitmap<pal_t::pixel_type, 64, 16, pal_t> e(&pal);
+    for (uint16_t i = 0; i < 16; ++i) e.fill(rect16(uint16_t(i * 4), 0, uint16_t(i * 4 + 3), 15), pal_t::pixel_type(uint8_t(i)));
+    CHECK(dump("out/phase1_ega16.bmp", e));
+
+    // alpha: a transparent-to-opaque red ramp copied over a checkerboard
+    static_bitmap<rgb_pixel<24>, 64, 32> bg;
+    for (uint16_t y = 0; y < 32; y += 8)
+        for (uint16_t x = 0; x < 64; x += 8)
+            bg.fill(rect16(x, y, uint16_t(x + 7), uint16_t(y + 7)), ((x + y) / 8) % 2 ? color<rgb_pixel<24>>::white : color<rgb_pixel<24>>::gray);
+    static_bitmap<rgba_pixel<32>, 64, 16> ramp;
+    for (uint16_t x = 0; x < 64; ++x) ramp.fill(rect16(x, 0, x, 15), rgba_pixel<32>(255, 0, 0, uint8_t(x * 4)));
+    CHECK(ramp.copy_to(ramp.bounds(), bg, point16(0, 8)) == gfx_result::success);
+    CHECK(dump("out/phase1_alpha_over.bmp", bg));
+}
