@@ -1,0 +1,21 @@
+#!/bin/sh
+# Builds avr_test.cpp for an ATmega1284 and runs it in simavr. Needs avr-g++
+# (gcc-avr, avr-libc), simavr and python3, and the htcw_io/htcw_bits sources
+# that the desktop build fetched (run cmake on gfx3_test first).
+#   test_avr/run.sh [build folder, default build]
+set -e
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$here/.."
+deps="$root/${1:-build}/_deps"
+out="${TMPDIR:-/tmp}/gfx3_avr_test"
+mkdir -p "$out"
+python3 "$here/make_image.py" "$out/img.bin"
+avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS \
+    -I"$root/gfx/include" -I"$deps/htcw_io-src/src" -I"$deps/htcw_bits-src" \
+    -DIMG_BIN="\"$out/img.bin\"" \
+    "$here/avr_test.cpp" "$here/img.S" "$root/gfx/source/gfx_core.cpp" -o "$out/avr_test.elf"
+avr-size "$out/avr_test.elf"
+# the program prints its results on UART0, then sleeps with interrupts off,
+# which ends the simulation
+simavr -m atmega1284 -f 16000000 "$out/avr_test.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log.txt"
+grep -q ' 0 failed' "$out/log.txt"

@@ -93,7 +93,9 @@ struct palette final {
 /// in flash. The table must have at least `size` entries.
 /// @tparam PixelType the indexed pixel type
 /// @tparam MappedPixelType the color type of the table's entries
-template <typename PixelType, typename MappedPixelType>
+/// @tparam Space where the table lives: memory_space::progmem for a table
+///   marked PROGMEM (see progmem_palette)
+template <typename PixelType, typename MappedPixelType, memory_space Space = memory_space::ram>
 struct const_palette final {
     static_assert(PixelType::is_indexed, "Pixel must be indexed");
     static_assert(!MappedPixelType::is_indexed, "Mapped pixel must not be indexed");
@@ -103,38 +105,62 @@ struct const_palette final {
     using pixel_type = PixelType;
     /// The color type of the table's entries.
     using mapped_pixel_type = MappedPixelType;
+    /// Where the table lives.
+    static constexpr memory_space space = Space;
     /// Entries can't be changed.
     static constexpr bool writable = false;
     /// The number of entries: one per possible index value.
     static constexpr size_t size = size_t(PixelType::template channel_by_name<channel_name::index>::max) + 1;
 
    private:
-    const mapped_pixel_type* m_colors;
+    using pointer = typename helpers::memory_pointer<Space, mapped_pixel_type>::type;
+    pointer m_colors;
+    template <memory_space S = Space>
+    static constexpr helpers::enable_if_t<S == memory_space::ram, pointer> from_pointer(const mapped_pixel_type* p) { return p; }
+    template <memory_space S = Space>
+    static helpers::enable_if_t<S != memory_space::ram, pointer> from_pointer(const mapped_pixel_type* p) { return progmem_address(p); }
 
    public:
-    /// Constructs a palette over colors, which must hold at least size entries.
-    constexpr const_palette(const mapped_pixel_type* colors) : m_colors(colors) {}
+    /// Constructs a palette over colors, which must hold at least size
+    /// entries. For a table in PROGMEM on an AVR with more than 64 KB of
+    /// flash, pass GFX_PROGMEM_ADDRESS(table) instead, to reach all of flash.
+    constexpr const_palette(const mapped_pixel_type* colors) : m_colors(from_pointer(colors)) {}
+    /// Constructs a palette over a table in flash, at GFX_PROGMEM_ADDRESS(table).
+    const_palette(progmem_address colors) : m_colors(helpers::memory_pointer_from<Space, mapped_pixel_type>(colors)) {}
     /// Gets the color for an index.
     gfx_result map(pixel_type pixel, mapped_pixel_type* mapped_pixel) const {
         if (mapped_pixel == nullptr) return gfx_result::invalid_argument;
-        *mapped_pixel = m_colors[size_t(pixel.template channel<channel_name::index>())];
+        *mapped_pixel = helpers::memory_at<mapped_pixel_type>(m_colors, index_t(pixel.template channel<channel_name::index>()));
         return gfx_result::success;
     }
     /// Finds the index whose color is closest to a color.
     gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* pixel) const {
         if (pixel == nullptr) return gfx_result::invalid_argument;
-        *pixel = helpers::index_pixel<pixel_type>(helpers::nearest_index(size, mapped_pixel, [this](size_t i) { return m_colors[i]; }));
+        *pixel = helpers::index_pixel<pixel_type>(
+            helpers::nearest_index(size, mapped_pixel, [this](size_t i) { return helpers::memory_at<mapped_pixel_type>(m_colors, index_t(i)); }));
         return gfx_result::success;
     }
 };
+/// A read-only palette over a table marked PROGMEM. Where flash reads like RAM
+/// (no GFX_HAS_PROGMEM), this is const_palette.
+template <typename PixelType, typename MappedPixelType>
+using progmem_palette = const_palette<PixelType, MappedPixelType, memory_space::progmem>;
 
 namespace helpers {
-constexpr rgb_pixel<24> cga_color_table[16] = {
-    rgb_pixel<24>(0x00, 0x00, 0x00), rgb_pixel<24>(0x00, 0x00, 0xAA), rgb_pixel<24>(0x00, 0xAA, 0x00), rgb_pixel<24>(0x00, 0xAA, 0xAA),
-    rgb_pixel<24>(0xAA, 0x00, 0x00), rgb_pixel<24>(0xAA, 0x00, 0xAA), rgb_pixel<24>(0xAA, 0x55, 0x00), rgb_pixel<24>(0xAA, 0xAA, 0xAA),
-    rgb_pixel<24>(0x55, 0x55, 0x55), rgb_pixel<24>(0x55, 0x55, 0xFF), rgb_pixel<24>(0x55, 0xFF, 0x55), rgb_pixel<24>(0x55, 0xFF, 0xFF),
-    rgb_pixel<24>(0xFF, 0x55, 0x55), rgb_pixel<24>(0xFF, 0x55, 0xFF), rgb_pixel<24>(0xFF, 0xFF, 0x55), rgb_pixel<24>(0xFF, 0xFF, 0xFF)};
-constexpr uint8_t ega_color_table[16] = {0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63};
+// the CGA and EGA tables: in PROGMEM where that matters, defined once in
+// gfx_core.cpp there (see sin_table in gfx_math.hpp for why)
+#define GFX_CGA_COLOR_TABLE_VALUES rgb_pixel<24>(0x00, 0x00, 0x00), rgb_pixel<24>(0x00, 0x00, 0xAA), rgb_pixel<24>(0x00, 0xAA, 0x00), rgb_pixel<24>(0x00, 0xAA, 0xAA), \
+    rgb_pixel<24>(0xAA, 0x00, 0x00), rgb_pixel<24>(0xAA, 0x00, 0xAA), rgb_pixel<24>(0xAA, 0x55, 0x00), rgb_pixel<24>(0xAA, 0xAA, 0xAA), \
+    rgb_pixel<24>(0x55, 0x55, 0x55), rgb_pixel<24>(0x55, 0x55, 0xFF), rgb_pixel<24>(0x55, 0xFF, 0x55), rgb_pixel<24>(0x55, 0xFF, 0xFF), \
+    rgb_pixel<24>(0xFF, 0x55, 0x55), rgb_pixel<24>(0xFF, 0x55, 0xFF), rgb_pixel<24>(0xFF, 0xFF, 0x55), rgb_pixel<24>(0xFF, 0xFF, 0xFF)
+#define GFX_EGA_COLOR_TABLE_VALUES 0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63
+#ifdef GFX_HAS_PROGMEM
+extern const rgb_pixel<24> cga_color_table[16] GFX_PROGMEM;
+extern const uint8_t ega_color_table[16] GFX_PROGMEM;
+#else
+inline constexpr rgb_pixel<24> cga_color_table[16] = {GFX_CGA_COLOR_TABLE_VALUES};
+inline constexpr uint8_t ega_color_table[16] = {GFX_EGA_COLOR_TABLE_VALUES};
+#endif
 }  // namespace helpers
 
 /// The IBM PC CGA 4-color palette.
@@ -179,8 +205,8 @@ struct cga_palette final {
     }
 
    private:
-    static constexpr mapped_pixel_type entry(int idx) {
-        if (idx == 0) return convert<mapped_pixel_type>(helpers::cga_color_table[background_color_index]);
+    static GFX_TABLE_CONSTEXPR mapped_pixel_type entry(int idx) {
+        if (idx == 0) return convert<mapped_pixel_type>(GFX_TABLE_AT(helpers::cga_color_table, background_color_index));
         idx &= 3;
         size_t t = 0;
         if (color_burst) {
@@ -188,7 +214,7 @@ struct cga_palette final {
         } else {
             t = size_t((idx == 1 ? 3 : idx == 2 ? 4 : 7) + 8 * intense);
         }
-        return convert<mapped_pixel_type>(helpers::cga_color_table[t]);
+        return convert<mapped_pixel_type>(GFX_TABLE_AT(helpers::cga_color_table, t));
     }
 };
 
@@ -257,8 +283,8 @@ struct ega_palette final {
     static constexpr pixel_type white = pixel_type(15 + (48 * FullEga));
 
    private:
-    static constexpr mapped_pixel_type entry(int idx) {
-        if (!FullEga) idx = helpers::ega_color_table[idx & 15];
+    static GFX_TABLE_CONSTEXPR mapped_pixel_type entry(int idx) {
+        if (!FullEga) idx = GFX_TABLE_AT(helpers::ega_color_table, idx & 15);
         const uint8_t r = (uint8_t)(85 * (((idx >> 1) & 2) | ((idx >> 5) & 1)));
         const uint8_t g = (uint8_t)(85 * ((idx & 2) | ((idx >> 4) & 1)));
         const uint8_t b = (uint8_t)(85 * (((idx << 1) & 2) | ((idx >> 3) & 1)));

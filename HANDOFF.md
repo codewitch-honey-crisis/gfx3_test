@@ -1,12 +1,30 @@
-# gfx 3.0 handoff (2026-12-18, sessions 2-4)
+# gfx 3.0 handoff (2026-12-18, sessions 2-5)
 
-Repo: `codewitch-honey-crisis/gfx3_test`, a bare CMake harness with the gfx3 library under `gfx/`.
-The plan doc is checked into the same repo. Read it first; it records the design decisions.
-The 2.x reference is `codewitch-honey-crisis/gfx` (htcw_gfx 2.11.9). Comparisons and timings live in
-`bench/` (gfx_bench), never in the test program; see `bench/README.md`.
+## Repositories
+
+- **gfx3 (this harness, with the library under `gfx/`):** https://github.com/codewitch-honey-crisis/gfx3_test
+- **gfx 2.x (the reference, htcw_gfx 2.11.9):** https://github.com/codewitch-honey-crisis/gfx
+- Dependencies, fetched by CMake: https://github.com/codewitch-honey-crisis/htcw_io (1.4.9, which brings htcw_bits 1.4.7). 2.x also needs htcw_data and htcw_ml from the same account.
+
+The user checks everything in before each clean session, so clone fresh. The plan doc (`gfx 3.0 plan.md`) is in gfx3_test: read it first, then this file. Comparisons and timings live in `bench/` (gfx_bench), never in the test program; see `bench/README.md`.
 
 Changes reach the user as a zip of the changed files at their repo paths, or as a git patch (plus the
 command to apply it from the gfx3_test folder) when files are removed.
+
+## Starting a session
+
+```
+git clone https://github.com/codewitch-honey-crisis/gfx3_test.git && cd gfx3_test
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && (cd build && ./gfx3_test)
+cmake -S . -B build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build build_pgm -j && (cd build_pgm && ./gfx3_test)
+test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr
+```
+
+Expect 75 tests, 191,186 checks, 0 failures in both builds, and `19 passed, 0 failed.` from the AVR test.
+
+What the cloud workspace allowed in session 5:
+- **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang), pip.
+- **Blocked:** the PlatformIO registry, so no PIO builds here; the user runs the device envs. Downloading the xtensa-lx106 toolchain from GitHub releases was refused. ESP8266 code was checked as a 32-bit host build against stub Arduino/pgmspace headers instead (stubs not committed; easy to rewrite: `Serial.printf`, `ESP.getMaxFreeBlockSize()`, `ESP.getCpuFreqMHz()`, `micros64()`, `yield()`, `memcpy_P`, `pgm_read_byte/word/dword`).
 
 ## Where it stands
 
@@ -14,13 +32,14 @@ command to apply it from the gfx3_test folder) when files are removed.
 | --- | --- |
 | 0 Harness | Done. |
 | 1 Core, positioning, pixel, color, palette, target, bitmap, surface | Done. |
-| 1b `gfx_math.hpp` | Done (this session). |
+| 1b `gfx_math.hpp` | Done. |
 | 2 Allocators + draw_cache | Allocators done (session 4, `gfx_memory.hpp`). `draw_cache` not started. |
-| 3a `draw::fast_*` | Done except blits: arcs landed this session. |
+| 3a `draw::fast_*` | Done, including arcs and `draw::copy`. Scaled blits wait for the texture paint. |
+| PROGMEM | Done (session 5): flash-aware bitmaps, palettes, paths and `progmem_stream`; gfx's tables in flash; far flash and 32-bit offsets on 8-bit AVR. |
 | 3b Common rasterizer, paints, AA draws, path_builder, fonts, images | Not started. |
-| Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop and ESP32, with collatable CSV (session 3). |
+| Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop, ESP32 and ESP8266 (ESP-01, sram group only), with collatable CSV. The user considers perf good for now (end of session 5). |
 
-Tests: 67 tests, 191,116 checks, 0 failures (session 4). The gfx headers have no warnings on:
+Tests: 75 tests, 191,186 checks, 0 failures (session 5), in the normal build, with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, and as a 32-bit ESP8266-flavored build. `test_avr/run.sh`: 19 checks pass on an ATmega1284 in simavr. The gfx headers have no warnings on:
 - gcc Release
 - clang -Wpedantic
 - ASan/UBSan
@@ -33,7 +52,7 @@ Also `-m32` (gcc), and the headers parse for `arm-none-eabi` (Cortex-M0) with an
 MSVC: the user's build of the session 3 code showed C4702 (unreachable code). Session 4 fixed the five
 causes (see Gotchas) but couldn't build on MSVC to confirm. Rebuild there first.
 
-## Settled this session
+## Settled (session 2)
 
 - **Arcs:** `fast_arc(dst, bounds, start_angle, end_angle, color, clip)` and `fast_filled_arc` (a pie wedge).
   - The angle convention is 2.x `aa_arc`'s. Angles are int16 whole degrees, 0 is east, and the arc sweeps clockwise from start to end. A sweep of 0 or less draws nothing; 360 or more draws the whole ellipse.
@@ -215,14 +234,62 @@ non-copyable, and returns null on failure.
   A probe struct gave 4 on i386, which is why.
 - `default_allocator()` now fails alignments above `max_align` (it used to ignore `align`).
 
+## Session 5
+
+**Core2 bench review (old vs new gfx3, `core2_bench_old.md` / `core2_bench_new.md`).** The two runs agree within ±1% except: `sram arc quarter 60x20` 51.7 → 58.0 µs (slower), `convert rgba8888 over rgb565` 290 → 320 µs (slower on Xtensa, though 1.39× faster on desktop: watch the Q15 opaque-background path), `filled arc 30deg` 185 → 170 µs. It's unclear whether "new" was built from the session 4 code. Against 2.x, every large loss from the first Core2 run is gone. Still behind on the device: quarter arc outline 100x75 0.71× (also the only desktop loss, 0.94× on MSVC), translucent fills 0.92–0.99× (0.92× in SRAM, so compute, not PSRAM), vertical line in PSRAM 0.92× (1.06× in SRAM), the 4x4 fill's per-call cost 0.94×, EGA points 0.99×. RGBA-over-565 copies are at parity (0.99×/1.01×), so no separate rerun was needed.
+
+**Decisions (user):**
+- **One rasterizer.** Drop the hybrid. The cell rasterizer for everything, with fast paths (solid runs to `fill_packed`, partial spans to `blend_row`, stack cells for small shapes). The 2.x `aa_` timings are the bar. `draw::rasterize(edge source, style, paint, cache, clip)` at the bottom, with named shapes on top. Edge sources: preflattened contours, or generators (ellipse, arc, rounded rect) that can be walked again per band.
+- **Strokes from pieces** (segment quads, join wedges, cap polygons) under non-zero; no ported stroker. Fill rules stay choosable for fills.
+- **Matrix:** six `fixed16_16`, whole-degree rotation through `sin_deg`; a `matrixr` later if 1° is too coarse.
+- **Gradients and textures are rasterizer-only.** `fast_*` keeps one color.
+- **PROGMEM:** flash-aware types via a `memory_space` template parameter with `progmem_*` aliases. ESP8266 and 8-bit AVR, all the way ("TTF on 8-bit, even in theory"). SAMD51 is Cortex-M4: flash reads like RAM, nothing needed.
+- **htcw_io, when it's open for changes:** fix `const_buffer_stream`'s 64 KB limits, move `progmem_stream` there, and move 2.x's text encoding (`gfx_encoding`) there when fonts land. These are in the plan under "Notes for htcw_io".
+
+**PROGMEM (`gfx_core.hpp` and the types that read caller data):**
+- **Detection:** `GFX_HAS_PROGMEM` on `__AVR__` and ESP8266; `GFX_NO_PROGMEM` turns it off; defining `GFX_HAS_PROGMEM` turns it on elsewhere. `GFX_PROGMEM` marks a table. `GFX_PROGMEM_EMULATE` (tests) takes the PROGMEM paths on a desktop with plain memory and counts reads in `helpers::progmem_emulated_reads`.
+- **`memory_space { ram, progmem }`:** `progmem` equals `ram` without `GFX_HAS_PROGMEM`, so `progmem_bitmap`, `progmem_palette` and `progmem_pathx` are then the plain types (no duplicate overloads, no cost).
+- **Addresses:** `progmem_address` holds a flash address: 24-bit on AVRs with more than 64 KB of flash (`GFX_PROGMEM_FAR`: `memcpy_PF`, `pgm_read_*_far`), a pointer's bits elsewhere. Get one with `GFX_PROGMEM_ADDRESS(var)`. Every `progmem_*` type has a constructor that takes one; plain pointers still work for the first 64 KB.
+- **Reads:** `helpers::progmem_load<T>(address)` uses `pgm_read_byte/word/dword` (or `_far`) for 1/2/4-byte values and `memcpy_P`/`memcpy_PF` otherwise. It's not constexpr, because gcc 7 rejects inline asm anywhere in a constexpr body. `helpers::memory_at<T>(pointer or address, i)` reads either kind. `GFX_TABLE_AT(table, i)` reads gfx's own tables.
+- **AVR's 16-bit `size_t`:** bit positions, pixel indexes, `bitmap_layout`, `sizeof_buffer()`, `size_pixels()`, `bit_offset()` and the pixel iterators use `index_t` (at least 32 bits; `size_t` everywhere else). Iterator distances use `index_diff_t`: `ptrdiff_t` wrapped at 65,536 and made `begin() == end()`, which the simavr test caught.
+- **`progmem_stream`** (`gfx_core.hpp`): a read-only, seekable `io::stream` over flash at a `progmem_address`, with a 32-bit size and position.
+- **Bitmaps:** `const_bitmap<P, Pal, Align, Space>`. For flash the byte type is the tag `const helpers::progmem_byte`, and the bitmap holds a `progmem_address` (`helpers::byte_pointer_t<Byte>`), so reading flash with ordinary loads doesn't compile. Flash bitmaps have no `cspan()`/`cbuffer()`; they have `pspan()` (`gfx_pspan`, `has_pspan_v`). `pixel_store::read(progmem_address, bitpos)` copies the touched bytes to the stack, then decodes.
+- **`draw::copy`:** same type from flash: one `memcpy_P` per row. Conversions and blends: `progmem_row_reader`, a 64-byte window per row.
+- **Paths:** `basic_path<PointT, Space>` over `progmem_array_view` (points by value, no pointer iterators). `fast_polyline`, `fast_polygon` and `fast_filled_polygon` are now `helpers::` templates on the path type, with `const_spath16` and (under `GFX_HAS_PROGMEM`) `progmem_spath16` overloads.
+- **Tables:** where there's no PROGMEM, `sin_table` and the CGA/EGA tables are `inline constexpr` in the headers. Under `GFX_HAS_PROGMEM` they're declared `extern` and defined once in `gfx_core.cpp` (the values are shared through `GFX_*_VALUES` macros). Inline variables in a named section broke the link when two source files used different tables. `sin_deg`, `cos_deg` and the palette entries are `GFX_TABLE_CONSTEXPR`: constexpr, or just inline under `GFX_HAS_PROGMEM`.
+- **Checked:**
+  - the normal and emulated desktop builds
+  - the whole suite as a 32-bit ESP8266-flavored host build (real `pgm_read_*` path, stub pgmspace)
+  - `test_avr/run.sh`: an ATmega1284 in simavr, with an 80 KB image at 0x0015E–0x139DD, pixel reads, copies, iteration and the stream past 64 KB and past bit 65,535, and a 256x256 1-bit RAM bitmap
+  - avr-g++ 7.3 for ATmega2560 and ATmega328p (near flash), with no warnings
+  - arm-none-eabi-g++ for Cortex-M4 (SAMD51: the progmem types are the plain ones, trig is still constexpr)
+  - gcc and clang `-Wpedantic -Wconversion -Wsign-conversion`, ASan/UBSan, `-m32`, `GFX_NO_FLOATING_POINT`
+  - Not built with xtensa-lx106 (the toolchain download was blocked in this workspace) or MSVC.
+- **AVR assets over 32 KB:** one C object can't be that big there (`size_t`), so link them from assembly (`.incbin` into a `.progmem` section, as `test_avr/img.S` does), declare them `extern`, and pass `GFX_PROGMEM_ADDRESS(name)`.
+
+**Bench: ESP-01 (ESP8266, 1 MB).** `gfx2-esp01_1m` and `gfx3-esp01_1m` envs at 160 MHz. The runner (`esp32/src/main.cpp`) now has an ESP8266 branch: `malloc`, `micros64()`, `yield()`. `BENCH_SRAM_ONLY` compiles out everything but the sram group (an ESP8266 never holds the 320x240 bitmap), and `BENCH_MAX_RESULTS` sizes the results table. The three copy sprites now share one 10 KiB buffer, filled before each case (case names unchanged, on every board). Both case lists compile and run as 32-bit ESP8266-flavored host builds; the PIO envs themselves weren't built (the PIO registry is blocked here). Not known yet: whether gfx 2.11.9 builds for ESP8266 under PIO, and the free heap at boot (the 30 KiB strip plus about 12 KiB static should fit in about 50 KiB).
+
+**ESP-01, first gfx2 run (user):** it crashed with Exception 3 (LoadStoreError, `excvaddr` in flash) in `ega_palette::nearest`, on `ega 4bpp point x1000` (right after the last printed case, so it looked like the CSV dump). The cause is a gfx 2.11.9 bug: `ega_color_table` is `PROGMEM`, but `index_to_mapped` reads it with `helpers::ega_color_table[idx]`. The gfx2 runner now skips the EGA cases on ESP8266/AVR. `gfx2_ega_progmem_fix.patch` (for the gfx 2.x repo) reads it with `pgm_read_byte(&table[idx])`, drops `constexpr` from that function (AVR's read is inline asm), and parenthesizes 2.x's off-Arduino `#define pgm_read_byte(x) (*x)`. Without that, `pgm_read_byte(table + idx)` read `table[0] + idx`. The patch was checked on desktop: all 16 EGA entries and `nearest` match the unpatched results. 2.x's other PROGMEM tables (`dither_color::threshold_map`, `dither::bayer_16`) aren't read inside the library, but are public pointers into flash.
+
+**ESP32-S3 (MaTouch, user):**
+- **PSRAM:** `esp32-s3-devkitc-1` has no PSRAM by default. Octal PSRAM needs `board_build.arduino.memory_type = qio_opi` plus `-DBOARD_HAS_PSRAM`; quad PSRAM needs `qio_qspi`. Without PSRAM, 2.x's canvas ran out of heap in the `aa` polyline case and crashed. That's a 2.x bug: plutovg's `ft_stroke_border_grow` nulls its buffers on a failed `realloc` and still returns success. It was not patched, since gfx3 drops plutovg.
+- **`copy scroll 300x40 within`:** 78.4 µs (2.x) vs 1.21 ms (gfx3), 0.06×. 2.x copies rows with `memcpy`; gfx3 used `memmove` for every row. The S3's `memmove` looks far slower (about 20 MB/s, likely the ROM newlib byte loop; unconfirmed). `draw::copy`'s same-type row path and `copy_bits` now use `memcpy` unless a row's source and destination really overlap (a sideways scroll within one row). Desktop is unchanged; ASan is clean on the overlap tests. Rerun on the S3 to confirm.
+
 ## Next steps
 
-1. Review the benchmarks for the core2, old and new.
-2. Review to see if changes are needed for PROGMEM.
-3. Run the Core2 envs again for the new copy cases. RGBA8888-over-565 copies are about at parity on desktop; 2.x has a hand-written loop for that pair, so watch it on the device. (if it wasn't already covered in #1 above)
-4. Phase 2: `draw_cache` (the allocators are done). Then the texture and gradient APIs, which the user wants next. We need to talk about this. I want them basically adapted from vector, but i don't want floating point necessarily to be a requirement. Matrix might be a problem.
-5. Common cell rasterizer, solid paint and compositor (common pixel formats like rgb565 fast paths), then the AA integer overloads, then paints. Use `math::fixed` and the `fx_` functions there; don't add new local fixed-point helpers.
-6. Update the plan doc's phase list as phases land.
+Perf is good for now (the user, end of session 5). Next is new work:
+
+1. **Phase 2: `draw_cache`.** The allocators are done. It holds rasterizer cells, the coverage scanline and the gradient table; it's built over a fixed buffer (bands when full), over an allocator (grows), or not at all (a small stack buffer). See the plan's "Caches" and "Stack budget".
+2. **Phase 4: the cell rasterizer behind `draw::rasterize`.** Edge sources (preflattened contours, and generators for ellipses, arcs and rounded rectangles), span output, the fast paths (solid runs to `fill_packed`, partial spans to `blend_row`, stack cells for small shapes) and banding. Use `math::fixed` and the `fx_` functions; don't add new local fixed-point helpers. Bench each routine against its 2.x `aa_` case.
+3. **Then** the AA integer overloads with strokes as pieces, then paints (fixed-point matrix), per the plan's phase list. Update that list as phases land.
+4. Ask before big design changes; the user wants to talk through the texture and gradient APIs (adapted from 2.x's vector code, no required floats).
+
+When convenient, not blocking:
+- **Device runs:** `gfx2-esp01_1m` / `gfx3-esp01_1m` (never collated yet), and the S3 with PSRAM enabled (`board_build.arduino.memory_type = qio_opi`, `-DBOARD_HAS_PSRAM`) to confirm the scroll fix. Rerun the Core2 if its "new" run predates session 4.
+- **Perf leftovers:** the quarter arc outline (0.71× on the Core2; walk only the quadrant's rows for `quad` sectors), translucent fills (0.92–0.99×), and the `convert rgba8888 over rgb565` regression on Xtensa (290 → 320 µs).
+- **gfx 2.x:** `gfx2_ega_progmem_fix.patch` was handed to the user. If a fixed 2.x (2.11.10) is published, bump `[gfx2] lib_deps` in `bench/esp32/platformio.ini` and drop the EGA skip in `bench/src/bench_cases.hpp`. The plutovg stroker's out-of-memory bug was not patched, since gfx3 drops plutovg.
+- **htcw_io, when it's open for changes:** see the plan's "Notes for htcw_io" (64 KB limits in `const_buffer_stream`, move `progmem_stream` there, move text encoding there when fonts land).
+- **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC.
 
 ## draw::copy (session 3, round 5)
 
@@ -264,6 +331,11 @@ non-copyable, and returns null on failure.
 - **Check warnings with a Release build.** gcc's `-Warray-bounds` and `-Wmaybe-uninitialized` only show up at -O2.
 - **Commas inside `CHECK_EQ`** (`fx_mul<16, uint32_t>(...)`) split the macro arguments. Wrap that argument in parentheses.
 - **Bitmaps never own memory.** Row alignment is a template parameter.
+- **gcc 7 (AVR) rejects inline asm in any constexpr function body,** even in a discarded `if constexpr` branch. pgmspace reads are asm, so they live in non-constexpr helpers.
+- **Functions behind `GFX_TABLE_CONSTEXPR` must stay `inline`** when they lose `constexpr`, or a second source file breaks the link.
+- **Test the PROGMEM paths with `-DGFX3_TEST_PROGMEM_EMULATE=ON`** (its own build folder). In a normal desktop build the progmem types are the plain ones. For real AVR code, run `test_avr/run.sh` (needs gcc-avr, avr-libc, simavr).
+- **Don't put PROGMEM on inline variables.** Define flash tables once in a .cpp.
+- **On AVR, `size_t` and `ptrdiff_t` are 16 bits.** Anything that counts pixels or bits, or measures iterator distance, uses `index_t` / `index_diff_t`.
 - **The user's preferences:**
   - C++17 only; `GFX_*` defines.
   - Doc comments on every public API.

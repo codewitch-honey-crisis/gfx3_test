@@ -408,12 +408,35 @@ constexpr rectx<T> sizex<T>::bounds() const {
     return rectx<T>(pointx<T>(0, 0), *this);
 }
 
+namespace helpers {
+// a path's storage: an array_view in RAM, or a read-only PROGMEM view
+template <typename PointT, memory_space Space>
+using path_view_t = conditional_t<Space == memory_space::ram, array_view<PointT>, progmem_array_view<PointT, Space>>;
+}  // namespace helpers
+
 /// A view over a caller-owned array of points. Nothing here copies or allocates.
 /// Use pathx<T> for a mutable view and const_pathx<T> for a read-only one; a
-/// mutable path converts implicitly to a const one.
+/// mutable path converts implicitly to a const one. progmem_pathx<T> is a
+/// read-only view of a PROGMEM array: its points are read with memcpy_P and
+/// returned by value, and it has no data()/begin()/end(). Where flash reads
+/// like RAM (no GFX_HAS_PROGMEM), it is const_pathx<T>.
 /// @tparam PointT pointx<T>, or const pointx<T> for a read-only view
-template <typename PointT>
-struct basic_path final : array_view<PointT> {
+/// @tparam Space where the points live
+template <typename PointT, memory_space Space = memory_space::ram>
+struct basic_path final : helpers::path_view_t<PointT, Space> {
+    using view_type = helpers::path_view_t<PointT, Space>;
+    static_assert(Space == memory_space::ram || helpers::is_const_v<PointT>, "A PROGMEM path is read-only: use a const point type");
+
+   private:
+    static view_type view_from(progmem_address points, size_t size) {
+        if constexpr (Space == memory_space::ram) {
+            return view_type(static_cast<PointT*>(points.pointer()), size);
+        } else {
+            return view_type(points, size);
+        }
+    }
+
+   public:
     /// The point type, without const.
     using point_type = helpers::remove_const_t<PointT>;
     /// The coordinate type.
@@ -423,26 +446,33 @@ struct basic_path final : array_view<PointT> {
     /// True for a read-only view.
     static constexpr bool is_const_path = helpers::is_const_v<PointT>;
 
-    // size(), empty(), data(), begin(), end() (plain pointers) and
-    // operator[] come from array_view
+    // size(), empty(), subview() and operator[] come from the view; in RAM,
+    // so do data(), begin() and end() (plain pointers)
 
     /// Constructs an empty path.
-    constexpr basic_path() : array_view<PointT>() {}
+    constexpr basic_path() : view_type() {}
     /// Constructs a view of size points starting at points.
-    constexpr basic_path(size_t size, PointT* points) : array_view<PointT>(points, size) {}
+    constexpr basic_path(size_t size, PointT* points) : view_type(points, size) {}
+    /// Constructs a read-only view of size points in flash, at
+    /// GFX_PROGMEM_ADDRESS(array). Use it for progmem_pathx; on an AVR with
+    /// more than 64 KB of flash it reaches all of flash. Where flash reads
+    /// like RAM, it is a plain view of the array.
+    template <typename P = PointT, typename = helpers::enable_if_t<helpers::is_const_v<P>>>
+    basic_path(size_t size, progmem_address points) : view_type(view_from(points, size)) {}
     /// Constructs a view of a whole array, taking its size from the array type.
     template <size_t N>
-    constexpr basic_path(PointT (&points)[N]) : array_view<PointT>(points, N) {}
-    /// Converts a mutable path to a read-only one.
-    template <typename P = PointT, typename = helpers::enable_if_t<helpers::is_const_v<P>>>
-    constexpr basic_path(const basic_path<point_type>& rhs) : array_view<PointT>(rhs.data(), rhs.size()) {}
+    constexpr basic_path(PointT (&points)[N]) : view_type(points, N) {}
+    /// Converts a mutable path to a read-only one (in RAM).
+    template <typename P = PointT, typename = helpers::enable_if_t<helpers::is_const_v<P> && Space == memory_space::ram>>
+    constexpr basic_path(const basic_path<point_type>& rhs) : view_type(rhs.data(), rhs.size()) {}
 
     /// The smallest normalized rectangle containing every point; (0,0,0,0) when empty.
     constexpr rectx<value_type> bounds() const {
         if (0 == this->size()) return rectx<value_type>(0, 0, 0, 0);
-        rectx<value_type> result((*this)[0], (*this)[0]);
+        const point_type first = (*this)[0];
+        rectx<value_type> result(first, first);
         for (size_t i = 1; i < this->size(); ++i) {
-            const point_type& p = (*this)[i];
+            const point_type p = (*this)[i];
             if (p.x < result.x1) result.x1 = p.x;
             if (p.x > result.x2) result.x2 = p.x;
             if (p.y < result.y1) result.y1 = p.y;
@@ -465,8 +495,8 @@ struct basic_path final : array_view<PointT> {
         size_t j = this->size() - 1;
         bool inside = false;
         for (size_t i = 0; i < this->size(); ++i) {
-            const point_type& pi = (*this)[i];
-            const point_type& pj = (*this)[j];
+            const point_type pi = (*this)[i];
+            const point_type pj = (*this)[j];
             if (location.x == pi.x && location.y == pi.y) return true;
             if ((pi.y > location.y) != (pj.y > location.y)) {
                 const w cross = (w(location.x) - w(pi.x)) * (w(pj.y) - w(pi.y)) - (w(pj.x) - w(pi.x)) * (w(location.y) - w(pi.y));
@@ -515,6 +545,9 @@ struct basic_path final : array_view<PointT> {
 template <typename T> using pathx = basic_path<pointx<T>>;
 /// A read-only path of pointx<T>.
 template <typename T> using const_pathx = basic_path<const pointx<T>>;
+/// A read-only path of pointx<T> over a PROGMEM array (const_pathx<T> where
+/// flash reads like RAM).
+template <typename T> using progmem_pathx = basic_path<const pointx<T>, memory_space::progmem>;
 
 /// A point with 16-bit signed coordinates.
 using spoint16 = pointx<int16_t>;
@@ -526,6 +559,8 @@ using srect16 = rectx<int16_t>;
 using spath16 = pathx<int16_t>;
 /// A read-only path with 16-bit signed coordinates.
 using const_spath16 = const_pathx<int16_t>;
+/// A read-only path with 16-bit signed coordinates over a PROGMEM array.
+using progmem_spath16 = progmem_pathx<int16_t>;
 /// A point with 16-bit unsigned coordinates.
 using point16 = pointx<uint16_t>;
 /// A size with 16-bit unsigned values.
@@ -536,6 +571,8 @@ using rect16 = rectx<uint16_t>;
 using path16 = pathx<uint16_t>;
 /// A read-only path with 16-bit unsigned coordinates.
 using const_path16 = const_pathx<uint16_t>;
+/// A read-only path with 16-bit unsigned coordinates over a PROGMEM array.
+using progmem_path16 = progmem_pathx<uint16_t>;
 
 // 32-bit coordinates are supported by all positioning types. Drawing still
 // takes 16-bit geometry.
@@ -549,6 +586,8 @@ using srect32 = rectx<int32_t>;
 using spath32 = pathx<int32_t>;
 /// A read-only path with 32-bit signed coordinates.
 using const_spath32 = const_pathx<int32_t>;
+/// A read-only path with 32-bit signed coordinates over a PROGMEM array.
+using progmem_spath32 = progmem_pathx<int32_t>;
 /// A point with 32-bit unsigned coordinates.
 using point32 = pointx<uint32_t>;
 /// A size with 32-bit unsigned values.
@@ -559,6 +598,8 @@ using rect32 = rectx<uint32_t>;
 using path32 = pathx<uint32_t>;
 /// A read-only path with 32-bit unsigned coordinates.
 using const_path32 = const_pathx<uint32_t>;
+/// A read-only path with 32-bit unsigned coordinates over a PROGMEM array.
+using progmem_path32 = progmem_pathx<uint32_t>;
 
 #ifndef GFX_NO_FLOATING_POINT
 /// A point with floating point coordinates.
@@ -571,6 +612,8 @@ using rectf = rectx<float>;
 using pathf = pathx<float>;
 /// A read-only path with floating point coordinates.
 using const_pathf = const_pathx<float>;
+/// A read-only path with floating point coordinates over a PROGMEM array.
+using progmem_pathf = progmem_pathx<float>;
 #endif
 }  // namespace gfx
 #endif

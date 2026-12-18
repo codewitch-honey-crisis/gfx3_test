@@ -1,5 +1,7 @@
 #include <gfx_core.hpp>
+#include <gfx_math.hpp>
 #include <gfx_memory.hpp>
+#include <gfx_palette.hpp>
 #include <stdlib.h>
 namespace gfx {
 gfx_version version() {
@@ -20,4 +22,17 @@ allocator& default_allocator() {
     static allocator result{default_allocate, default_reallocate, default_deallocate, nullptr};
     return result;
 }
+#ifdef GFX_HAS_PROGMEM
+// gfx's tables in flash, one copy each (declared in gfx_math.hpp and
+// gfx_palette.hpp; where there's no PROGMEM they're inline constexpr there)
+namespace math {
+namespace helpers {
+const int16_t sin_table[91] GFX_PROGMEM = {GFX_SIN_TABLE_VALUES};
+}  // namespace helpers
+}  // namespace math
+namespace helpers {
+const rgb_pixel<24> cga_color_table[16] GFX_PROGMEM = {GFX_CGA_COLOR_TABLE_VALUES};
+const uint8_t ega_color_table[16] GFX_PROGMEM = {GFX_EGA_COLOR_TABLE_VALUES};
+}  // namespace helpers
+#endif
 }  // namespace gfx

@@ -69,7 +69,7 @@ The name says which family a routine is in, not which geometry type it takes. Th
 | fast | `fast_point`, `fast_line`, `fast_rectangle`, `fast_filled_rectangle`, `fast_ellipse`, `fast_filled_ellipse`, `fast_arc`, `fast_filled_arc`, `fast_rounded_rectangle`, `fast_filled_rounded_rectangle`, `fast_polygon`, `fast_polyline`, `fast_filled_polygon` | aliased | one color, any pixel type | integer: `spoint16`, `srect16`, `const_spath16` | direct runs through `fill`/`point`; no rasterizer, no cache, no allocation |
 | unqualified | `line`, `rectangle`, `ellipse`, `arc`, `rounded_rectangle`, `polygon`, `polyline`, `path`, and the `filled_` pairs | anti-aliased | any paint: color, gradient, texture | integer and float overloads | shared coverage, paint and composite |
 
-The rasterizer behind the unqualified family is a hybrid: the cell rasterizer for fills and long strokes, and the band-limited 2.x distance field for short strokes and joins. Output is close to the SVG rules, not pixel-exact.
+The rasterizer behind the unqualified family is one fixed-point cell rasterizer, used by every shape, with fast paths so it doesn't fall behind 2.x's `aa_` routines (see Draw architecture). Output is close to the SVG rules, not pixel-exact.
 
 ## Layering and module map
 
@@ -193,6 +193,32 @@ Bitmaps keep their 2.x role and features. They stay non-owning views, support an
 
 **Platforms:** nothing platform-specific appears in the public API, allocators included. To use a particular heap (a second RAM bank, external RAM, DMA memory), the app wraps that heap's functions in an `allocator`. Platform-specific code inside the library (an asm row blender for a common MCU, say) is fine when it is conditionally compiled with a portable fallback and invisible to callers.
 
+### PROGMEM (flash that ordinary loads can't read)
+
+Arduino specifics are dropped for 3, except PROGMEM. On AVR flash is its own address space, and on ESP8266 it must be read 32 bits at a time, so data there is read with `pgm_read_*` / `memcpy_P`. Everywhere else flash reads like RAM. (Landed Dec 18, session 5.)
+
+- **Detection:** `GFX_HAS_PROGMEM` is defined on AVR and ESP8266, and `GFX_PROGMEM_FAR` on AVRs with more than 64 KB of flash. `GFX_NO_PROGMEM` turns it off, and defining `GFX_HAS_PROGMEM` yourself turns it on for another chip whose pgmspace has `PROGMEM` and `memcpy_P`. `GFX_PROGMEM` marks a table for flash.
+- **`memory_space { ram, progmem }`:** a template parameter on the types that read caller data, with aliases. Where there's no PROGMEM, `progmem == ram`, so the aliases *are* the plain types, at no cost (the same trick as `endian::native`).
+  - `const_bitmap<P, Pal, Align, Space>` and `progmem_bitmap<P, Pal, Align>`. A flash bitmap points at a distinct byte type, so code that would read it with ordinary loads doesn't compile. It has no `cspan()` or `cbuffer()`; it has `pspan()` instead, for `memcpy_P`.
+  - `const_palette<P, M, Space>` and `progmem_palette<P, M>`.
+  - `basic_path<PointT, Space>` and `progmem_pathx<T>` (`progmem_spath16`, `progmem_pathf`, …). The polygon and polyline draws take `progmem_spath16` too.
+- **gfx's own tables** (the sin table, the CGA and EGA tables) are in flash there. `sin_deg`, `cos_deg` and the palette entries are therefore `constexpr` except where `GFX_HAS_PROGMEM` is defined.
+- **`draw::copy`** from a flash bitmap: one `memcpy_P` per row for the same type, a 64-byte window per row for conversions and blends.
+- **Streams** already read flash through htcw_io's `const_buffer_stream`.
+- **Which chips matter:** ESP8266 and 8-bit AVR all the way (the goal: TrueType on an 8-bit AVR, at least in theory). SAMD51 (Cortex-M4) and the other ARM, ESP32 and RP2040 parts read flash like RAM, so the `progmem_*` types are the plain ones there (checked with arm-none-eabi-g++ for Cortex-M4).
+- **AVR limits, fixed:**
+  - `size_t` and `ptrdiff_t` are 16 bits there. Bit positions, pixel indexes and `sizeof_buffer()` use `index_t` (at least 32 bits; `size_t` elsewhere), and iterators use `index_diff_t`.
+  - AVRs with more than 64 KB of flash (`GFX_PROGMEM_FAR`) hold flash addresses as 24-bit `progmem_address` values, read with `memcpy_PF` / `pgm_read_*_far`. `GFX_PROGMEM_ADDRESS(var)` gets one, and every `progmem_*` type and `progmem_stream` takes one. A plain pointer still works for the first 64 KB.
+  - One C object can't be over 32 KB on AVR, so bigger assets are linked in from assembly (`.incbin` into a `.progmem` section) and declared `extern`. `test_avr/` does that with an 80 KB image and runs in simavr on an ATmega1284.
+- **gfx's tables** are defined once, in `gfx_core.cpp`, where they're in PROGMEM. Inline variables in a named section can lose their definitions at link time.
+- **`progmem_stream`** (in `gfx_core.hpp` for now): a read-only, seekable stream over flash at a `progmem_address`, with 32-bit size and position. It's how fonts and images stored in flash get read.
+
+### Notes for htcw_io (when it's open for changes)
+
+- **Fix its 64 KB limits.** `const_buffer_stream` reads with `pgm_read_byte` through a near pointer and keeps its size and position in `size_t`. On AVR that reaches only the first 64 KB of flash and 64 KB of data. It needs far addresses and 32-bit sizes, as `progmem_stream` has.
+- **Move `progmem_stream` into htcw_io** and leave a `using` alias in gfx.
+- **Move text encoding into htcw_io** when the fonts land: 2.x's `gfx_encoding` (UTF-8 and the other encodings text layout reads with) belongs with the streams, not in gfx.
+
 Nothing in gfx3 allocates unless the caller asks it to. Anything that needs scratch memory gets it from a cache object, and a cache is backed by either a caller buffer or an allocator.
 
 ### The allocator interface
@@ -253,12 +279,24 @@ The plan is to lift it out of plutovg, rename it, and change two things:
 
 With banding, a fixed cache of any size still renders correctly. That is how the no-heap guarantee holds.
 
-Every anti-aliased routine is a geometry generator on top of the shared pipeline, emitting coverage spans into the same paint and composite stages. The 2.x benchmark below shows that neither coverage method wins everywhere, so the rasterizer is a hybrid and each routine picks its coverage source. Output is close to the SVG rules rather than pixel-exact, which is enough for embedded displays:
+Every anti-aliased routine is a geometry generator on top of the shared pipeline, emitting coverage spans into the same paint and composite stages. Output is close to the SVG rules rather than pixel-exact, which is enough for embedded displays.
 
-- **Distance field** (the 2.x analytic code, ported to emit spans) for strokes with joins (polylines and polygon outlines), short lines, and tiny filled circles. On ESP32 it is 2–5× faster on these.
-- **Cell rasterizer** for long lines, stroked rounded rectangles and arcs, where it is 4–5× faster on ESP32.
-- **Either** for large fills: they tie on ESP32, so the simpler cell rasterizer is used.
-- Crossover points differ between x86 and ESP32 (the small rounded rectangle and the arc flip), so routines that could go either way dispatch on bounding-box size, with a threshold set per target in `gfx_conf.h`. Gradients and textures work either way, because paint and composite are shared.
+**One rasterizer, no hybrid (decided Dec 18).** The 2.x benchmark below looked like a split, but the cases the distance field won are not losses of the cell rasterizer itself:
+
+- Polyline joins (4.9×) and the star outline (2×) are the cost of plutovg's stroker building the outline, with `realloc` and float math.
+- The r8 filled circle (1.6×) and short lines (2.9×) are per-call setup: a float path, the cell pool, then rasterizing, on a 20-pixel shape.
+- Wherever the shape was large, the cell rasterizer won by 4–5×.
+
+So every anti-aliased routine uses the cell rasterizer, with a cheap stroke (see Strokes) and these fast paths. The 2.x `aa_` timings are the bar each routine has to clear in `gfx_bench`; a hybrid comes back only if a case can't clear it.
+
+- **Fully covered runs of a solid color** go straight to `fill` / `fill_packed`: the big PSRAM win.
+- **Partly covered spans** go to `blend_row`, which already takes a coverage array.
+- **Small shapes** rasterize from a stack cell buffer with no setup.
+
+**`draw::rasterize` at the bottom.** It takes an edge source, a style (fill with a `fill_rule`, or stroke with a `stroke_style`), a paint, an optional `draw_cache*` and a clip. Every named shape is a thin layer on top of it.
+
+- **Edges come from a source, not only an array.** Preflattened contours (`flattened_path`) are one kind of source. Ellipses, arcs and rounded rectangles are generators that produce their edges as the rasterizer asks, so a big ellipse needs no point array. Banding still works, because a generator can be walked again per band.
+- **Fill rules stay choosable** (non-zero and even-odd, as in SVG) for every fill.
 
 ### 2.x benchmark: distance field vs cell rasterizer
 
@@ -325,7 +363,11 @@ The mechanism:
 - Every paint type has a `fill_span(x, y, count, out)` member. A solid paint also exposes its single pixel, and the compositor uses `if constexpr` to pick the 2.x solid fast path from that. Passing a plain pixel therefore compiles to the same code as 2.x.
 - `any_paint` covers paint chosen at runtime, such as an SVG renderer reading `fill="url(#g)"` or `fill="red"`. It is a tagged union of the three kinds, with no heap, and it switches once per span, not once per pixel. Routines accept it like any other paint.
 
-Placement is the one place a matrix is still accepted. Gradients and textures carry their own geometry: gradient endpoints, a texture’s offset and scale, and optionally a `matrix` for rotation. This is all given as floats at construction and converted to 16.16 fixed point when the draw starts.
+Placement is the one place a matrix is still accepted. Gradients and textures carry their own geometry: gradient endpoints, a texture’s offset and scale, and optionally a `matrix` for rotation.
+
+**The matrix doesn't need floats (decided Dec 18).** `gfx::matrix` is six `fixed16_16` values. Composing and inverting happen once per draw (the inverse with one 32-bit divide), so drawing needs no floats. Float constructors are a convenience, compiled out under `GFX_NO_FLOATING_POINT`. Rotation is in whole degrees through `math::sin_deg`/`cos_deg`, which is fine for now. If that proves too coarse, a `matrixr` with finer angles can come later. 16.16 gets coarse when scaling down a lot.
+
+**Gradients and textures are for the rasterizer only.** The `fast_*` routines keep taking one color.
 
 ### Composite: blend spans into the destination
 
@@ -333,7 +375,7 @@ There is no fixed intermediate pixel format: `vector_pixel` (BGRA) goes away. Ev
 
 ### Strokes
 
-A stroke turns a polyline, width, cap, join, miter limit and optional dash into one or more outline contours. It uses the same measure/emit split as path flattening. Its logic is ported from `plutovg-ft-stroker.cpp`, which is also FreeType fixed point, but its `realloc` and `calloc` calls are replaced: it either writes into a caller or arena buffer, or measures first. The outline is then filled with non-zero.
+**Strokes are built from pieces, not by a stroker (decided Dec 18).** Each segment is emitted as a quad, each join as a small wedge (round, miter or bevel) and each cap as a polygon, all wound the same way, straight into the rasterizer. Under non-zero (which SVG itself uses to paint strokes) they fill as one shape. There is no outline to build, nothing to allocate, and dashes are just shorter segments. The cost: where two pieces' anti-aliased edges overlap, coverage can come out slightly too strong. That's within "close to SVG", and font rasterizers rely on the same thing for overlapping contours. `plutovg-ft-stroker.cpp` is not ported.
 
 ### Public routines
 
@@ -404,10 +446,10 @@ Yes: stb\_truetype can be cut down to a TTF/OTF decoder. Both callers already us
 | File | Fate |
 | --- | --- |
 | `plutovg-ft-raster.cpp` | Becomes the common coverage rasterizer, after its input and output are changed (see Draw architecture) |
-| `plutovg-ft-stroker.cpp` | Logic ported to the gfx3 stroker, with the measure/emit split and no `realloc` |
+| `plutovg-ft-stroker.cpp` | Not ported: strokes are emitted as pieces (see Strokes) |
 | `plutovg-ft-math.cpp` | Kept as fixed-point math helpers (trigonometry, vector length) |
 | `plutovg-path.cpp` | Its arc-to-cubic and rounded-rectangle math moves into `path_builder` |
-| `plutovg-matrix.cpp` | Becomes `gfx::matrix`, a float affine type used by `transform_in_place` on paths and for gradient and texture placement. Draw routines never take one |
+| `plutovg-matrix.cpp` | Becomes `gfx::matrix`, a fixed-point affine type (see Paint) used by `transform_in_place` on paths and for gradient and texture placement. Draw routines never take one |
 | `plutovg-paint.cpp`, `plutovg-blend.cpp` | Replaced by gfx3 paint and composite. The gradient spread logic is reused |
 | `plutovg-canvas.cpp`, `plutovg-rasterize.cpp`, `plutovg-font.cpp`, `gfx_canvas*.cpp` | Removed |
 
@@ -434,11 +476,12 @@ Each phase ends with green tests in `gfx3_test` on your Windows machine and on L
      - per-pixel blending through the shared row-blend math;
      - else `point()`.
    - Overlap within one bitmap, or between surfaces over one, is handled. Bitmaps' `copy_to` and `helpers::copy_pixels` are gone. Scaled copies wait for the texture paint (3b).
-4. **Common rasterizer and solid paint.** The extracted 24.8 raster, span output, the compositor with fast paths, and banding under a deliberately tiny cache. *Exit:* `filled_polygon` with non-zero and even-odd fill, holes, and identical output from a 512-byte cache and a large one.
-5. Anti-aliased integer overloads on the common pipeline. Exit: reference-image tests in gfx3\_test, with each routine’s coverage source chosen from gfx\_bench timings.
-6. `path_builder`, flattening, the stroker and the float overloads. Includes dashes, joins, caps and the matrix.
+   - **PROGMEM (done, session 5).** Flash-aware bitmaps, palettes, paths and `progmem_stream`; gfx's tables in flash; 32-bit offsets and far flash on AVR. Tested under `GFX3_TEST_PROGMEM_EMULATE` and on an ATmega1284 in simavr (`test_avr/`).
+4. **Common rasterizer and solid paint.** The extracted 24.8 raster, `draw::rasterize` over edge sources, span output, the compositor with fast paths, and banding under a deliberately tiny cache. *Exit:* `filled_polygon` with non-zero and even-odd fill, holes, and identical output from a 512-byte cache and a large one.
+5. Anti-aliased integer overloads on the common pipeline, strokes as pieces. Exit: reference-image tests in gfx3\_test, and each routine at or above its 2.x `aa_` timing in gfx\_bench.
+6. `path_builder`, flattening and the float overloads. Includes dashes, joins, caps and the fixed-point matrix.
 7. Gradients and textures in `gfx_draw_paint`, usable by every anti-aliased routine.
-8. **Fonts.** The `ttf_decoder` cut-down of stb\_truetype, `tt_font` on the common rasterizer, then the win/vlw fonts and text layout.
+8. **Fonts.** The `ttf_decoder` cut-down of stb\_truetype, `tt_font` on the common rasterizer, then the win/vlw fonts and text layout. Fonts read through streams, so a font in flash works on AVR through `progmem_stream` (see the htcw_io notes: fix its 64 KB limits and move text encoding there first).
 9. Images and vector documents. PNG and JPG ported, then SVG and TVG as clients of the float overloads.
 
 The test program in `gfx3_test` holds no 2.x code and no timings. Comparisons against 2.x, and timings, live in `gfx_bench`, under `bench/` in the same repository (see `bench/README.md`).
@@ -451,7 +494,10 @@ The test program in `gfx3_test` holds no 2.x code and no timings. Comparisons ag
 ## Open questions
 
 - [x] Bitmap improvements: all eight are accepted for phase 1.
-- [x] Coverage source per anti-aliased routine: the hybrid is decided (cells for fills and long strokes, distance field for short strokes and joins). The cut-over points, such as line length, are set from gfx\_bench timings when the rasterizer lands.
+- [x] Coverage source per anti-aliased routine: one cell rasterizer for everything, with fast paths; no hybrid unless a case can't reach its 2.x `aa_` timing (changed Dec 18).
+- [x] Strokes: emitted as pieces under non-zero, no ported stroker. Fill rules stay choosable for fills.
+- [x] Matrix: fixed point, whole-degree rotation; `matrixr` later if needed. Advanced paints are for the rasterizer only.
+- [x] PROGMEM: ESP8266 and 8-bit AVR, all of flash (far addresses) and 32-bit offsets; SAMD51 is ARM and needs nothing. Flash-aware types through a `memory_space` parameter plus `progmem_*` aliases.
 - [x] 18-bit: aliases keep their 2.x meaning (`rgb_pixel<18>` is packed). The panel layout is the `rgb666_pixel` helper, built from `channel_traits` with `nop` padding.
 - [x] Float APIs, `channelr` included, stay on by default. `GFX_NO_FLOATING_POINT` removes them.
 - [x] Arcs take start and end angles in whole degrees, with the 2.x `aa_arc` convention: 0 is east, they sweep clockwise, and the bounding rectangle is any size (an ellipse). There are no 2.x flipped-corner quarter arcs.

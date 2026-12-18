@@ -11,7 +11,7 @@
 ///    engine) gets the copy first whenever nothing needs blending; it can
 ///    return not_supported to hand it back.
 ///  * Same pixel type and palette, nothing to blend: rows are moved with
-///    memmove when both sides expose row memory (span()/cspan()); sub-byte
+///    memcpy (memmove where a row overlaps itself) when both sides expose row memory (span()/cspan()); sub-byte
 ///    bitmaps are copied a row of bits at a time; else pixel by pixel.
 ///  * Different pixel types: converted row by row (through palettes when
 ///    indexed), with the last conversion cached for runs of one color.
@@ -78,6 +78,7 @@ struct row_reader<Target, true> {
     using P = typename Target::pixel_type;
     const Target& t;
     const uint8_t* row;
+    explicit row_reader(const Target& target) : t(target), row(nullptr) {}
     bool begin(int x, int y) {
         const gfx_cspan s = t.cspan(point16(uint16_t(x), uint16_t(y)));
         row = s.cdata;
@@ -90,11 +91,44 @@ struct row_reader<Target, false> {
     using P = typename Target::pixel_type;
     const Target& t;
     const uint8_t* row;
+    explicit row_reader(const Target& target) : t(target), row(nullptr) {}
     bool begin(int, int) { return true; }
     GFX_FORCE_INLINE P get(int x, int y, int) const {
         P px;
         (void)t.point(point16(uint16_t(x), uint16_t(y)), &px);  // in bounds: can't fail
         return px;
+    }
+};
+// a row of a source in PROGMEM: read through a small window, so a row costs
+// one memcpy_P per window rather than one per pixel. Pixels are asked for
+// left to right (different types never overlap, so never backward).
+template <typename Target>
+struct progmem_row_reader {
+    using P = typename Target::pixel_type;
+    static constexpr size_t window = 64 / P::packed_size * P::packed_size;
+    const Target& t;
+    progmem_address row;
+    size_t length;
+    size_t start;
+    size_t filled;
+    alignas(alignof(uint32_t)) uint8_t buf[window];
+    explicit progmem_row_reader(const Target& target) : t(target), row(nullptr), length(0), start(0), filled(0), buf() {}
+    bool begin(int x, int y) {
+        const auto s = t.pspan(point16(uint16_t(x), uint16_t(y)));
+        row = s.pdata;
+        length = s.length;
+        start = 0;
+        filled = 0;
+        return row != nullptr;
+    }
+    GFX_FORCE_INLINE P get(int, int, int i) {
+        const size_t off = size_t(i) * P::packed_size;
+        if (off < start || off + P::packed_size > start + filled) {
+            start = off;
+            filled = (length - off) < window ? (length - off) : window;
+            progmem_copy(buf, row + off, filled);
+        }
+        return pixel_store<P>::load(buf + (off - start));
     }
 };
 template <typename Target, bool Mem>
@@ -185,6 +219,8 @@ gfx_result copy_impl(Destination& dst, const rect16& dr, const Source& src, cons
     using S = typename Source::pixel_type;
     using D = typename Destination::pixel_type;
     constexpr bool s_mem = S::byte_aligned && has_cspan_v<Source>;
+    // a source in PROGMEM: rows read with memcpy_P (false without GFX_HAS_PROGMEM)
+    constexpr bool s_pgm = S::byte_aligned && has_pspan_v<Source>;
     constexpr bool d_mem = D::byte_aligned && has_span_v<Destination>;
     constexpr bool same = is_same_v<S, D> && is_same_v<typename Source::palette_type, typename Destination::palette_type>;
     constexpr bool can_blend = S::has_alpha && is_draw_source_v<Destination>;
@@ -245,7 +281,26 @@ gfx_result copy_impl(Destination& dst, const rect16& dr, const Source& src, cons
                     ss = -ss;
                     ds = -ds;
                 }
-                for (int i = 0; i < h; ++i, sp += ss, dp += ds) memmove(dp, sp, bytes);
+                // memcpy unless a row really overlaps itself (a sideways scroll
+                // within one row): some libcs (ESP32-S3's, it seems) have a much
+                // slower memmove, and rows a scroll moves down or up don't overlap
+                for (int i = 0; i < h; ++i, sp += ss, dp += ds) {
+                    if (uintptr_t(dp) + bytes <= uintptr_t(sp) || uintptr_t(sp) + bytes <= uintptr_t(dp)) {
+                        memcpy(dp, sp, bytes);
+                    } else {
+                        memmove(dp, sp, bytes);
+                    }
+                }
+                return gfx_result::success;
+            } else if constexpr (s_pgm && d_mem) {
+                // out of PROGMEM: one memcpy_P per row (flash and RAM can't overlap)
+                const size_t bytes = size_t(w) * S::packed_size;
+                for (int y = 0; y < h; ++y) {
+                    const auto s = src.pspan(point16(sr.x1, uint16_t(sr.y1 + y)));
+                    const gfx_span d = dst.span(point16(dr.x1, uint16_t(dr.y1 + y)));
+                    if (s.pdata == nullptr || d.data == nullptr) return gfx_result::invalid_state;
+                    progmem_copy(d.data, s.pdata, bytes);
+                }
                 return gfx_result::success;
             } else if constexpr (!S::byte_aligned && has_bits_r_impl<Source>::value && has_bits_w_impl<Destination>::value) {
                 // sub-byte bitmaps: a row of bits at a time, unless source and
@@ -255,16 +310,16 @@ gfx_result copy_impl(Destination& dst, const rect16& dr, const Source& src, cons
                 const bool overlap = sb.cdata != nullptr && db.data != nullptr && uintptr_t(db.data) < uintptr_t(sb.cdata) + sb.length &&
                                      uintptr_t(sb.cdata) < uintptr_t(db.data) + db.length;
                 if (!overlap && sb.cdata != nullptr && db.data != nullptr) {
-                    const size_t bits = size_t(w) * S::bit_depth;
+                    const index_t bits = index_t(w) * S::bit_depth;
                     for (int y = 0; y < h; ++y) {
-                        const size_t sp = src.bit_offset(point16(sr.x1, uint16_t(sr.y1 + y)));
-                        const size_t dp = dst.bit_offset(point16(dr.x1, uint16_t(dr.y1 + y)));
+                        const index_t sp = src.bit_offset(point16(sr.x1, uint16_t(sr.y1 + y)));
+                        const index_t dp = dst.bit_offset(point16(dr.x1, uint16_t(dr.y1 + y)));
                         copy_bits(db.data + (dp >> 3), unsigned(dp & 7), sb.cdata + (sp >> 3), unsigned(sp & 7), bits);
                     }
                     return gfx_result::success;
                 }
             }
-            if constexpr (!(s_mem && d_mem)) {
+            if constexpr (!((s_mem || s_pgm) && d_mem)) {
                 for (int i = 0; i < h; ++i) {
                     const int y = back ? h - 1 - i : i;
                     for (int j = 0; j < w; ++j) {
@@ -280,7 +335,7 @@ gfx_result copy_impl(Destination& dst, const rect16& dr, const Source& src, cons
         }
     }
 
-    row_reader<Source, s_mem> rd{src, nullptr};
+    conditional_t<s_pgm, progmem_row_reader<Source>, row_reader<Source, s_mem>> rd{src};
     row_writer<Destination, d_mem> wr{dst, nullptr};
 
     if (!blend) {

@@ -42,26 +42,40 @@ static const rgba_pixel<32> k_half_ink(65, 105, 225, 128);
 static spoint16 g_zig[32];
 static spoint16 g_star[10];
 static spoint16 g_star_s[10];  // the star, small enough for the 48-row strip
-// copy sources: 64x40 sprites in three formats (static: internal RAM on a device)
+// copy sources: 64x40 sprites in three formats. They share one buffer (in
+// internal RAM on a device), filled just before the cases that use each one,
+// so a small-RAM board (ESP8266) has room for the strip too.
 static const size16 k_sprite_dim(64, 40);
-static uint8_t g_spr565_buf[64 * 40 * 2];
-static uint8_t g_spr888_buf[64 * 40 * 3];
-static uint8_t g_spr8888_buf[64 * 40 * 4];
-static inline void init_sprites() {
-    bitmap<rgb_pixel<16>> s565(k_sprite_dim, g_spr565_buf);
-    bitmap<rgb_pixel<24>> s888(k_sprite_dim, g_spr888_buf);
-    bitmap<rgba_pixel<32>> s8888(k_sprite_dim, g_spr8888_buf);
+static uint8_t g_spr_buf[64 * 40 * 4];
+// calls f(x, y, r, g, b, a) for each sprite pixel
+template <typename F>
+static inline void sprite_each(F f) {
     for (uint16_t y = 0; y < 40; ++y) {
         for (uint16_t x = 0; x < 64; ++x) {
             const uint8_t r = uint8_t(x * 4), g = uint8_t(y * 6), b = uint8_t((x + y) * 2);
             // alpha: transparent border, opaque core, a ramp between
             const int edge = (x < y ? x : y) < (63 - x < 39 - y ? 63 - x : 39 - y) ? (x < y ? x : y) : (63 - x < 39 - y ? 63 - x : 39 - y);
             const uint8_t a = uint8_t(edge < 2 ? 0 : edge > 12 ? 255 : edge * 20);
-            s565.point(point16(x, y), rgb_pixel<16>(uint8_t(r >> 3), uint8_t(g >> 2), uint8_t(b >> 3)));
-            s888.point(point16(x, y), rgb_pixel<24>(r, g, b));
-            s8888.point(point16(x, y), rgba_pixel<32>(r, g, b, a));
+            f(x, y, r, g, b, a);
         }
     }
+}
+static inline bitmap<rgb_pixel<16>> sprite565() {
+    bitmap<rgb_pixel<16>> s(k_sprite_dim, g_spr_buf);
+    sprite_each([&](uint16_t x, uint16_t y, uint8_t r, uint8_t g, uint8_t b, uint8_t) {
+        s.point(point16(x, y), rgb_pixel<16>(uint8_t(r >> 3), uint8_t(g >> 2), uint8_t(b >> 3)));
+    });
+    return s;
+}
+static inline bitmap<rgb_pixel<24>> sprite888() {
+    bitmap<rgb_pixel<24>> s(k_sprite_dim, g_spr_buf);
+    sprite_each([&](uint16_t x, uint16_t y, uint8_t r, uint8_t g, uint8_t b, uint8_t) { s.point(point16(x, y), rgb_pixel<24>(r, g, b)); });
+    return s;
+}
+static inline bitmap<rgba_pixel<32>> sprite8888() {
+    bitmap<rgba_pixel<32>> s(k_sprite_dim, g_spr_buf);
+    sprite_each([&](uint16_t x, uint16_t y, uint8_t r, uint8_t g, uint8_t b, uint8_t a) { s.point(point16(x, y), rgba_pixel<32>(r, g, b, a)); });
+    return s;
 }
 static inline void init_geometry() {
     for (int i = 0; i < 32; ++i) {
@@ -148,7 +162,6 @@ static const draw_case k_gfx3_cases[] = {
 template <typename Ctx, typename OnImage>
 bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
     init_geometry();
-    init_sprites();
     const px_t white = color<px_t>::white;
 
     // sram: the strip, first
@@ -174,23 +187,30 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         bitmap<gsc_pixel<1>> m(k_sram_dim, sram_mem);
         m.fill(m.bounds(), gsc_pixel<1>(0));
         ctx.run("sram", "1bpp point x1000", "", [&] { for (int i = 0; i < 1000; ++i) draw::fast_point(m, spoint16(int16_t((i * 7) % 320), int16_t((i * 13) % 48)), gsc_pixel<1>(1)); });
-        bitmap<rgb_pixel<16>> spr565(k_sprite_dim, g_spr565_buf);
-        bitmap<rgb_pixel<24>> spr888(k_sprite_dim, g_spr888_buf);
-        bitmap<rgba_pixel<32>> spr8888(k_sprite_dim, g_spr8888_buf);
         // draw::copy (2.x: draw::bitmap, crop): same type, converted, blended, and a scroll within the strip
         bmp_t strip2(k_sram_dim, sram_mem);
         {
             bmp_t& strip = strip2;
             strip.fill(strip.bounds(), white);
-            ctx.run("sram", "copy 565 to 565 64x40", "", [&] { draw::copy(strip, spoint16(128, 4), spr565); });
-            ctx.run("sram", "copy 888 to 565 64x40", "", [&] { draw::copy(strip, spoint16(128, 4), spr888); });
-            ctx.run("sram", "copy rgba8888 to 565 64x40 alpha", "", [&] { strip.fill(rect16(128, 4, 191, 43), white); draw::copy(strip, spoint16(128, 4), spr8888); });
+            {
+                const auto spr565 = sprite565();
+                ctx.run("sram", "copy 565 to 565 64x40", "", [&] { draw::copy(strip, spoint16(128, 4), spr565); });
+            }
+            {
+                const auto spr888 = sprite888();
+                ctx.run("sram", "copy 888 to 565 64x40", "", [&] { draw::copy(strip, spoint16(128, 4), spr888); });
+            }
+            {
+                const auto spr8888 = sprite8888();
+                ctx.run("sram", "copy rgba8888 to 565 64x40 alpha", "", [&] { strip.fill(rect16(128, 4, 191, 43), white); draw::copy(strip, spoint16(128, 4), spr8888); });
+            }
             strip.fill(strip.bounds(), white);
             ctx.run("sram", "copy scroll 300x40 within", "", [&] { draw::copy(strip, spoint16(2, 1), strip, rect16(0, 0, 299, 39)); });
         }
     }
 
     if (mem == nullptr) return true;  // no room for the 320x240 bitmap: the sram group only
+#ifndef BENCH_SRAM_ONLY  // boards that can never hold the 320x240 bitmap (ESP8266) leave the rest out
     bmp_t bmp(k_dim, mem);
     auto image = [&](const char* name, const char* variant, auto draw_once) {
         bmp.fill(bmp.bounds(), white);
@@ -207,13 +227,19 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
 
     // copies onto the 320x240 bitmap
     {
-        bitmap<rgb_pixel<16>> spr565(k_sprite_dim, g_spr565_buf);
-        bitmap<rgb_pixel<24>> spr888(k_sprite_dim, g_spr888_buf);
-        bitmap<rgba_pixel<32>> spr8888(k_sprite_dim, g_spr8888_buf);
         bmp.fill(bmp.bounds(), white);
-        ctx.run("draw", "copy 565 to 565 64x40", "", [&] { draw::copy(bmp, spoint16(128, 100), spr565); });
-        ctx.run("draw", "copy 888 to 565 64x40", "", [&] { draw::copy(bmp, spoint16(128, 100), spr888); });
-        ctx.run("draw", "copy rgba8888 to 565 64x40 alpha", "", [&] { bmp.fill(rect16(128, 100, 191, 139), white); draw::copy(bmp, spoint16(128, 100), spr8888); });
+        {
+            const auto spr565 = sprite565();
+            ctx.run("draw", "copy 565 to 565 64x40", "", [&] { draw::copy(bmp, spoint16(128, 100), spr565); });
+        }
+        {
+            const auto spr888 = sprite888();
+            ctx.run("draw", "copy 888 to 565 64x40", "", [&] { draw::copy(bmp, spoint16(128, 100), spr888); });
+        }
+        {
+            const auto spr8888 = sprite8888();
+            ctx.run("draw", "copy rgba8888 to 565 64x40 alpha", "", [&] { bmp.fill(rect16(128, 100, 191, 139), white); draw::copy(bmp, spoint16(128, 100), spr8888); });
+        }
         ctx.run("draw", "copy scroll 300x200 within", "", [&] { draw::copy(bmp, spoint16(2, 1), bmp, rect16(0, 0, 299, 199)); });
     }
 
@@ -311,6 +337,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         b4.fill(b4.bounds(), pal_t::pixel_type(uint8_t(0)));
         ctx.run("gfx3", "ega 4bpp filled ellipse 200x150", "", [&] { draw::fast_filled_ellipse(b4, srect16(60, 45, 259, 194), color<rgb_pixel<24>>::red); });
     }
+#endif  // BENCH_SRAM_ONLY
     return true;
 }
 }  // namespace bench

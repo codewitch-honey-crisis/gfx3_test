@@ -23,8 +23,12 @@
 #endif
 
 namespace bench {
-// most results one run keeps (static storage, not stack)
-static constexpr size_t k_max_results = 160;
+// most results one run keeps (static storage, not stack). Small-RAM boards
+// lower it with -DBENCH_MAX_RESULTS=n; later results still print.
+#ifndef BENCH_MAX_RESULTS
+#define BENCH_MAX_RESULTS 160
+#endif
+static constexpr size_t k_max_results = BENCH_MAX_RESULTS;
 
 struct result {
     const char* group;

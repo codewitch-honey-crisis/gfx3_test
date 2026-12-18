@@ -8,7 +8,9 @@ using namespace gfx;
 // compile-time: everything is constexpr
 static_assert(math::isqrt(144) == 12);
 static_assert(math::fx_mul<16>(int32_t(3 << 16), int32_t(1 << 15)) == int32_t(3 << 15));
+#ifndef GFX_HAS_PROGMEM  // the table is in PROGMEM there, so sin_deg isn't constexpr
 static_assert(math::sin_deg(90) == math::trig_one);
+#endif
 static_assert(math::fixed16_16(3) * math::fixed16_16(2) == math::fixed16_16(6));
 static_assert(sizeof(math::uint_for_bits<24>) == 4 && sizeof(math::uint_for_bits<33>) == 8);
 

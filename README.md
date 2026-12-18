@@ -11,7 +11,7 @@ gfx/                    gfx3 library under development
   CMakeLists.txt
   include/
     gfx.hpp             umbrella header
-    gfx_core.hpp        language checks, gfx_result, endian, allocator, small traits
+    gfx_core.hpp        language checks, gfx_result, endian, PROGMEM and memory_space, allocator, small traits
     gfx_positioning.hpp point/size/rect (copy + _in_place), basic_path views, 16/32-bit/float aliases
     gfx_pixel.hpp       pixel<Endian, Channels...>, channel access, convert<>, blend
     gfx_color.hpp       named colors (color<P>::cornflower_blue)
@@ -30,8 +30,11 @@ src/
   test_draw_fast.cpp    phase 3a (each pixel written once, clip equivalence, outline = edge of fill, alpha, targets)
   test_draw_copy.cpp    phase 3a draw::copy (every path against a pixel-by-pixel reference, overlap, copy_from hook, surfaces)
   test_math.cpp         gfx_math (division, isqrt, fixed point, trig)
+  test_progmem.cpp      flash-aware types read and draw the same as their RAM twins
   test_harness.hpp      tiny TEST/CHECK runner, no heap
   bmp_out.hpp           gfx-independent .bmp writer for eyeballing output
+test_avr/               gfx3 on an 8-bit AVR (ATmega1284) in simavr: far flash, 32-bit offsets
+  run.sh                builds avr_test.cpp with avr-g++ and runs it (needs gcc-avr, avr-libc, simavr)
 ```
 
 ## Build and run
@@ -54,4 +57,11 @@ Pass a substring to run a subset: `gfx3_test bitmap`. Images go to `out/` under 
 working directory. `ctest` in the build dir runs everything.
 
 Optional defines: `GFX_NO_FLOATING_POINT` (drop float APIs), `GFX_STRICT` (warn on every ignored gfx_result), `GFX_BIG_ENDIAN` /
-`GFX_LITTLE_ENDIAN` (override the detected byte order).
+`GFX_LITTLE_ENDIAN` (override the detected byte order), `GFX_NO_PROGMEM` / `GFX_HAS_PROGMEM` (override
+the PROGMEM detection; see gfx_core.hpp).
+
+To run the PROGMEM code paths on a desktop (as on ESP8266 or AVR), use a second build folder:
+
+```
+cmake -S . -B build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build build_pgm && (cd build_pgm && ./gfx3_test)
+```

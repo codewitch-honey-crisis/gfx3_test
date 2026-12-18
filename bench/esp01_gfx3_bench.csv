@@ -1,0 +1,25 @@
+bench,lib,target,group,case,variant,ns_per_call,calls
+bench,gfx3,esp8266@160MHz,sram,bitmap fill 320x48,,289164.4,2555
+bench,gfx3,esp8266@160MHz,sram,point x1000,,1040472.4,635
+bench,gfx3,esp8266@160MHz,sram,line vertical 40,,4763.1,122875
+bench,gfx3,esp8266@160MHz,sram,line diagonal 300x40,,110232.6,5115
+bench,gfx3,esp8266@160MHz,sram,rectangle 200x40,,17895.0,40955
+bench,gfx3,esp8266@160MHz,sram,filled rectangle 200x40,,156744.9,5115
+bench,gfx3,esp8266@160MHz,sram,filled rectangle 200x40 alpha,,1331456.7,635
+bench,gfx3,esp8266@160MHz,sram,ellipse 120x40,,144320.6,5115
+bench,gfx3,esp8266@160MHz,sram,filled ellipse 120x40,,174764.4,5115
+bench,gfx3,esp8266@160MHz,sram,filled ellipse 120x40 alpha,,732725.5,1275
+bench,gfx3,esp8266@160MHz,sram,rounded rectangle 200x40 r20x4,,43164.8,20475
+bench,gfx3,esp8266@160MHz,sram,filled rounded rect 200x40 r20x4,,204976.5,2555
+bench,gfx3,esp8266@160MHz,sram,arc quarter 60x20,,103188.7,5115
+bench,gfx3,esp8266@160MHz,sram,filled arc quarter 60x20,,104501.5,5115
+bench,gfx3,esp8266@160MHz,sram,polygon star 10pt small,,103826.0,5115
+bench,gfx3,esp8266@160MHz,sram,filled polygon star 10pt small evenodd,,281501.0,2555
+bench,gfx3,esp8266@160MHz,sram,ega 4bpp point x1000,,6346677.4,155
+bench,gfx3,esp8266@160MHz,sram,ega 4bpp ellipse 120x40,,287244.6,2555
+bench,gfx3,esp8266@160MHz,sram,ega 4bpp filled ellipse 120x40,,216800.4,2555
+bench,gfx3,esp8266@160MHz,sram,1bpp point x1000,,871748.0,635
+bench,gfx3,esp8266@160MHz,sram,copy 565 to 565 64x40,,40871.3,20475
+bench,gfx3,esp8266@160MHz,sram,copy 888 to 565 64x40,,419611.8,1275
+bench,gfx3,esp8266@160MHz,sram,copy rgba8888 to 565 64x40 alpha,,910291.3,635
+bench,gfx3,esp8266@160MHz,sram,copy scroll 300x40 within,,127108.5,5115

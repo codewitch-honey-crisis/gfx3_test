@@ -20,6 +20,7 @@ add_executable(gfx3_test
     src/test_draw_copy.cpp
     src/test_iterators.cpp
     src/test_memory.cpp
+    src/test_progmem.cpp
 )
 
 if(MSVC)
@@ -32,6 +33,15 @@ else()
 endif()
 
 target_link_libraries(gfx3_test htcw_gfx)
+
+# -DGFX3_TEST_PROGMEM_EMULATE=ON builds everything with GFX_PROGMEM_EMULATE:
+# the PROGMEM code paths (memory_space::progmem as its own type, memcpy_P
+# reads, no constexpr trig) run on the desktop, with plain memory, and the
+# flash reads are counted. Build it in its own build folder.
+option(GFX3_TEST_PROGMEM_EMULATE "Take gfx's PROGMEM code paths on the desktop" OFF)
+if(GFX3_TEST_PROGMEM_EMULATE)
+    target_compile_definitions(htcw_gfx PUBLIC GFX_PROGMEM_EMULATE)
+endif()
 target_include_directories(gfx3_test PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
 )

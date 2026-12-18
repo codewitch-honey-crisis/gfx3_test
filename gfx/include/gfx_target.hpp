@@ -24,6 +24,7 @@
 ///     gfx_result clear(const rect16& area);                     // destinations
 ///     gfx_span span(point16 location) const;                    // raw row memory, writable
 ///     gfx_cspan cspan(point16 location) const;                  // raw row memory, read-only
+///     gfx_pspan pspan(point16 location) const;                  // row memory in PROGMEM (GFX_HAS_PROGMEM only)
 ///     template <typename S> gfx_result copy_from(const rect16& src_rect, const S& source,
 ///                                                point16 location);  // destinations
 ///
@@ -37,6 +38,8 @@
 ///
 /// span()/cspan() return the bytes from location to the end of its row (or the
 /// target's edge), or an empty span where there is no directly addressable memory.
+/// A source whose pixels are in PROGMEM has pspan() instead of cspan(): its
+/// rows are read with memcpy_P, never with ordinary loads.
 #include "gfx_palette.hpp"
 #include "gfx_positioning.hpp"
 
@@ -87,6 +90,14 @@ template <typename T>
 struct has_cspan_impl<T, void_t<decltype(declval_helper<const T&>().cspan(point16()))>> {
     static constexpr bool value = is_same_v<decltype(declval_helper<const T&>().cspan(point16())), gfx_cspan>;
 };
+template <typename T, typename = void>
+struct has_pspan_impl { static constexpr bool value = false; };
+#ifdef GFX_HAS_PROGMEM
+template <typename T>
+struct has_pspan_impl<T, void_t<decltype(declval_helper<const T&>().pspan(point16()))>> {
+    static constexpr bool value = is_same_v<decltype(declval_helper<const T&>().pspan(point16())), gfx_pspan>;
+};
+#endif
 template <typename D, typename S, typename = void>
 struct has_copy_from_impl { static constexpr bool value = false; };
 template <typename D, typename S>
@@ -113,6 +124,10 @@ inline constexpr bool has_span_v = helpers::has_span_impl<T>::value;
 /// True if T has cspan(point16) returning read-only row memory.
 template <typename T>
 inline constexpr bool has_cspan_v = helpers::has_cspan_impl<T>::value;
+/// True if T has pspan(point16) returning row memory in PROGMEM (a
+/// progmem_bitmap where GFX_HAS_PROGMEM is defined). Always false elsewhere.
+template <typename T>
+inline constexpr bool has_pspan_v = helpers::has_pspan_impl<T>::value;
 /// True if Destination has copy_from(const rect16&, const Source&, point16).
 template <typename Destination, typename Source>
 inline constexpr bool has_copy_from_v = helpers::has_copy_from_impl<Destination, Source>::value;

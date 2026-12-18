@@ -240,31 +240,51 @@ constexpr int32_t trig_one = 32767;
 constexpr int trig_shift = 15;
 
 namespace helpers {
-// sin of 0..90 degrees scaled by 32767: the 2.x (and LVGL) table. One copy in
-// flash (an inline variable, not a local, which could be copied to the stack).
-inline constexpr int16_t sin_table[91] = {
-    0, 572, 1144, 1715, 2286, 2856, 3425, 3993, 4560, 5126, 5690, 6252, 6813,
-    7371, 7927, 8481, 9032, 9580, 10126, 10668, 11207, 11743, 12275, 12803, 13328, 13848,
-    14364, 14876, 15383, 15886, 16383, 16876, 17364, 17846, 18323, 18794, 19260, 19720, 20173,
-    20621, 21062, 21497, 21925, 22347, 22762, 23170, 23571, 23964, 24351, 24730, 25101, 25465,
-    25821, 26169, 26509, 26841, 27165, 27481, 27788, 28087, 28377, 28659, 28932, 29196, 29451,
-    29697, 29934, 30162, 30381, 30591, 30791, 30982, 31163, 31335, 31498, 31650, 31794, 31927,
-    32051, 32165, 32269, 32364, 32448, 32523, 32587, 32642, 32687, 32722, 32747, 32762, 32767};
+// sin of 0..90 degrees scaled by 32767: the 2.x (and LVGL) table.
+#define GFX_SIN_TABLE_VALUES \
+    0, 572, 1144, 1715, 2286, 2856, 3425, 3993, 4560, 5126, 5690, 6252, 6813, \
+    7371, 7927, 8481, 9032, 9580, 10126, 10668, 11207, 11743, 12275, 12803, 13328, 13848, \
+    14364, 14876, 15383, 15886, 16383, 16876, 17364, 17846, 18323, 18794, 19260, 19720, 20173, \
+    20621, 21062, 21497, 21925, 22347, 22762, 23170, 23571, 23964, 24351, 24730, 25101, 25465, \
+    25821, 26169, 26509, 26841, 27165, 27481, 27788, 28087, 28377, 28659, 28932, 29196, 29451, \
+    29697, 29934, 30162, 30381, 30591, 30791, 30982, 31163, 31335, 31498, 31650, 31794, 31927, \
+    32051, 32165, 32269, 32364, 32448, 32523, 32587, 32642, 32687, 32722, 32747, 32762, 32767
+// One copy in flash: an inline variable (not a local, which could be copied
+// to the stack). Where it's in PROGMEM, it's defined once in gfx_core.cpp
+// instead: inline variables in a named section (PROGMEM) can lose their
+// definitions at link time when source files use different tables.
+#ifdef GFX_HAS_PROGMEM
+extern const int16_t sin_table[91] GFX_PROGMEM;
+#else
+inline constexpr int16_t sin_table[91] = {GFX_SIN_TABLE_VALUES};
+#endif
 }  // namespace helpers
 /// The sine of an angle in whole degrees, scaled by trig_one. Any angle is
 /// accepted. Angles quantize as in 2.x, and the result is symmetric:
-/// sin_deg(a + 180) == -sin_deg(a) exactly.
-constexpr int16_t sin_deg(int degrees) {
-    const int16_t* table = helpers::sin_table;
+/// sin_deg(a + 180) == -sin_deg(a) exactly. constexpr except where the
+/// table is in PROGMEM (GFX_HAS_PROGMEM).
+GFX_TABLE_CONSTEXPR int16_t sin_deg(int degrees) {
     int a = degrees % 360;
     if (a < 0) a += 360;
-    if (a < 90) return table[a];
-    if (a < 180) return table[180 - a];
-    if (a < 270) return int16_t(-table[a - 180]);
-    return int16_t(-table[360 - a]);
+    int i = 0;
+    bool negate = false;
+    if (a < 90) {
+        i = a;
+    } else if (a < 180) {
+        i = 180 - a;
+    } else if (a < 270) {
+        i = a - 180;
+        negate = true;
+    } else {
+        i = 360 - a;
+        negate = true;
+    }
+    const int16_t v = GFX_TABLE_AT(helpers::sin_table, i);
+    return negate ? int16_t(-v) : v;
 }
-/// The cosine of an angle in whole degrees, scaled by trig_one.
-constexpr int16_t cos_deg(int degrees) { return sin_deg(degrees % 360 + 90); }
+/// The cosine of an angle in whole degrees, scaled by trig_one. constexpr
+/// except where the table is in PROGMEM.
+GFX_TABLE_CONSTEXPR int16_t cos_deg(int degrees) { return sin_deg(degrees % 360 + 90); }
 
 // ---------------------------------------------------------------------------
 // fixed<T, Frac>

@@ -1298,6 +1298,7 @@ template <typename Dst, typename Src, typename = helpers::enable_if_t<is_pixel_v
 constexpr Dst convert(Src source, Dst background) {
     using n = channel_name;
     if constexpr (!Src::has_alpha) {
+        (void)background;  // gcc 7 (AVR) warns it's set but unused here
         return convert<Dst>(source);
     } else if constexpr (!Dst::has_alpha && !Dst::is_indexed &&
                          (Dst::template is_color_model<n::R, n::G, n::B>::value || Dst::template is_color_model<n::L>::value)) {

@@ -64,6 +64,62 @@
 #define GFX_RESULT_NODISCARD
 #endif
 
+// Flash that ordinary loads can't read (PROGMEM). On AVR, flash is its own
+// address space; on ESP8266, flash must be read 32 bits at a time. There,
+// data marked PROGMEM is read through pgmspace, and GFX_HAS_PROGMEM is
+// defined. Everywhere else (ESP32, RP2040, SAMD and other ARM, desktop) flash
+// reads like RAM, and memory_space::progmem is memory_space::ram, at no cost.
+//  * GFX_NO_PROGMEM turns the detection off.
+//  * Defining GFX_HAS_PROGMEM yourself enables it on another platform whose
+//    pgmspace provides PROGMEM, memcpy_P and pgm_read_byte/word/dword.
+//  * GFX_PROGMEM_EMULATE (tests only) takes the PROGMEM code paths on a
+//    desktop, with plain memory, and counts the flash reads.
+//  * GFX_PROGMEM_FAR is defined on AVRs with more than 64 KB of flash
+//    (ATmega1280/2560, 1284...): flash addresses are then 24-bit
+//    (progmem_address), read with memcpy_PF and pgm_read_*_far, so data past
+//    the first 64 KB is reachable.
+// GFX_PROGMEM marks a table for flash: PROGMEM where it matters, else nothing.
+// GFX_PROGMEM_ADDRESS(var) is the flash address of a PROGMEM variable (an
+// array or object, by name), for the progmem_* types and progmem_stream. A
+// plain pointer also works, but on a far AVR it only reaches the first 64 KB.
+#if defined(GFX_NO_PROGMEM)
+#undef GFX_HAS_PROGMEM
+#elif !defined(GFX_HAS_PROGMEM)
+#if defined(GFX_PROGMEM_EMULATE) || defined(__AVR__) || defined(ARDUINO_ARCH_ESP8266) || defined(ESP8266)
+#define GFX_HAS_PROGMEM 1
+#endif
+#endif
+#if defined(GFX_HAS_PROGMEM) && !defined(GFX_PROGMEM_EMULATE)
+#if defined(__AVR__)
+#include <avr/pgmspace.h>
+#if defined(FLASHEND) && (FLASHEND > 0xFFFF)
+#define GFX_PROGMEM_FAR 1
+#endif
+#else
+#include <pgmspace.h>
+#endif
+#define GFX_PROGMEM PROGMEM
+#else
+#define GFX_PROGMEM
+#endif
+#ifdef GFX_PROGMEM_FAR
+#define GFX_PROGMEM_ADDRESS(var) (::gfx::progmem_address(pgm_get_far_address(var)))
+#else
+#define GFX_PROGMEM_ADDRESS(var) (::gfx::progmem_address(reinterpret_cast<uintptr_t>(&(var))))
+#endif
+// inline constexpr for gfx's own tables and the functions that read them;
+// just inline where those tables are in PROGMEM (a flash read can't be a
+// constant expression). GFX_TABLE_AT(table, i) reads element i of one.
+#ifdef GFX_HAS_PROGMEM
+#define GFX_TABLE_CONSTEXPR inline
+#define GFX_TABLE_AT(table, i)                                                                                                     \
+    (::gfx::helpers::progmem_load_at<::gfx::helpers::remove_const_t<::gfx::helpers::remove_reference_t<decltype((table)[0])>>>( \
+        GFX_PROGMEM_ADDRESS(table), ::gfx::index_t(i)))
+#else
+#define GFX_TABLE_CONSTEXPR inline constexpr
+#define GFX_TABLE_AT(table, i) ((table)[i])
+#endif
+
 namespace gfx {
 static_assert(bits::endianness() != bits::endian_mode::none,
               "Define GFX_LITTLE_ENDIAN or GFX_BIG_ENDIAN to give the platform byte order.");
@@ -78,6 +134,182 @@ enum struct endian {
     native = (bits::endianness() == bits::endian_mode::big_endian) ? 1 : 0
 };
 
+/// An unsigned type of at least 32 bits, for pixel indexes, bit positions and
+/// byte offsets that can pass 65535: size_t, except where size_t is 16 bits
+/// (8-bit AVR).
+#if SIZE_MAX > 0xFFFFu
+using index_t = size_t;
+#else
+using index_t = uint32_t;
+#endif
+/// The signed counterpart of index_t: the distance between iterators.
+/// ptrdiff_t, except where it is 16 bits (8-bit AVR).
+#if PTRDIFF_MAX > 0x7FFF
+using index_diff_t = ptrdiff_t;
+#else
+using index_diff_t = int32_t;
+#endif
+
+/// Where read-only data lives. Types that read caller data (const_bitmap,
+/// const_palette, basic_path) take one as a template argument, with
+/// progmem_* aliases.
+enum struct memory_space {
+    /// Ordinary memory, read with ordinary loads.
+    ram = 0,
+    /// Flash marked PROGMEM, read through pgmspace. Equal to ram where flash
+    /// reads like RAM (GFX_HAS_PROGMEM undefined), so progmem types are then
+    /// the plain types.
+#ifdef GFX_HAS_PROGMEM
+    progmem = 1
+#else
+    progmem = 0
+#endif
+};
+
+/// The address of data in flash (PROGMEM). 24 bits on AVRs with more than
+/// 64 KB of flash (GFX_PROGMEM_FAR), a pointer's bits elsewhere. Get one with
+/// GFX_PROGMEM_ADDRESS(var). Where flash reads like RAM, it is just the
+/// pointer. A zero address is null.
+struct progmem_address final {
+#ifdef GFX_PROGMEM_FAR
+    /// The integer type of a flash address.
+    using value_type = uint32_t;
+#else
+    /// The integer type of a flash address.
+    using value_type = uintptr_t;
+#endif
+    /// The address.
+    value_type value;
+    /// A null address.
+    constexpr progmem_address() : value(0) {}
+    /// A null address.
+    constexpr progmem_address(decltype(nullptr)) : value(0) {}
+    /// An address from its integer value.
+    constexpr explicit progmem_address(value_type address) : value(address) {}
+    /// The address of near flash (on a far AVR, only the first 64 KB).
+    explicit progmem_address(const void* near_pointer) : value(value_type(reinterpret_cast<uintptr_t>(near_pointer))) {}
+    /// The address bytes further on.
+    constexpr progmem_address operator+(index_t bytes) const { return progmem_address(value_type(value + bytes)); }
+    /// The pointer, where flash reads like RAM (not on a far AVR).
+    const void* pointer() const { return reinterpret_cast<const void*>(uintptr_t(value)); }
+    /// True if the addresses are the same.
+    constexpr bool operator==(progmem_address rhs) const { return value == rhs.value; }
+    /// True if the addresses differ.
+    constexpr bool operator!=(progmem_address rhs) const { return value != rhs.value; }
+    /// True if the address is null.
+    constexpr bool operator==(decltype(nullptr)) const { return value == 0; }
+    /// True if the address isn't null.
+    constexpr bool operator!=(decltype(nullptr)) const { return value != 0; }
+};
+
+namespace helpers {
+#ifdef GFX_PROGMEM_EMULATE
+// tests only: how many times flash was read
+inline size_t progmem_emulated_reads = 0;
+#endif
+// copies n bytes out of flash (plain memcpy where there's no PROGMEM)
+GFX_FORCE_INLINE void progmem_copy(void* dst, progmem_address src, size_t n) {
+#if defined(GFX_PROGMEM_EMULATE)
+    ++progmem_emulated_reads;
+    memcpy(dst, src.pointer(), n);
+#elif defined(GFX_PROGMEM_FAR)
+    memcpy_PF(dst, src.value, n);
+#elif defined(GFX_HAS_PROGMEM)
+    memcpy_P(dst, src.pointer(), n);
+#else
+    memcpy(dst, src.pointer(), n);
+#endif
+}
+// reads one value of a trivially copyable T out of flash. Not constexpr:
+// pgmspace's reads are inline asm, which gcc 7 refuses in any constexpr body.
+template <typename T>
+GFX_FORCE_INLINE T progmem_load(progmem_address p) {
+    T result;
+#if defined(GFX_HAS_PROGMEM) && !defined(GFX_PROGMEM_EMULATE)
+    // 1, 2 and 4 byte values: pgmspace's inline reads, not a memcpy_P call.
+    // ESP8266's word reads need the value not to straddle a 32-bit word (true
+    // when it's aligned); AVR's need no alignment.
+#ifdef __AVR__
+    constexpr bool aligned = true;
+#else
+    constexpr bool aligned = alignof(T) >= sizeof(T);
+#endif
+#ifdef GFX_PROGMEM_FAR
+#define GFX_PGM_READ_(width, p) pgm_read_##width##_far((p).value)
+#else
+#define GFX_PGM_READ_(width, p) pgm_read_##width((p).pointer())
+#endif
+    if constexpr (sizeof(T) == 1) {
+        const uint8_t v = GFX_PGM_READ_(byte, p);
+        memcpy(static_cast<void*>(&result), &v, 1);
+    } else if constexpr (sizeof(T) == 2 && aligned) {
+        const uint16_t v = GFX_PGM_READ_(word, p);
+        memcpy(static_cast<void*>(&result), &v, 2);
+    } else if constexpr (sizeof(T) == 4 && aligned) {
+        const uint32_t v = GFX_PGM_READ_(dword, p);
+        memcpy(static_cast<void*>(&result), &v, 4);
+    } else {
+        progmem_copy(static_cast<void*>(&result), p, sizeof(T));
+    }
+#undef GFX_PGM_READ_
+#else
+    progmem_copy(static_cast<void*>(&result), p, sizeof(T));
+#endif
+    return result;
+}
+// reads element i of an array of T in flash
+template <typename T>
+GFX_FORCE_INLINE T progmem_load_at(progmem_address array, index_t i) {
+    return progmem_load<T>(array + i * index_t(sizeof(T)));
+}
+// how a read-only array of T in a memory space is held: a pointer in RAM, a
+// flash address in PROGMEM
+template <memory_space Space, typename T>
+struct memory_pointer { using type = const T*; };
+#ifdef GFX_HAS_PROGMEM
+template <typename T>
+struct memory_pointer<memory_space::progmem, T> { using type = progmem_address; };
+#endif
+// element i of such an array
+template <typename T>
+constexpr GFX_FORCE_INLINE T memory_at(const T* p, index_t i) { return p[i]; }
+template <typename T>
+GFX_FORCE_INLINE T memory_at(progmem_address p, index_t i) { return progmem_load_at<T>(p, i); }
+// a flash address as a memory_pointer (a pointer where flash reads like RAM)
+template <memory_space Space, typename T>
+inline typename memory_pointer<Space, T>::type memory_pointer_from(progmem_address a) {
+#ifdef GFX_HAS_PROGMEM
+    if constexpr (Space == memory_space::progmem) {
+        return a;
+    } else {
+        return static_cast<const T*>(a.pointer());
+    }
+#else
+    return static_cast<const T*>(a.pointer());
+#endif
+}
+// one byte of PROGMEM pixel data: the tag for a bitmap in flash, whose
+// "pointer" is a progmem_address, so code that would read flash with an
+// ordinary load doesn't compile
+struct progmem_byte final {
+    uint8_t value;
+};
+// the byte type a const bitmap in the given memory space points to
+template <memory_space Space>
+struct memory_byte { using type = const uint8_t; };
+#ifdef GFX_HAS_PROGMEM
+template <>
+struct memory_byte<memory_space::progmem> { using type = const progmem_byte; };
+#endif
+// what a bitmap holds for its memory: Byte* in RAM, a flash address in PROGMEM
+template <typename Byte>
+struct byte_pointer { using type = Byte*; };
+template <>
+struct byte_pointer<const progmem_byte> { using type = progmem_address; };
+template <typename Byte>
+using byte_pointer_t = typename byte_pointer<Byte>::type;
+}  // namespace helpers
+
 /// A readable and/or writable byte stream (from htcw_io).
 using stream = io::stream;
 using seek_origin = io::seek_origin;
@@ -87,6 +319,73 @@ using const_buffer_stream = io::const_buffer_stream;
 #ifndef IO_NO_FS
 using file_stream = io::file_stream;
 #endif
+
+/// A read-only, seekable stream over bytes in flash (PROGMEM), at
+/// GFX_PROGMEM_ADDRESS(array): the way to feed fonts and images stored in
+/// flash. On an AVR with more than 64 KB of flash it reaches all of flash,
+/// and its size and position are 32-bit, where const_buffer_stream only
+/// reaches the first 64 KB. Where flash reads like RAM, it reads memory.
+class progmem_stream final : public stream {
+    progmem_address m_begin;
+    index_t m_size;
+    index_t m_position;
+
+   public:
+    /// An empty stream.
+    progmem_stream() : m_begin(), m_size(0), m_position(0) {}
+    /// A stream over size bytes of flash at begin.
+    progmem_stream(progmem_address begin, index_t size) : m_begin(begin), m_size(size), m_position(0) {}
+    /// A stream over size bytes of flash at a pointer (on a far AVR, the
+    /// first 64 KB only: prefer GFX_PROGMEM_ADDRESS).
+    progmem_stream(const void* begin, index_t size) : m_begin(begin), m_size(size), m_position(0) {}
+    /// The flash address of the first byte.
+    progmem_address handle() const { return m_begin; }
+    /// The number of bytes.
+    index_t size() const { return m_size; }
+    /// Points the stream at size bytes of flash at begin, and rewinds it.
+    void set(progmem_address begin, index_t size) {
+        m_begin = begin;
+        m_size = size;
+        m_position = 0;
+    }
+    /// Reads one byte, or returns -1 at the end.
+    int getch() override {
+        if (m_begin == nullptr || m_position >= m_size) return -1;
+        return int(helpers::progmem_load<uint8_t>(m_begin + m_position++));
+    }
+    /// Reads up to size bytes, and returns how many were read.
+    size_t read(uint8_t* destination, size_t size) override {
+        if (m_begin == nullptr || destination == nullptr || m_position >= m_size) return 0;
+        const index_t left = m_size - m_position;
+        if (index_t(size) > left) size = size_t(left);
+        helpers::progmem_copy(destination, m_begin + m_position, size);
+        m_position += index_t(size);
+        return size;
+    }
+    /// Not supported: returns -1.
+    int putch(int) override { return -1; }
+    /// Not supported: returns 0.
+    size_t write(const uint8_t*, size_t) override { return 0; }
+    /// Moves the position, clamped to the stream, and returns it.
+    unsigned long long seek(long long position, seek_origin origin = seek_origin::start) override {
+        long long base = 0;
+        if (origin == seek_origin::current) base = (long long)m_position;
+        if (origin == seek_origin::end) base = (long long)m_size;
+        long long p = base + position;
+        if (p < 0) p = 0;
+        if (p > (long long)m_size) p = (long long)m_size;
+        m_position = index_t(p);
+        return (unsigned long long)m_position;
+    }
+    /// Readable and seekable.
+    stream_caps caps() const override {
+        stream_caps c;
+        c.read = 1;
+        c.write = 0;
+        c.seek = 1;
+        return c;
+    }
+};
 
 /// The result of a gfx operation. With GFX_STRICT defined, ignoring one is a
 /// warning; otherwise only calls that allocate or do I/O warn.
@@ -135,6 +434,20 @@ struct gfx_cspan final {
     /// True if the span holds memory.
     constexpr explicit operator bool() const { return cdata != nullptr && length != 0; }
 };
+
+#ifdef GFX_HAS_PROGMEM
+/// A run of pixel memory in flash (PROGMEM), read through pgmspace: an
+/// address and a length in bytes. Empty (null, zero length) when the memory
+/// isn't available.
+struct gfx_pspan final {
+    /// The first byte, or null.
+    progmem_address pdata;
+    /// The number of bytes.
+    size_t length;
+    /// True if the span holds memory.
+    constexpr explicit operator bool() const { return pdata != nullptr && length != 0; }
+};
+#endif
 
 /// A library version number.
 struct gfx_version final {
@@ -199,6 +512,7 @@ template <typename T> using type_identity_t = typename type_identity<T>::type;
 template <typename T> struct remove_reference { using type = T; };
 template <typename T> struct remove_reference<T&> { using type = T; };
 template <typename T> struct remove_reference<T&&> { using type = T; };
+template <typename T> using remove_reference_t = typename remove_reference<T>::type;
 // an expression of type Fn& for decltype, like std::declval (never called)
 template <typename Fn>
 Fn& declval_fn() noexcept;
@@ -246,8 +560,9 @@ class random_access_iterator_base {
    public:
     /// The element type, without const.
     using value_type = typename helpers::remove_const<Value>::type;
-    /// Signed distance between iterators.
-    using difference_type = ptrdiff_t;
+    /// Signed distance between iterators (32 bits or more, so a bitmap's
+    /// pixel iterators work past 65,535 pixels on 8-bit AVR too).
+    using difference_type = index_diff_t;
     /// What dereferencing returns.
     using reference = Reference;
     /// Not provided (elements may have no address).
@@ -411,6 +726,48 @@ class array_view {
         if (offset > m_size) offset = m_size;
         if (count > m_size - offset) count = m_size - offset;
         return array_view(m_data + offset, count);
+    }
+};
+
+/// A read-only view over a caller-owned array in flash (PROGMEM, where
+/// GFX_HAS_PROGMEM is defined). Elements are read through pgmspace and
+/// returned by value, and there are no pointer iterators. Where flash reads
+/// like RAM, paths use array_view instead.
+template <typename T, memory_space Space>
+class progmem_array_view {
+    static_assert(helpers::is_const<T>::value, "A PROGMEM view is read-only: use a const element type");
+    progmem_address m_data;
+    size_t m_size;
+
+   public:
+    /// The element type, without const.
+    using value_type = typename helpers::remove_const<T>::type;
+    /// Constructs an empty view.
+    constexpr progmem_array_view() : m_data(), m_size(0) {}
+    /// Constructs a view of size elements at a flash address
+    /// (GFX_PROGMEM_ADDRESS(array)), which reaches all of flash.
+    constexpr progmem_array_view(progmem_address data, size_t size) : m_data(data), m_size(size) {}
+    /// Constructs a view of size elements starting at data, which is in
+    /// PROGMEM. On an AVR with more than 64 KB of flash, a pointer only
+    /// reaches the first 64 KB: use the progmem_address constructor.
+    progmem_array_view(T* data, size_t size) : m_data(static_cast<const void*>(data)), m_size(size) {}
+    /// Constructs a view of a whole PROGMEM array, taking its size from the
+    /// array type (first 64 KB only on a far AVR, as above).
+    template <size_t N>
+    progmem_array_view(T (&data)[N]) : m_data(static_cast<const void*>(data)), m_size(N) {}
+    /// The flash address of the first element.
+    constexpr progmem_address progmem_data() const { return m_data; }
+    /// The number of elements.
+    constexpr size_t size() const { return m_size; }
+    /// True if there are no elements.
+    constexpr bool empty() const { return m_size == 0; }
+    /// The element at index, read out of flash. Not bounds checked.
+    value_type operator[](size_t index) const { return helpers::progmem_load_at<value_type>(m_data, index_t(index)); }
+    /// count elements starting at offset, cut to what the view holds.
+    constexpr progmem_array_view subview(size_t offset, size_t count = size_t(-1)) const {
+        if (offset > m_size) offset = m_size;
+        if (count > m_size - offset) count = m_size - offset;
+        return progmem_array_view(m_data + index_t(offset) * index_t(sizeof(T)), count);
     }
 };
 }  // namespace gfx

@@ -249,15 +249,17 @@ inline int32_t poly_edge_x(const spoint16& a, const spoint16& b, int32_t ys16) {
 }
 // the next crossing strictly after (last_x, last_edge) in (x, edge) order.
 // O(n) per crossing and zero storage.
-inline bool poly_next_crossing(const spoint16* pts, size_t n, int32_t ys16, int32_t last_x, int last_edge,
-                               int32_t* out_x, int* out_edge, int* out_dir) {
+// Points is anything indexable to spoint16: a path in RAM or in PROGMEM
+template <typename Points>
+bool poly_next_crossing(const Points& pts, size_t n, int32_t ys16, int32_t last_x, int last_edge,
+                        int32_t* out_x, int* out_edge, int* out_dir) {
     bool found = false;
     *out_x = 0;
     *out_edge = 0;
     *out_dir = 0;
     for (size_t i = 0; i < n; ++i) {
-        const spoint16& a = pts[i];
-        const spoint16& b = pts[(i + 1 == n) ? 0 : i + 1];
+        const spoint16 a = pts[i];
+        const spoint16 b = pts[(i + 1 == n) ? 0 : i + 1];
         const bool a_above = math::fx_from_int<16>(int32_t(a.y)) < ys16;
         if (a_above == (math::fx_from_int<16>(int32_t(b.y)) < ys16)) continue;
         const int32_t x = poly_edge_x(a, b, ys16);
@@ -806,69 +808,57 @@ gfx_result fast_filled_rounded_rectangle(Destination& destination, const srect16
     return fast_filled_rounded_rectangle(destination, rect, ssize16(radius, radius), color, clip);
 }
 
-/// Draws connected one-pixel lines through a path's points, without closing it.
-/// Each joint is written once. Segments that cross or double back over each
-/// other still overlap there.
-/// @param destination the draw destination
-/// @param path the points
-/// @param color the color, in any pixel type
-/// @param clip optional clipping rectangle
-template <typename Destination, typename PixelType>
-gfx_result fast_polyline(Destination& destination, const_spath16 path, PixelType color, const srect16* clip = nullptr) {
+}  // namespace draw
+
+namespace helpers {
+// the polyline and polygon draws on any path indexable to spoint16 (RAM or PROGMEM)
+template <typename Destination, typename PixelType, typename Path>
+gfx_result fast_polyline(Destination& destination, const Path& path, PixelType color, const srect16* clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
+    solid_writer<Destination, PixelType> w(destination, color, clip);
     if (!w.visible() || path.empty()) return gfx_result::success;
-    if (path.size() == 1) return w.pixel(path[0].x, path[0].y);
+    if (path.size() == 1) {
+        const spoint16 p = path[0];
+        return w.pixel(p.x, p.y);
+    }
     // each segment leaves off its end pixel, which the next one starts with
+    spoint16 a = path[0];
     for (size_t i = 0; i + 1 < path.size(); ++i) {
-        const gfx_result r = helpers::fast_line_impl(w, path[i].x, path[i].y, path[i + 1].x, path[i + 1].y, false);
+        const spoint16 b = path[i + 1];
+        const gfx_result r = fast_line_impl(w, a.x, a.y, b.x, b.y, false);
+        a = b;
         if (r != gfx_result::success) return r;
     }
     const spoint16 last = path[path.size() - 1];
     return w.pixel(last.x, last.y);
 }
 
-/// Draws the closed outline through a path's points, one pixel wide. Each
-/// corner is written once. Edges that cross each other still overlap there.
-/// @param destination the draw destination
-/// @param path the points; the last connects back to the first
-/// @param color the color, in any pixel type
-/// @param clip optional clipping rectangle
-template <typename Destination, typename PixelType>
-gfx_result fast_polygon(Destination& destination, const_spath16 path, PixelType color, const srect16* clip = nullptr) {
+template <typename Destination, typename PixelType, typename Path>
+gfx_result fast_polygon(Destination& destination, const Path& path, PixelType color, const srect16* clip) {
     if (path.size() < 3) return fast_polyline(destination, path, color, clip);
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
+    solid_writer<Destination, PixelType> w(destination, color, clip);
     if (!w.visible()) return gfx_result::success;
     // every edge leaves off its end pixel, which the next edge starts with
     for (size_t i = 0; i < path.size(); ++i) {
         const spoint16 a = path[i], b = path[i + 1 == path.size() ? 0 : i + 1];
-        const gfx_result r = helpers::fast_line_impl(w, a.x, a.y, b.x, b.y, false);
+        const gfx_result r = fast_line_impl(w, a.x, a.y, b.x, b.y, false);
         if (r != gfx_result::success) return r;
     }
     return gfx_result::success;
 }
 
-/// Fills the polygon through a path's points. Pixels whose centers are inside
-/// the shape are filled. No memory is allocated. Each row's crossings go in a
-/// 16-entry stack buffer (112 bytes), so the cost is O(points) per row; a row
-/// with more crossings falls back to an O(points^2) walk with no storage.
-/// @param destination the draw destination
-/// @param path the points; the last connects back to the first
-/// @param color the color, in any pixel type
-/// @param rule how overlapping and self-intersecting areas are decided
-/// @param clip optional clipping rectangle
-template <typename Destination, typename PixelType>
-gfx_result fast_filled_polygon(Destination& destination, const_spath16 path, PixelType color, fill_rule rule = fill_rule::non_zero, const srect16* clip = nullptr) {
+template <typename Destination, typename PixelType, typename Path>
+gfx_result fast_filled_polygon(Destination& destination, const Path& path, PixelType color, fill_rule rule, const srect16* clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     const size_t n = path.size();
     if (n < 3) return gfx_result::success;
-    helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
+    solid_writer<Destination, PixelType> w(destination, color, clip);
     if (!w.visible()) return gfx_result::success;
     srect16 pr = path.bounds();
     if (!pr.intersects(w.clip())) return gfx_result::success;
     pr = pr.crop(w.clip());
-    const spoint16* pts = path.begin();
+    const Path& pts = path;
     // each row's crossings, sorted by (x, edge): a small fixed buffer, so each
     // edge's crossing is computed once per row. A row with more crossings
     // than fit falls back to the zero-storage walk (O(points) per crossing).
@@ -904,8 +894,8 @@ gfx_result fast_filled_polygon(Destination& destination, const_spath16 path, Pix
         int count = 0;
         bool fits = true;
         for (size_t i = 0; i < n; ++i) {
-            const spoint16& a = pts[i];
-            const spoint16& b = pts[(i + 1 == n) ? 0 : i + 1];
+            const spoint16 a = pts[i];
+            const spoint16 b = pts[(i + 1 == n) ? 0 : i + 1];
             const bool a_above = math::fx_from_int<16>(int32_t(a.y)) < ys16;
             if (a_above == (math::fx_from_int<16>(int32_t(b.y)) < ys16)) continue;
             if (count == k_buf) {
@@ -913,7 +903,7 @@ gfx_result fast_filled_polygon(Destination& destination, const_spath16 path, Pix
                 break;
             }
             // edges come in index order, so equal x keeps edge order
-            const int32_t x = helpers::poly_edge_x(a, b, ys16);
+            const int32_t x = poly_edge_x(a, b, ys16);
             int at = count;
             while (at > 0 && cx[at - 1] > x) {
                 cx[at] = cx[at - 1];
@@ -936,7 +926,7 @@ gfx_result fast_filled_polygon(Destination& destination, const_spath16 path, Pix
         for (;;) {
             int32_t x = 0;
             int edge = 0, dir = 0;
-            if (!helpers::poly_next_crossing(pts, n, ys16, last_x, last_edge, &x, &edge, &dir)) break;
+            if (!poly_next_crossing(pts, n, ys16, last_x, last_edge, &x, &edge, &dir)) break;
             last_x = x;
             last_edge = edge;
             const gfx_result r = cross(x, dir);
@@ -945,6 +935,66 @@ gfx_result fast_filled_polygon(Destination& destination, const_spath16 path, Pix
     }
     return gfx_result::success;
 }
+}  // namespace helpers
+
+namespace draw {
+/// Draws connected one-pixel lines through a path's points, without closing it.
+/// Each joint is written once. Segments that cross or double back over each
+/// other still overlap there.
+/// @param destination the draw destination
+/// @param path the points
+/// @param color the color, in any pixel type
+/// @param clip optional clipping rectangle
+template <typename Destination, typename PixelType>
+gfx_result fast_polyline(Destination& destination, const_spath16 path, PixelType color, const srect16* clip = nullptr) {
+    return helpers::fast_polyline(destination, path, color, clip);
+}
+#ifdef GFX_HAS_PROGMEM
+/// The same, for a path over a PROGMEM array.
+template <typename Destination, typename PixelType>
+gfx_result fast_polyline(Destination& destination, progmem_spath16 path, PixelType color, const srect16* clip = nullptr) {
+    return helpers::fast_polyline(destination, path, color, clip);
+}
+#endif
+
+/// Draws the closed outline through a path's points, one pixel wide. Each
+/// corner is written once. Edges that cross each other still overlap there.
+/// @param destination the draw destination
+/// @param path the points; the last connects back to the first
+/// @param color the color, in any pixel type
+/// @param clip optional clipping rectangle
+template <typename Destination, typename PixelType>
+gfx_result fast_polygon(Destination& destination, const_spath16 path, PixelType color, const srect16* clip = nullptr) {
+    return helpers::fast_polygon(destination, path, color, clip);
+}
+#ifdef GFX_HAS_PROGMEM
+/// The same, for a path over a PROGMEM array.
+template <typename Destination, typename PixelType>
+gfx_result fast_polygon(Destination& destination, progmem_spath16 path, PixelType color, const srect16* clip = nullptr) {
+    return helpers::fast_polygon(destination, path, color, clip);
+}
+#endif
+
+/// Fills the polygon through a path's points. Pixels whose centers are inside
+/// the shape are filled. No memory is allocated. Each row's crossings go in a
+/// 16-entry stack buffer (112 bytes), so the cost is O(points) per row; a row
+/// with more crossings falls back to an O(points^2) walk with no storage.
+/// @param destination the draw destination
+/// @param path the points; the last connects back to the first
+/// @param color the color, in any pixel type
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param clip optional clipping rectangle
+template <typename Destination, typename PixelType>
+gfx_result fast_filled_polygon(Destination& destination, const_spath16 path, PixelType color, fill_rule rule = fill_rule::non_zero, const srect16* clip = nullptr) {
+    return helpers::fast_filled_polygon(destination, path, color, rule, clip);
+}
+#ifdef GFX_HAS_PROGMEM
+/// The same, for a path over a PROGMEM array.
+template <typename Destination, typename PixelType>
+gfx_result fast_filled_polygon(Destination& destination, progmem_spath16 path, PixelType color, fill_rule rule = fill_rule::non_zero, const srect16* clip = nullptr) {
+    return helpers::fast_filled_polygon(destination, path, color, rule, clip);
+}
+#endif
 }  // namespace draw
 }  // namespace gfx
 #endif
