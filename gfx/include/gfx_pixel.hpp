@@ -229,21 +229,42 @@ constexpr uint32_t channel_to_fp16(uint64_t v, size_t bit_depth, uint64_t scale)
     if (vv <= 0xFFFFu && sc <= 0xFFFFu) return math::round_div<uint32_t>((uint32_t)vv * fp16_one, (uint32_t)sc);
     return (uint32_t)math::mul_div<uint64_t>(vv, fp16_one, sc);
 }
+// channel value -> Q16, with the path picked per channel at compile time:
+// channels up to 16 bits (all the common ones) are 32-bit math only
 template <typename Channel>
 constexpr uint32_t channel_to_fp16_t(uint64_t v) {
-    return channel_to_fp16(v, Channel::bit_depth, (uint64_t)Channel::scale);
+    constexpr uint64_t scale = uint64_t(Channel::scale);
+    if constexpr (Channel::bit_depth <= 16 && scale == 255) {
+        // round(v * 65536 / 255) exactly, without the divide
+        const uint32_t u = uint32_t(v);
+        return u * 257u + (u >> 7);
+    } else if constexpr (Channel::bit_depth <= 16 && scale > 0 && scale <= 0xFFFFu) {
+        // v * 65536 + scale / 2 < 2^32; the divisor is a constant
+        return math::round_div<uint32_t>(uint32_t(v) * fp16_one, uint32_t(scale));
+    } else {
+        return channel_to_fp16(v, Channel::bit_depth, scale);
+    }
 }
 // Q16 [0..65536] -> channel value, rounded and clamped
 template <typename Channel>
 constexpr typename Channel::int_type fp16_to_channel(uint32_t n) {
-    const uint64_t dv = ((uint64_t)Channel::scale <= 0xFFFFu && n <= fp16_one)
-                            ? math::fx_mul<16, uint32_t>(n, (uint32_t)Channel::scale)
-                            : math::fx_mul<16, uint64_t>(n, (uint64_t)Channel::scale);
-    return (typename Channel::int_type)math::clamp<uint64_t>(dv, (uint64_t)Channel::min, (uint64_t)Channel::max);
+    if constexpr (uint64_t(Channel::scale) <= 0xFFFFu) {
+        // n <= 65536 and scale < 65536, so n * scale + half fits in 32 bits
+        if (n > fp16_one) n = fp16_one;
+        const uint32_t dv = math::fx_mul_narrow<16, uint32_t>(n, uint32_t(Channel::scale));
+        return (typename Channel::int_type)math::clamp<uint32_t>(dv, uint32_t(Channel::min), uint32_t(Channel::max));
+    } else {
+        const uint64_t dv = math::fx_mul<16, uint64_t>(n, (uint64_t)Channel::scale);
+        return (typename Channel::int_type)math::clamp<uint64_t>(dv, (uint64_t)Channel::min, (uint64_t)Channel::max);
+    }
 }
 // a Q16 value clamped to [0, 1]
 constexpr uint32_t fp16_clampu(int64_t v) {
     return (uint32_t)math::clamp<int64_t>(v, 0, fp16_one);
+}
+// a Q16 value clamped to [0, 1], for sums that fit in 32 bits
+constexpr uint32_t fp16_clampu(int32_t v) {
+    return v < 0 ? 0u : uint32_t(v) > fp16_one ? fp16_one : uint32_t(v);
 }
 constexpr uint32_t fp16_hue2rgb(int64_t p, int64_t q, int64_t t) {
     if (t < 0) t += (int64_t)fp16_one;
@@ -294,11 +315,24 @@ constexpr typename ChannelRhs::int_type convert_channel_depth(uint64_t v) {
             // more than a step off, exact at 0 and full scale, monotonic.
             constexpr int a = helpers::bits_for(from), b = helpers::bits_for(to);  // 2^a - 1, 2^b - 1
             return (typename ChannelRhs::int_type)(uint32_t(v) >> (a - b));
+        } else if constexpr (full_from && full_to && to > from) {
+            // widening a full-range channel (5 or 6 bits to 8, say): repeat
+            // the bits, no divide. At most one step of the wider channel off
+            // the exact rescale, exact at 0 and full scale, monotonic, and
+            // narrowing back (above) returns the original value.
+            constexpr int a = helpers::bits_for(from), b = helpers::bits_for(to);
+            const uint32_t u = uint32_t(v);
+            uint32_t r = u << (b - a);
+            for (int sh = b - a; sh > 0; sh -= a) r |= sh >= a ? u << (sh - a) : u >> (a - sh);
+            return (typename ChannelRhs::int_type)r;
+        } else {
+            // (an else, not a fall-through: MSVC warns C4702 on code after a
+            // returning if constexpr)
+            uint32_t r = (uint32_t(v) * to + from / 2) / from;
+            if (r < uint32_t(ChannelRhs::min)) r = uint32_t(ChannelRhs::min);
+            if (r > uint32_t(ChannelRhs::max)) r = uint32_t(ChannelRhs::max);
+            return (typename ChannelRhs::int_type)r;
         }
-        uint32_t r = (uint32_t(v) * to + from / 2) / from;
-        if (r < uint32_t(ChannelRhs::min)) r = uint32_t(ChannelRhs::min);
-        if (r > uint32_t(ChannelRhs::max)) r = uint32_t(ChannelRhs::max);
-        return (typename ChannelRhs::int_type)r;
     } else {
         return fp16_to_channel<ChannelRhs>(channel_to_fp16_t<ChannelLhs>(v));
     }
@@ -352,7 +386,6 @@ struct pixel {
                   "Only pixels that are a whole number of bytes can have a non-native byte order");
 
    private:
-    static constexpr size_t shift_of(size_t index) { return helpers::channel_shift<ChannelTraits...>(index); }
     template <size_t... Is>
     struct index_list {};
     template <size_t N, size_t... Is>
@@ -409,16 +442,16 @@ struct pixel {
     /// Constructs a pixel with every channel at its default (alpha opaque).
     constexpr pixel() : value(0) {
         int_type l = 0;
-        size_t i = 0;
-        ((l = put_raw(l, shift_of(i++), ChannelTraits::mask, ChannelTraits::default_)), ...);
+        size_t s = bit_depth;  // each channel's shift, counted down
+        ((l = put_raw(l, (s -= ChannelTraits::bit_depth), ChannelTraits::mask, ChannelTraits::default_)), ...);
         value = to_memory(l);
     }
     /// Constructs a pixel from a value for every channel, padding included,
     /// in declaration order. Values are clamped to each channel's range.
     constexpr pixel(typename ChannelTraits::int_type... values) : value(0) {
         int_type l = 0;
-        size_t i = 0;
-        ((l = put_clamped<ChannelTraits>(l, shift_of(i++), values)), ...);
+        size_t s = bit_depth;  // each channel's shift, counted down
+        ((l = put_clamped<ChannelTraits>(l, (s -= ChannelTraits::bit_depth), values)), ...);
         value = to_memory(l);
     }
     /// Constructs a pixel from a value for every channel except padding
@@ -427,8 +460,8 @@ struct pixel {
     constexpr pixel(Values... values) : value(0) {
         const uint64_t vals[] = {uint64_t(values)...};
         int_type l = 0;
-        size_t vi = 0, i = 0;
-        ((l = helpers::is_nop_v<typename ChannelTraits::name_type> ? (++i, l) : put_clamped<ChannelTraits>(l, shift_of(i++), vals[vi++])), ...);
+        size_t vi = 0, s = bit_depth;  // s: each channel's shift, counted down
+        ((l = helpers::is_nop_v<typename ChannelTraits::name_type> ? (s -= ChannelTraits::bit_depth, l) : put_clamped<ChannelTraits>(l, (s -= ChannelTraits::bit_depth), vals[vi++])), ...);
         value = to_memory(l);
     }
 
@@ -446,8 +479,8 @@ struct pixel {
     /// Constructs a pixel from a real value (0 to 1) for every channel, padding included.
     static constexpr pixel from_real(typename ChannelTraits::real_type... values) {
         int_type l = 0;
-        size_t i = 0;
-        ((l = put_clamped<ChannelTraits>(l, shift_of(i++), real_to_int<ChannelTraits>(values))), ...);
+        size_t s = bit_depth;  // each channel's shift, counted down
+        ((l = put_clamped<ChannelTraits>(l, (s -= ChannelTraits::bit_depth), real_to_int<ChannelTraits>(values))), ...);
         return from_logical(l);
     }
 #endif
@@ -486,9 +519,10 @@ struct pixel {
         using ch = channel_by_index<Index>;
         if constexpr (ch::bit_depth == 8 && ch::min == 0 && ch::scale == 255) {
             return uint8_t(channel<Index>());  // already 0-255
+        } else {
+            using U = math::uint_for_bits<ch::bit_depth + 9>;
+            return uint8_t((U(channel<Index>()) * 255u + U(ch::scale) / 2) / U(ch::scale));
         }
-        using U = math::uint_for_bits<ch::bit_depth + 9>;
-        return uint8_t((U(channel<Index>()) * 255u + U(ch::scale) / 2) / U(ch::scale));
     }
     /// Sets channel Index from a 0-255 value.
     /// @return *this
@@ -643,8 +677,8 @@ struct pixel {
         const int_type l = logical_value();
         const int_type r = rhs.logical_value();
         int_type out = 0;
-        size_t i = 0;
-        ((out = blend_channel<ChannelTraits>(out, l, r, shift_of(i++), ratio)), ...);
+        size_t s = bit_depth;  // each channel's shift, counted down
+        ((out = blend_channel<ChannelTraits>(out, l, r, (s -= ChannelTraits::bit_depth), ratio)), ...);
         value = to_memory(out);
         return *this;
     }
@@ -661,14 +695,14 @@ struct pixel {
     [[nodiscard]] constexpr pixel blend(const pixel& rhs, float ratio) const { return pixel(*this).blend_in_place(rhs, ratio); }
 #endif
 
-    /// Multiplies each color channel by amount / scale (amount 0 to the channel's scale).
+    /// Multiplies each color channel by amount / scale (amount 0 to the channel's scale; more counts as the scale for channels up to 16 bits).
     /// @return *this
     constexpr pixel& premultiply_in_place(uint64_t amount) {
         static_assert(!is_indexed, "Indexed pixels can't be premultiplied");
         const int_type l = logical_value();
         int_type out = 0;
-        size_t i = 0;
-        ((out = premul_channel<ChannelTraits>(out, l, shift_of(i++), amount, true)), ...);
+        size_t s = bit_depth;  // each channel's shift, counted down
+        ((out = premul_channel<ChannelTraits>(out, l, (s -= ChannelTraits::bit_depth), amount, true)), ...);
         value = to_memory(out);
         return *this;
     }
@@ -680,8 +714,8 @@ struct pixel {
         static_assert(!is_indexed, "Indexed pixels can't be unpremultiplied");
         const int_type l = logical_value();
         int_type out = 0;
-        size_t i = 0;
-        ((out = premul_channel<ChannelTraits>(out, l, shift_of(i++), amount, false)), ...);
+        size_t s = bit_depth;  // each channel's shift, counted down
+        ((out = premul_channel<ChannelTraits>(out, l, (s -= ChannelTraits::bit_depth), amount, false)), ...);
         value = to_memory(out);
         return *this;
     }
@@ -693,16 +727,16 @@ struct pixel {
     /// Cheap color distance for palette matching.
     constexpr uint32_t difference8(const pixel& rhs) const {
         uint32_t sum = 0;
-        size_t i = 0;
-        ((sum += diff8_channel<ChannelTraits>(logical_value(), rhs.logical_value(), shift_of(i++))), ...);
+        size_t s = bit_depth;  // each channel's shift, counted down
+        ((sum += diff8_channel<ChannelTraits>(logical_value(), rhs.logical_value(), (s -= ChannelTraits::bit_depth))), ...);
         return sum;
     }
 #ifndef GFX_NO_FLOATING_POINT
     /// The Euclidean distance between the pixels, each channel normalized to 0-1.
     double difference(const pixel& rhs) const {
         double sum = 0;
-        size_t i = 0;
-        ((sum += diffr_channel<ChannelTraits>(logical_value(), rhs.logical_value(), shift_of(i++))), ...);
+        size_t s = bit_depth;  // each channel's shift, counted down
+        ((sum += diffr_channel<ChannelTraits>(logical_value(), rhs.logical_value(), (s -= ChannelTraits::bit_depth))), ...);
         return sqrt(sum);
     }
 #endif
@@ -714,8 +748,8 @@ struct pixel {
         static_assert(!is_indexed, "Indexed pixels can't be diffused");
         const int_type l = logical_value();
         int_type out = 0;
-        size_t i = 0;
-        ((out = diffuse_channel<ChannelTraits>(out, l, shift_of(i), err[i]), ++i), ...);
+        size_t i = 0, s = bit_depth;  // s: each channel's shift, counted down
+        ((out = diffuse_channel<ChannelTraits>(out, l, (s -= ChannelTraits::bit_depth), err[i]), ++i), ...);
         value = to_memory(out);
         return *this;
     }
@@ -726,8 +760,8 @@ struct pixel {
     constexpr void diffuse_error(const pixel& chosen, int32_t* out_err) const {
         const int_type l = logical_value();
         const int_type c = chosen.logical_value();
-        size_t i = 0;
-        ((out_err[i] = int32_t((l >> shift_of(i)) & ChannelTraits::mask) - int32_t((c >> shift_of(i)) & ChannelTraits::mask), ++i), ...);
+        size_t i = 0, s = bit_depth;  // s: each channel's shift, counted down
+        ((s -= ChannelTraits::bit_depth, out_err[i] = int32_t((l >> s) & ChannelTraits::mask) - int32_t((c >> s) & ChannelTraits::mask), ++i), ...);
     }
 
     /// For internal use: applies Fn to every channel type with its index.
@@ -758,9 +792,13 @@ struct pixel {
     static constexpr int_type put_raw(int_type l, size_t shift, uint64_t m, uint64_t v) {
         return int_type((l & int_type(~int_type(int_type(m) << shift))) | int_type(int_type(v & m) << shift));
     }
-    template <typename Ch>
-    static constexpr int_type put_clamped(int_type l, size_t shift, uint64_t v) {
-        const uint64_t c = v < (uint64_t)Ch::min ? (uint64_t)Ch::min : v > (uint64_t)Ch::max ? (uint64_t)Ch::max : v;
+    // clamps v (any unsigned or non-negative integer) to the channel's range.
+    // Compared in 32 bits unless the input or the channel is wider.
+    template <typename Ch, typename V>
+    static constexpr int_type put_clamped(int_type l, size_t shift, V v) {
+        using U = helpers::conditional_t<(sizeof(V) > 4 || Ch::bit_depth > 32), uint64_t, uint32_t>;
+        const U u = U(v);
+        const U c = u < U(Ch::min) ? U(Ch::min) : u > U(Ch::max) ? U(Ch::max) : u;
         return put_raw(l, shift, Ch::mask, c);
     }
 #ifndef GFX_NO_FLOATING_POINT
@@ -788,7 +826,14 @@ struct pixel {
             using U = math::uint_for_bits<Ch::bit_depth + 8>;
             const U a = U((l >> shift) & Ch::mask);
             const U b = U((r >> shift) & Ch::mask);
-            return put_raw(out, shift, Ch::mask, (a * ratio + b * (255u - ratio) + 127u) / 255u);
+            if constexpr (Ch::bit_depth <= 8) {
+                // (x + 127) / 255 exactly for x <= 255 * 255, with no divide
+                // (a library call on MCUs without one, at -Os everywhere)
+                const uint32_t y = uint32_t(a) * ratio + uint32_t(b) * (255u - ratio) + 127u;
+                return put_raw(out, shift, Ch::mask, (y + 1u + (y >> 8)) >> 8);
+            } else {
+                return put_raw(out, shift, Ch::mask, (a * ratio + b * (255u - ratio) + 127u) / 255u);
+            }
         }
     }
     template <typename Ch>
@@ -797,10 +842,19 @@ struct pixel {
         if constexpr (!Ch::color_channel) {
             return put_raw(out, shift, Ch::mask, v);
         } else {
-            if (multiply) return put_raw(out, shift, Ch::mask, math::trunc_div<uint64_t>(v * amount, (uint64_t)Ch::scale));
-            if (amount == 0) return put_raw(out, shift, Ch::mask, 0);
-            const uint64_t u = math::trunc_div<uint64_t>(v * (uint64_t)Ch::scale, amount);
-            return put_raw(out, shift, Ch::mask, u > (uint64_t)Ch::max ? (uint64_t)Ch::max : u);
+            if (amount == 0 && !multiply) return put_raw(out, shift, Ch::mask, 0);
+            if constexpr (Ch::bit_depth <= 16 && uint64_t(Ch::scale) <= 0xFFFFu) {
+                // 32-bit only: amount runs 0 to the scale, and anything past
+                // it is treated as the scale (no change)
+                const uint32_t v32 = uint32_t(v), a32 = amount > uint64_t(Ch::scale) ? uint32_t(Ch::scale) : uint32_t(amount);
+                if (multiply) return put_raw(out, shift, Ch::mask, v32 * a32 / uint32_t(Ch::scale));
+                const uint32_t u = v32 * uint32_t(Ch::scale) / a32;
+                return put_raw(out, shift, Ch::mask, u > uint32_t(Ch::max) ? uint32_t(Ch::max) : u);
+            } else {
+                if (multiply) return put_raw(out, shift, Ch::mask, math::trunc_div<uint64_t>(v * amount, (uint64_t)Ch::scale));
+                const uint64_t u = math::trunc_div<uint64_t>(v * (uint64_t)Ch::scale, amount);
+                return put_raw(out, shift, Ch::mask, u > (uint64_t)Ch::max ? (uint64_t)Ch::max : u);
+            }
         }
     }
     template <typename Ch>
@@ -809,8 +863,14 @@ struct pixel {
             return 0;
         } else {
             using U = math::uint_for_bits<Ch::bit_depth + 8>;
-            const int32_t a = int32_t(U((l >> shift) & Ch::mask) * 255u / U(Ch::scale));
-            const int32_t b = int32_t(U((r >> shift) & Ch::mask) * 255u / U(Ch::scale));
+            int32_t a = 0, b = 0;
+            if constexpr (Ch::scale == 255) {
+                a = int32_t((l >> shift) & Ch::mask);  // already 0-255
+                b = int32_t((r >> shift) & Ch::mask);
+            } else {
+                a = int32_t(U((l >> shift) & Ch::mask) * 255u / U(Ch::scale));
+                b = int32_t(U((r >> shift) & Ch::mask) * 255u / U(Ch::scale));
+            }
             return uint32_t((a - b) * (a - b));
         }
     }
@@ -819,9 +879,10 @@ struct pixel {
         if constexpr (helpers::is_nop_v<typename Ch::name_type>) {
             return out;
         } else {
-            int64_t v = int64_t((l >> shift) & Ch::mask) + err;
-            if (v < int64_t(Ch::min)) v = int64_t(Ch::min);
-            if (v > int64_t(Ch::max)) v = int64_t(Ch::max);
+            using S = helpers::conditional_t<(Ch::bit_depth < 31), int32_t, int64_t>;
+            S v = S((l >> shift) & Ch::mask) + err;
+            if (v < S(Ch::min)) v = S(Ch::min);
+            if (v > S(Ch::max)) v = S(Ch::max);
             return put_raw(out, shift, Ch::mask, uint64_t(v));
         }
     }
@@ -997,10 +1058,10 @@ constexpr rgba_q16 to_rgba_q16(const P& px) {
         o.b = ch_q16<P, n::B>(px);
     } else if constexpr (P::template is_color_model<n::R, n::G, n::B, n::W>::value) {
         // white contributes a third to each of R, G and B (21845 = 1/3 in Q16)
-        const uint32_t w = math::fx_mul<16, uint32_t>(ch_q16<P, n::W>(px), 21845);
-        o.r = fp16_clampu((int64_t)ch_q16<P, n::R>(px) + w);
-        o.g = fp16_clampu((int64_t)ch_q16<P, n::G>(px) + w);
-        o.b = fp16_clampu((int64_t)ch_q16<P, n::B>(px) + w);
+        const uint32_t w = math::fx_mul_narrow<16, uint32_t>(ch_q16<P, n::W>(px), 21845);
+        o.r = fp16_clampu(int32_t(ch_q16<P, n::R>(px) + w));
+        o.g = fp16_clampu(int32_t(ch_q16<P, n::G>(px) + w));
+        o.b = fp16_clampu(int32_t(ch_q16<P, n::B>(px) + w));
     } else if constexpr (P::template is_color_model<n::L>::value) {
         o.r = o.g = o.b = ch_q16<P, n::L>(px);
     } else if constexpr (P::template is_color_model<n::Y, n::U, n::V>::value) {
@@ -1092,14 +1153,15 @@ constexpr P from_rgba_q16(const rgba_q16& c) {
     } else if constexpr (P::template is_color_model<n::R, n::G, n::B, n::W>::value) {
         // inverse of the RGBW source rule: W carries 3x the common component
         const uint32_t w = mn * 3 > fp16_one ? fp16_one : mn * 3;
-        const uint32_t w3 = math::fx_mul<16, uint32_t>(w, 21845);
-        set_q16<P, n::R>(px, fp16_clampu((int64_t)c.r - w3));
-        set_q16<P, n::G>(px, fp16_clampu((int64_t)c.g - w3));
-        set_q16<P, n::B>(px, fp16_clampu((int64_t)c.b - w3));
+        const uint32_t w3 = math::fx_mul_narrow<16, uint32_t>(w, 21845);
+        set_q16<P, n::R>(px, fp16_clampu(int32_t(c.r) - int32_t(w3)));
+        set_q16<P, n::G>(px, fp16_clampu(int32_t(c.g) - int32_t(w3)));
+        set_q16<P, n::B>(px, fp16_clampu(int32_t(c.b) - int32_t(w3)));
         set_q16<P, n::W>(px, w);
     } else if constexpr (P::template is_color_model<n::L>::value) {
-        // luma: .299/.587/.114 (19595 + 38470 + 7471 = 65536)
-        set_q16<P, n::L>(px, (uint32_t)(((uint64_t)c.r * 19595 + (uint64_t)c.g * 38470 + (uint64_t)c.b * 7471) >> 16));
+        // luma: .299/.587/.114 at Q15 (9798 + 19235 + 3735 = 32768), so the
+        // sum is at most 2^31 and the math stays 32-bit
+        set_q16<P, n::L>(px, (c.r * 9798u + c.g * 19235u + c.b * 3735u + 16384u) >> 15);
     } else if constexpr (P::template is_color_model<n::Y, n::U, n::V>::value) {
         const int64_t r = c.r, g = c.g, b = c.b;
         set_q16<P, n::Y>(px, fp16_clampu(math::fx_mul<16, int64_t>(r, 16843) + math::fx_mul<16, int64_t>(g, 33030) + math::fx_mul<16, int64_t>(b, 6423) + 4112));
@@ -1253,15 +1315,19 @@ constexpr Dst convert(Src source, Dst background) {
         const helpers::rgba_q16 b = helpers::to_rgba_q16(background);
         // weights in Q16: source sa, background ba * (1 - sa)
         const uint32_t fw = s.a;
-        const uint32_t bw = math::fx_mul<16, uint32_t>(b.a, helpers::fp16_one - s.a);
+        // b.a <= 1.0 and 1 - s.a < 1.0 here, so the product fits 32 bits
+        const uint32_t bw = math::fx_mul_narrow<16, uint32_t>(b.a, helpers::fp16_one - s.a);
         const uint32_t tw = fw + bw;
         helpers::rgba_q16 o{0, 0, 0, tw > helpers::fp16_one ? helpers::fp16_one : tw};
         if (tw == helpers::fp16_one) {
             // opaque background (the usual case): the weights sum to 1, so a
-            // shift normalizes. No division.
-            o.r = uint32_t((uint64_t(s.r) * fw + uint64_t(b.r) * bw + helpers::fp16_half) >> 16);
-            o.g = uint32_t((uint64_t(s.g) * fw + uint64_t(b.g) * bw + helpers::fp16_half) >> 16);
-            o.b = uint32_t((uint64_t(s.b) * fw + uint64_t(b.b) * bw + helpers::fp16_half) >> 16);
+            // shift normalizes. No division. Weights cut to Q15 (summing to
+            // exactly 2^15) keep it 32-bit: a convex mix of Q16 channels
+            // (<= 2^16) times Q15 weights is at most 2^31, plus the half.
+            const uint32_t f15 = (fw + 1) >> 1, b15 = (uint32_t(1) << 15) - f15;
+            o.r = (s.r * f15 + b.r * b15 + (uint32_t(1) << 14)) >> 15;
+            o.g = (s.g * f15 + b.g * b15 + (uint32_t(1) << 14)) >> 15;
+            o.b = (s.b * f15 + b.b * b15 + (uint32_t(1) << 14)) >> 15;
         } else if (tw) {
             // translucent background: weights cut to Q12 so the sums fit in
             // 32 bits and the divide is a 32-bit one

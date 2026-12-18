@@ -18,6 +18,8 @@ add_executable(gfx3_test
     src/test_draw_fast.cpp
     src/test_math.cpp
     src/test_draw_copy.cpp
+    src/test_iterators.cpp
+    src/test_memory.cpp
 )
 
 if(MSVC)

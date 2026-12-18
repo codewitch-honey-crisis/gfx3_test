@@ -392,6 +392,11 @@ struct rectx final {
         }
         return result;
     }
+    /// Splits this rectangle into the pieces left over after removing split_rect.
+    /// @param split_rect the area to cut out
+    /// @param out receives up to 4 non-overlapping pieces (its size is the capacity)
+    /// @return the number of pieces written (0 if the rectangles don't intersect)
+    constexpr size_t split(const rectx& split_rect, array_view<rectx> out) const { return split(split_rect, out.size(), out.data()); }
 
     /// Converts to a rectangle with another coordinate type. Values out of range wrap or truncate.
     template <typename U>
@@ -408,7 +413,7 @@ constexpr rectx<T> sizex<T>::bounds() const {
 /// mutable path converts implicitly to a const one.
 /// @tparam PointT pointx<T>, or const pointx<T> for a read-only view
 template <typename PointT>
-struct basic_path final {
+struct basic_path final : array_view<PointT> {
     /// The point type, without const.
     using point_type = helpers::remove_const_t<PointT>;
     /// The coordinate type.
@@ -418,39 +423,26 @@ struct basic_path final {
     /// True for a read-only view.
     static constexpr bool is_const_path = helpers::is_const_v<PointT>;
 
-   private:
-    PointT* m_points;
-    size_t m_size;
+    // size(), empty(), data(), begin(), end() (plain pointers) and
+    // operator[] come from array_view
 
-   public:
     /// Constructs an empty path.
-    constexpr basic_path() : m_points(nullptr), m_size(0) {}
+    constexpr basic_path() : array_view<PointT>() {}
     /// Constructs a view of size points starting at points.
-    constexpr basic_path(size_t size, PointT* points) : m_points(points), m_size(size) {}
+    constexpr basic_path(size_t size, PointT* points) : array_view<PointT>(points, size) {}
     /// Constructs a view of a whole array, taking its size from the array type.
     template <size_t N>
-    constexpr basic_path(PointT (&points)[N]) : m_points(points), m_size(N) {}
+    constexpr basic_path(PointT (&points)[N]) : array_view<PointT>(points, N) {}
     /// Converts a mutable path to a read-only one.
     template <typename P = PointT, typename = helpers::enable_if_t<helpers::is_const_v<P>>>
-    constexpr basic_path(const basic_path<point_type>& rhs) : m_points(rhs.begin()), m_size(rhs.size()) {}
-
-    /// The number of points.
-    constexpr size_t size() const { return m_size; }
-    /// True if there are no points.
-    constexpr bool empty() const { return m_size == 0; }
-    /// A pointer to the first point.
-    constexpr PointT* begin() const { return m_points; }
-    /// A pointer one past the last point.
-    constexpr PointT* end() const { return m_points + m_size; }
-    /// The point at index. Not bounds checked.
-    constexpr PointT& operator[](size_t index) const { return m_points[index]; }
+    constexpr basic_path(const basic_path<point_type>& rhs) : array_view<PointT>(rhs.data(), rhs.size()) {}
 
     /// The smallest normalized rectangle containing every point; (0,0,0,0) when empty.
     constexpr rectx<value_type> bounds() const {
-        if (0 == m_size) return rectx<value_type>(0, 0, 0, 0);
-        rectx<value_type> result(m_points[0], m_points[0]);
-        for (size_t i = 1; i < m_size; ++i) {
-            const point_type& p = m_points[i];
+        if (0 == this->size()) return rectx<value_type>(0, 0, 0, 0);
+        rectx<value_type> result((*this)[0], (*this)[0]);
+        for (size_t i = 1; i < this->size(); ++i) {
+            const point_type& p = (*this)[i];
             if (p.x < result.x1) result.x1 = p.x;
             if (p.x > result.x2) result.x2 = p.x;
             if (p.y < result.y1) result.y1 = p.y;
@@ -460,7 +452,7 @@ struct basic_path final {
     }
     /// The size of bounds(); 0x0 when empty.
     constexpr sizex<value_type> dimensions() const {
-        return 0 == m_size ? sizex<value_type>(0, 0) : bounds().dimensions();
+        return 0 == this->size() ? sizex<value_type>(0, 0) : bounds().dimensions();
     }
     /// Tests a point against the path.
     /// @param location the point to test
@@ -469,12 +461,12 @@ struct basic_path final {
     /// @return true if location is on a vertex or edge, or inside when polygon is true
     constexpr bool intersects(point_type location, bool polygon = false) const {
         using w = helpers::pos_wide_t<value_type>;
-        if (0 == m_size) return false;
-        size_t j = m_size - 1;
+        if (0 == this->size()) return false;
+        size_t j = this->size() - 1;
         bool inside = false;
-        for (size_t i = 0; i < m_size; ++i) {
-            const point_type& pi = m_points[i];
-            const point_type& pj = m_points[j];
+        for (size_t i = 0; i < this->size(); ++i) {
+            const point_type& pi = (*this)[i];
+            const point_type& pj = (*this)[j];
             if (location.x == pi.x && location.y == pi.y) return true;
             if ((pi.y > location.y) != (pj.y > location.y)) {
                 const w cross = (w(location.x) - w(pi.x)) * (w(pj.y) - w(pi.y)) - (w(pj.x) - w(pi.x)) * (w(location.y) - w(pi.y));
@@ -490,7 +482,7 @@ struct basic_path final {
     /// @return *this
     template <typename P = PointT, typename = helpers::enable_if_t<!helpers::is_const_v<P>>>
     constexpr basic_path& offset_in_place(signed_type dx, signed_type dy) {
-        for (size_t i = 0; i < m_size; ++i) m_points[i].offset_in_place(dx, dy);
+        for (size_t i = 0; i < this->size(); ++i) (*this)[i].offset_in_place(dx, dy);
         return *this;
     }
     /// Moves every point by adjust. Mutable paths only.
@@ -504,9 +496,9 @@ struct basic_path final {
     /// @return *this
     template <typename P = PointT, typename = helpers::enable_if_t<!helpers::is_const_v<P>>>
     constexpr basic_path& scale_in_place(float sx, float sy) {
-        for (size_t i = 0; i < m_size; ++i) {
-            m_points[i].x = value_type(m_points[i].x * sx);
-            m_points[i].y = value_type(m_points[i].y * sy);
+        for (size_t i = 0; i < this->size(); ++i) {
+            (*this)[i].x = value_type((*this)[i].x * sx);
+            (*this)[i].y = value_type((*this)[i].y * sy);
         }
         return *this;
     }

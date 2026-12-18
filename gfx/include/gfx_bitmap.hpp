@@ -164,10 +164,12 @@ struct pixel_store final {
             } else {
                 return pixel_type::from_value(int_type(uint32_t(p[2]) | (uint32_t(p[1]) << 8) | (uint32_t(p[0]) << 16)));
             }
+        } else {
+            // (else, not fall-through: MSVC C4702)
+            int_type v = 0;
+            memcpy(((uint8_t*)&v) + value_byte_offset, p, packed_size);
+            return pixel_type::from_value(v);
         }
-        int_type v = 0;
-        memcpy(((uint8_t*)&v) + value_byte_offset, p, packed_size);
-        return pixel_type::from_value(v);
     }
     GFX_FORCE_INLINE static void store(uint8_t* p, pixel_type px) {
         if constexpr (packed_size == 2 && sizeof(int_type) == 2) {
@@ -192,9 +194,10 @@ struct pixel_store final {
                 p[1] = uint8_t(v >> 8);
                 p[0] = uint8_t(v >> 16);
             }
-            return;
+        } else {
+            // (else, not fall-through: MSVC C4702)
+            memcpy(p, ((const uint8_t*)&px.value) + value_byte_offset, packed_size);
         }
-        memcpy(p, ((const uint8_t*)&px.value) + value_byte_offset, packed_size);
     }
     static pixel_type read(const uint8_t* base, size_t bitpos) {
         if constexpr (PixelType::byte_aligned) {
@@ -334,85 +337,142 @@ struct pixel_proxy final {
     }
     /// Copies the pixel (not the reference), so `a[i] = a[j]` works.
     pixel_proxy& operator=(const pixel_proxy& rhs) { return *this = static_cast<pixel_type>(rhs); }
+    /// Swaps the two pixels the proxies refer to (for std::sort and friends).
+    friend void swap(pixel_proxy a, pixel_proxy b) {
+        const pixel_type t = a;
+        a = static_cast<pixel_type>(b);
+        b = t;
+    }
 };
 
 /// A random access iterator over a bitmap's pixels, left to right, top to bottom.
 /// Byte is uint8_t for a mutable iterator (dereferences to a pixel_proxy) or
 /// const uint8_t for a read-only one (dereferences to a pixel by value).
+/// Stepping by one tracks the column and row, so a walk over the pixels does
+/// no division; only random jumps (+=, []) divide by the width.
 template <typename PixelType, typename Byte>
-class basic_pixel_iterator final {
+class basic_pixel_iterator final
+    : public random_access_iterator_base<basic_pixel_iterator<PixelType, Byte>, PixelType,
+                                         conditional_t<is_const_v<Byte>, PixelType, pixel_proxy<PixelType>>> {
+    using base = random_access_iterator_base<basic_pixel_iterator<PixelType, Byte>, PixelType,
+                                             conditional_t<is_const_v<Byte>, PixelType, pixel_proxy<PixelType>>>;
+    friend base;
     Byte* m_base;
     bitmap_layout m_layout;
-    size_t m_index;
-    static constexpr bool is_const = is_const_v<Byte>;
+    size_t m_index;    // y * width + x
+    size_t m_x;        // the column
+    size_t m_row_pos;  // the row's first bit
+
+    void seek(size_t index) {
+        m_index = index;
+        if (m_layout.width) {
+            const size_t y = index / m_layout.width;
+            m_x = index - y * m_layout.width;
+            m_row_pos = y * m_layout.stride_bits;
+        } else {
+            m_x = m_row_pos = 0;
+        }
+    }
 
    public:
-    /// The pixel type.
-    using value_type = PixelType;
-    /// Signed distance between iterators.
-    using difference_type = ptrdiff_t;
-    /// A pixel_proxy for mutable iterators, a pixel for read-only ones.
-    using reference = conditional_t<is_const, PixelType, pixel_proxy<PixelType>>;
-    /// Not provided: pixels have no addressable object.
-    using pointer = void;
-
     /// Constructs an iterator at index over memory with the given layout.
-    basic_pixel_iterator(Byte* base, bitmap_layout layout, size_t index) : m_base(base), m_layout(layout), m_index(index) {}
+    basic_pixel_iterator(Byte* base, bitmap_layout layout, size_t index) : m_base(base), m_layout(layout) { seek(index); }
     /// The linear index (y * width + x).
     size_t index() const { return m_index; }
     /// The pixel at the current position.
-    reference operator*() const { return at(m_index); }
-    /// The pixel n positions away.
-    reference operator[](difference_type n) const { return at(size_t(difference_type(m_index) + n)); }
-    basic_pixel_iterator& operator++() { ++m_index; return *this; }
-    basic_pixel_iterator operator++(int) { auto t = *this; ++m_index; return t; }
-    basic_pixel_iterator& operator--() { --m_index; return *this; }
-    basic_pixel_iterator operator--(int) { auto t = *this; --m_index; return t; }
-    basic_pixel_iterator& operator+=(difference_type n) { m_index = size_t(difference_type(m_index) + n); return *this; }
-    basic_pixel_iterator& operator-=(difference_type n) { m_index = size_t(difference_type(m_index) - n); return *this; }
-    friend basic_pixel_iterator operator+(basic_pixel_iterator it, difference_type n) { return it += n; }
-    friend basic_pixel_iterator operator+(difference_type n, basic_pixel_iterator it) { return it += n; }
-    friend basic_pixel_iterator operator-(basic_pixel_iterator it, difference_type n) { return it -= n; }
-    friend difference_type operator-(const basic_pixel_iterator& a, const basic_pixel_iterator& b) { return difference_type(a.m_index) - difference_type(b.m_index); }
-    friend bool operator==(const basic_pixel_iterator& a, const basic_pixel_iterator& b) { return a.m_index == b.m_index; }
-    friend bool operator!=(const basic_pixel_iterator& a, const basic_pixel_iterator& b) { return a.m_index != b.m_index; }
-    friend bool operator<(const basic_pixel_iterator& a, const basic_pixel_iterator& b) { return a.m_index < b.m_index; }
-    friend bool operator>(const basic_pixel_iterator& a, const basic_pixel_iterator& b) { return a.m_index > b.m_index; }
-    friend bool operator<=(const basic_pixel_iterator& a, const basic_pixel_iterator& b) { return a.m_index <= b.m_index; }
-    friend bool operator>=(const basic_pixel_iterator& a, const basic_pixel_iterator& b) { return a.m_index >= b.m_index; }
-
-   private:
-    reference at(size_t i) const {
-        if constexpr (is_const) {
-            return pixel_store<PixelType>::read(m_base, m_layout.pos_index(i));
+    typename base::reference deref() const {
+        const size_t pos = m_row_pos + m_x * PixelType::bit_depth;
+        if constexpr (is_const_v<Byte>) {
+            return pixel_store<PixelType>::read(m_base, pos);
         } else {
-            return pixel_proxy<PixelType>{m_base, m_layout.pos_index(i)};
+            return pixel_proxy<PixelType>{m_base, pos};
+        }
+    }
+    /// Moves n pixels.
+    void advance(typename base::difference_type n) { seek(size_t(typename base::difference_type(m_index) + n)); }
+    /// The distance from this iterator to rhs.
+    typename base::difference_type distance_to(const basic_pixel_iterator& rhs) const {
+        return typename base::difference_type(rhs.m_index) - typename base::difference_type(m_index);
+    }
+    /// Steps to the next pixel, wrapping to the next row.
+    void increment() {
+        ++m_index;
+        if (++m_x == m_layout.width) {
+            m_x = 0;
+            m_row_pos += m_layout.stride_bits;
+        }
+    }
+    /// Steps to the previous pixel, wrapping to the previous row.
+    void decrement() {
+        --m_index;
+        if (m_x == 0) {
+            m_x = m_layout.width ? size_t(m_layout.width - 1) : 0;
+            m_row_pos -= m_layout.stride_bits;
+        } else {
+            --m_x;
         }
     }
 };
 
-/// A range of a bitmap's pixels, usable in a range-based for loop.
+/// A run of a bitmap's pixels (the whole bitmap, or one row), usable in a
+/// range-based for loop and with standard algorithms.
 template <typename PixelType, typename Byte>
 class basic_pixel_range final {
     Byte* m_base;
     bitmap_layout m_layout;
+    size_t m_first;
     size_t m_size;
 
    public:
     /// The iterator type.
     using iterator = basic_pixel_iterator<PixelType, Byte>;
-    /// Constructs a range of size pixels over memory with the given layout.
-    basic_pixel_range(Byte* base, bitmap_layout layout, size_t size) : m_base(base), m_layout(layout), m_size(size) {}
+    /// Constructs a range of size pixels from linear index first.
+    basic_pixel_range(Byte* base, bitmap_layout layout, size_t size, size_t first = 0)
+        : m_base(base), m_layout(layout), m_first(first), m_size(size) {}
     /// The first pixel.
-    iterator begin() const { return iterator(m_base, m_layout, 0); }
+    iterator begin() const { return iterator(m_base, m_layout, m_first); }
     /// One past the last pixel.
-    iterator end() const { return iterator(m_base, m_layout, m_size); }
+    iterator end() const { return iterator(m_base, m_layout, m_first + m_size); }
     /// The number of pixels.
     size_t size() const { return m_size; }
-    /// The pixel at linear index i.
-    typename iterator::reference operator[](size_t i) const { return *iterator(m_base, m_layout, i); }
+    /// True if there are no pixels.
+    bool empty() const { return m_size == 0; }
+    /// The pixel at index i within the range. Not bounds checked.
+    typename iterator::reference operator[](size_t i) const { return *iterator(m_base, m_layout, m_first + i); }
 };
 
+/// A random access iterator over a bitmap's rows, top to bottom. Each row is
+/// a basic_pixel_range (by value).
+template <typename PixelType, typename Byte>
+class basic_row_iterator final
+    : public random_access_iterator_base<basic_row_iterator<PixelType, Byte>, basic_pixel_range<PixelType, Byte>,
+                                         basic_pixel_range<PixelType, Byte>> {
+    using base = random_access_iterator_base<basic_row_iterator<PixelType, Byte>, basic_pixel_range<PixelType, Byte>,
+                                             basic_pixel_range<PixelType, Byte>>;
+    friend base;
+    Byte* m_base;
+    bitmap_layout m_layout;
+    size_t m_y;
+
+   public:
+    /// Constructs an iterator at row y over memory with the given layout.
+    basic_row_iterator(Byte* base, bitmap_layout layout, size_t y) : m_base(base), m_layout(layout), m_y(y) {}
+    /// The row index.
+    size_t y() const { return m_y; }
+    /// The current row's pixels.
+    typename base::reference deref() const {
+        return basic_pixel_range<PixelType, Byte>(m_base, m_layout, m_layout.width, m_y * m_layout.width);
+    }
+    /// Moves n rows.
+    void advance(typename base::difference_type n) { m_y = size_t(typename base::difference_type(m_y) + n); }
+    /// The distance from this iterator to rhs.
+    typename base::difference_type distance_to(const basic_row_iterator& rhs) const {
+        return typename base::difference_type(rhs.m_y) - typename base::difference_type(m_y);
+    }
+};
+/// A bitmap's rows, usable in a range-based for loop.
+template <typename PixelType, typename Byte>
+using basic_row_range = range<basic_row_iterator<PixelType, Byte>>;
 
 template <typename PixelType, typename PaletteType, size_t RowAlignment, typename Byte>
 class bitmap_core;
@@ -526,6 +586,11 @@ class bitmap_core {
     basic_pixel_range<pixel_type, const uint8_t> cpixels() const {
         return basic_pixel_range<pixel_type, const uint8_t>(m_begin, layout(), size_pixels());
     }
+    /// The rows, top to bottom, each a read-only range of its pixels.
+    basic_row_range<pixel_type, const uint8_t> crows() const {
+        return basic_row_range<pixel_type, const uint8_t>(basic_row_iterator<pixel_type, const uint8_t>(m_begin, layout(), 0),
+                                                          basic_row_iterator<pixel_type, const uint8_t>(m_begin, layout(), m_dimensions.height));
+    }
 
 
     /// The bytes needed for a bitmap of this type and size.
@@ -564,6 +629,8 @@ class const_bitmap final : public helpers::bitmap_core<PixelType, PaletteType, R
         : base(dimensions, (const uint8_t*)buffer, palette) {}
     /// The pixels, read-only, left to right, top to bottom.
     helpers::basic_pixel_range<PixelType, const uint8_t> pixels() const { return this->cpixels(); }
+    /// The rows, top to bottom, each a read-only range of its pixels.
+    helpers::basic_row_range<PixelType, const uint8_t> rows() const { return this->crows(); }
     /// The pixel at linear index (y * width + x). Not bounds checked.
     PixelType operator[](size_t index) const {
         return helpers::pixel_store<PixelType>::read(this->m_begin, this->layout().pos_index(index));
@@ -644,6 +711,13 @@ class bitmap : public helpers::bitmap_core<PixelType, PaletteType, RowAlignment,
     }
     /// The pixels, read-only.
     helpers::basic_pixel_range<pixel_type, const uint8_t> pixels() const { return this->cpixels(); }
+    /// The rows, top to bottom, each a range of its pixels, writable through proxies.
+    helpers::basic_row_range<pixel_type, uint8_t> rows() {
+        using it = helpers::basic_row_iterator<pixel_type, uint8_t>;
+        return helpers::basic_row_range<pixel_type, uint8_t>(it(this->m_begin, this->layout(), 0), it(this->m_begin, this->layout(), this->m_dimensions.height));
+    }
+    /// The rows, read-only.
+    helpers::basic_row_range<pixel_type, const uint8_t> rows() const { return this->crows(); }
 
     /// Sets every bit of a rectangle to zero. The rectangle is cropped to the bitmap.
     gfx_result clear(const rect16& area) {

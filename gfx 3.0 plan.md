@@ -191,6 +191,8 @@ Bitmaps keep their 2.x role and features. They stay non-owning views, support an
 
 ## Allocation policy and allocators
 
+**Platforms:** nothing platform-specific appears in the public API, allocators included. To use a particular heap (a second RAM bank, external RAM, DMA memory), the app wraps that heap's functions in an `allocator`. Platform-specific code inside the library (an asm row blender for a common MCU, say) is fine when it is conditionally compiled with a portable fallback and invisible to callers.
+
 Nothing in gfx3 allocates unless the caller asks it to. Anything that needs scratch memory gets it from a cache object, and a cache is backed by either a caller buffer or an allocator.
 
 ### The allocator interface
@@ -209,9 +211,10 @@ allocator& default_allocator();   // malloc/realloc/free
 
 Passing the old size to `reallocate` and the size to `deallocate` lets pool and arena allocators skip a header on every block.
 
-Shipped allocators, none of which touch the heap after construction:
+Shipped allocators (`gfx_memory.hpp`). Each converts to `allocator&`, can't be copied, and returns null on failure:
 
-- **`arena_allocator`** is a bump pointer over a caller buffer, with `reset()` and no per-block free. It suits per-frame and per-draw scratch: flattening, stroking, rasterizer cells, glyph outlines.
+- **`arena_allocator`** is a bump pointer over a caller buffer, with `reset()`, `save()`/`rewind()` and no per-block free except the newest block. The newest block grows and shrinks in place. It suits per-frame and per-draw scratch: flattening, stroking, rasterizer cells, glyph outlines.
+- **`chunked_arena_allocator`** is an arena that takes chunks from a backing `allocator` (a heap, usually), optionally starting in a caller buffer. Blocks never move. The newest block grows in place while its chunk has room; a block alone in its chunk grows by reallocating the chunk through the backing allocator, so a heap can extend it without fragmenting. It suits work of unknown size, such as decoding a downloaded image.
 - **`fixed_pool_allocator<BlockSize, Count>`** holds same-size blocks on a free list in static storage. It suits long-lived objects of one size, such as glyph cache entries.
 - **`buffer_allocator`** is a single-shot allocator over one buffer. It fails if a second live block is requested.
 
@@ -416,7 +419,7 @@ Each phase ends with green tests in `gfx3_test` on your Windows machine and on L
 
 0. **Harness (done).** Bare CMake project with `gfx/` as its own subproject (target `htcw_gfx`), fetching `htcw_io` 1.4.9 and with it `htcw_bits` 1.4.7. It has a heap-free `TEST`/`CHECK` runner and a gfx-independent `.bmp` writer for output images. It builds warning-free under `-Wall -Wextra` on gcc and clang. MSVC uses `/W4 /Zc:__cplusplus`, which still needs a first run on your machine.
 1. **Core, positioning, pixel, palette, bitmap (done: 19 tests, 226 checks, clean on gcc and clang).** Covers everything in the Phase 1 design section. *Exit:* the pinned-layout table passes, and `clear`, `fill` and `point` pass at every listed bit depth and endianness, with output images.
-2. **Allocators and cache.** `allocator`, `arena_allocator`, `fixed_pool_allocator`, `buffer_allocator` and `draw_cache`. *Exit:* unit tests, including exhaustion behavior.
+2. **Allocators and cache (allocators done, session 4; `draw_cache` not started).** `gfx_memory.hpp`: `arena_allocator`, `chunked_arena_allocator`, `fixed_pool_allocator`, `buffer_allocator`, plus `reallocate_or_copy` and the `*_array` helpers. *Exit:* unit tests, including exhaustion behavior (done for the allocators), then `draw_cache`.
 3. **Fast draws (done except blits: 17 tests, about 9,600 checks, plus 5 `gfx_math` tests; clean on gcc, clang -Wpedantic, ASan/UBSan, `GFX_NO_FLOATING_POINT`, -Wconversion and MSVC /W4).** `fast_point`, `fast_line`, `fast_rectangle`, `fast_filled_rectangle`, `fast_ellipse`, `fast_filled_ellipse`, `fast_arc`, `fast_filled_arc`, `fast_rounded_rectangle`, `fast_filled_rounded_rectangle`, `fast_polygon`, `fast_polyline` and `fast_filled_polygon` work on any draw destination, including surfaces. Every pixel is written once, so translucent colors never double-blend, and a clipped draw matches the unclipped one inside the clip.
    - Arcs take start and end angles in whole degrees, like 2.x `aa_arc`: 0 is east and they sweep clockwise. A sweep of 0 or less draws nothing; 360 or more draws the whole ellipse.
    - On an ellipse the angles are parametric, as in SVG and canvas.

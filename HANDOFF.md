@@ -1,4 +1,4 @@
-# gfx 3.0 handoff (2026-12-18, sessions 2-3)
+# gfx 3.0 handoff (2026-12-18, sessions 2-4)
 
 Repo: `codewitch-honey-crisis/gfx3_test`, a bare CMake harness with the gfx3 library under `gfx/`.
 The plan doc is checked into the same repo. Read it first; it records the design decisions.
@@ -15,12 +15,12 @@ command to apply it from the gfx3_test folder) when files are removed.
 | 0 Harness | Done. |
 | 1 Core, positioning, pixel, color, palette, target, bitmap, surface | Done. |
 | 1b `gfx_math.hpp` | Done (this session). |
-| 2 Allocators + draw_cache | Not started (deferred). |
+| 2 Allocators + draw_cache | Allocators done (session 4, `gfx_memory.hpp`). `draw_cache` not started. |
 | 3a `draw::fast_*` | Done except blits: arcs landed this session. |
 | 3b Common rasterizer, paints, AA draws, path_builder, fonts, images | Not started. |
 | Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop and ESP32, with collatable CSV (session 3). |
 
-Tests: 41 tests, 12,234 checks, 0 failures. The gfx headers have no warnings on:
+Tests: 67 tests, 191,116 checks, 0 failures (session 4). The gfx headers have no warnings on:
 - gcc Release
 - clang -Wpedantic
 - ASan/UBSan
@@ -28,8 +28,10 @@ Tests: 41 tests, 12,234 checks, 0 failures. The gfx headers have no warnings on:
 - `-Wconversion -Wsign-conversion` on gcc and clang (the only warnings come from htcw_bits)
 - `GFX_STRICT`
 
-MSVC was clean on session 1's code. This session's code hasn't been built on MSVC yet. C4146 was
-guarded against ahead of time (see Gotchas).
+Also `-m32` (gcc), and the headers parse for `arm-none-eabi` (Cortex-M0) with and without `GFX_NO_STL`.
+
+MSVC: the user's build of the session 3 code showed C4702 (unreachable code). Session 4 fixed the five
+causes (see Gotchas) but couldn't build on MSVC to confirm. Rebuild there first.
 
 ## Settled this session
 
@@ -140,11 +142,84 @@ Cause, confirmed with xtensa-lx106-elf-g++: `pixel_store::load/store` used `memc
 - **Ellipse outline:** the per-row cost is the inset's 32-bit divide plus two runs. A midpoint-style incremental `s` would drop the divide.
 - **Arc outline:** binary searches with 64-bit cross products. Narrow them to 32 bits when W and H are at most 1024 (directions at Q10).
 
+## Session 4
+
+**Rule from the user:** gfx is platform-agnostic, geared to embedded; ESP32 is only where it's tested most.
+Nothing platform-specific in the public API, allocators included. Inside the library, conditionally
+compiled platform code (an asm row blender for a major MCU) is fine with a portable fallback. Arduino
+specifics are being dropped for 3.
+
+**MSVC C4702 fixes:** code after a returning `if constexpr` branch in `convert_channel_depth`, `channel8`,
+`pixel_store::load`/`store`, and `copy_impl`'s double return. All are `else` branches or a single return now.
+gfx_pixel.hpp:413 (the default constructor) was the same dead `load()` tail seen through inlining.
+
+**Channel shifts at -Os:** the per-channel folds used `shift_of(i++)`, a runtime call to
+`channel_shift()` (a loop) that `-Os` doesn't fold. Arduino-ESP32 and IDF build at `-Os`. The folds now
+count a shift down: `size_t s = bit_depth; ... (s -= ChannelTraits::bit_depth)`. `blend8` went from 92
+to 64 instructions on M0, and from 63 to 37 on M4. `shift_of` is gone.
+
+**64-bit audit (pixel hot paths are 32-bit now).** `math::fx_mul<16, uint32_t>` widens to 64 bits, so
+code that looked 32-bit did `__aeabi_lmul` on M0. Changes:
+- `math::fx_mul_narrow<Frac, T>`: multiplies in T itself; the caller guarantees a*b + half fits.
+  Q16 one (65536) times anything under 65536 fits in 32 bits.
+- `channel_to_fp16_t` / `fp16_to_channel` pick 32-bit math per channel at compile time (channels up
+  to 16 bits). 0-255 channels use `v*257 + (v>>7)`, exact.
+- Opaque-background "over" in `convert(src, bg)`: Q15 weights summing to exactly 2^15, 32-bit, within
+  one 8-bit step of the old result (0.1% of cases differ). The translucent background branch's weight
+  uses `fx_mul_narrow`.
+- `blend_channel` on channels of 8 bits or fewer: `(y + 1 + (y >> 8)) >> 8` replaces `/255`, exact for y up to 65152.
+- Gray from RGB: Q15 luma weights (9798 + 19235 + 3735 = 32768).
+- `put_clamped` compares in 32 bits unless the input or channel is wider; premultiply and
+  diffuse are 32-bit for channels up to 16 (resp. 30) bits. Premultiply amounts past the channel's
+  scale count as the scale (they used to wrap).
+- `diff8_channel` on 0-255 channels is the value (no divide).
+- **Result on M0 for convert/blend/premultiply/diff:** no `__aeabi_lmul` or `uldivmod` left. The
+  remaining `uidiv`s are constant divisors (31, 63) that M0 can't turn into multiplies; M3/M4,
+  Xtensa and RISC-V turn them into `umull` at -O2. YUV/YCbCr/HSV/HSL/CMYK conversions are still
+  64-bit (cold paths).
+- **Widening full-range channels repeats the bits** (5/6-bit to 8-bit, say) instead of dividing by 31
+  or 63; the user approved the trade. It's one step of the *wider* channel off the exact rescale for
+  4 of 32 and 10 of 64 values; exact at 0 and full scale, monotonic, and narrowing back is lossless
+  (`pixel_widen_by_replication` checks all three). 565 to 888 has no calls on M0 at -Os now.
+- **Desktop bench:** `convert rgb888 to rgb565` 1.27×, `convert rgba8888 over rgb565` 1.39×. `sram
+  filled ellipse 120x40 alpha` read 0.87× in the bench binary, but callgrind shows identical
+  instruction counts for that draw in a standalone build: it's code placement after the inlining
+  changes. Watch it on the Core2.
+
+**Iterators (`gfx_core.hpp`):**
+- `random_access_iterator_base<Derived, Value, Reference>`: CRTP, all operators from `deref()`,
+  `advance(n)`, `distance_to(other)`, plus optional cheaper `increment()`/`decrement()`.
+- `index_iterator<Fn>` (element i is fn(i)), `range<It>`, and `array_view<T>` (pointer + count,
+  plain pointer iterators, `subview`).
+- STL interop: when `<iterator>` exists and `GFX_NO_STL` isn't defined, iterators get
+  `iterator_category` (`GFX_STL_ITERATORS`). Compile time only. Proxy iterators work with `std::sort`
+  via `swap(pixel_proxy, pixel_proxy)`.
+- `basic_path` is an `array_view<PointT>` now (same API).
+- The bitmap pixel iterator steps by tracking x and the row's bit position; it used to do
+  `i % width`, `i / width` per pixel. Only random jumps divide.
+- New: `bitmap.rows()` / `crows()` (each row a `basic_pixel_range`), `palette_entries(pal)` for any
+  palette (the range points at the palette, which must outlive it),
+  `rect.split(r, array_view<rectx>)`.
+
+**Allocators (`gfx_memory.hpp`, included by gfx.hpp):** `arena_allocator`, `chunked_arena_allocator`,
+`fixed_pool_allocator<BlockSize, Count, Align>`, `buffer_allocator`, plus `reallocate_or_copy`,
+`allocate_array`, `reallocate_array`, `deallocate_array`. Each converts to `allocator&`, is
+non-copyable, and returns null on failure.
+- `chunked_arena_allocator(backing, chunk_size, first_buffer, first_size)`: the user's "arena that
+  calls out to the platform heap's realloc". Blocks never move except through `reallocate` itself.
+  The newest block grows in place while its chunk has room. A block alone in its chunk grows by
+  reallocating the chunk through the backing allocator, with 1.5× headroom (one growing array
+  stays in one chunk). Otherwise the block is copied to fresh space. Freeing a block that was alone
+  in its chunk returns the chunk; each chunk remembers where the previous one's free space began.
+- `max_align` is `alignof(::max_align_t)`; on MSVC `2 * sizeof(void*)`; `GFX_MAX_ALIGN` overrides it.
+  A probe struct gave 4 on i386, which is why.
+- `default_allocator()` now fails alignments above `max_align` (it used to ignore `align`).
+
 ## Next steps
 
-1. Rebuild on MSVC (tests and both bench programs) and fix anything it reports. Build the ESP32 bench envs and run gfx2 and gfx3 on a board.
+1. Rebuild on MSVC (tests and both bench programs) and fix anything it reports (C4702 especially). Build the ESP32 bench envs and run gfx2 and gfx3 on a board.
 2. Run the Core2 envs again for the new copy cases. RGBA8888-over-565 copies are about at parity on desktop; 2.x has a hand-written loop for that pair, so watch it on the device.
-3. Phase 2: the allocator implementations and `draw_cache`.
+3. Phase 2: `draw_cache` (the allocators are done). Then the texture and gradient APIs, which the user wants next.
 4. Common cell rasterizer, solid paint and compositor (565 fast paths), then the AA integer overloads, then paints. Use `math::fixed` and the `fx_` functions there; don't add new local fixed-point helpers.
 5. Update the plan doc's phase list as phases land.
 
@@ -177,6 +252,10 @@ Cause, confirmed with xtensa-lx106-elf-g++: `pixel_store::load/store` used `memc
 ## Gotchas
 
 - **MSVC compiles both branches of an `if constexpr`** in a non-template member of a class template. Guard type-dependent code with `if constexpr` inside the function body, or use always-valid indices.
+- **MSVC C4702:** code after an `if constexpr` branch that always returns is "unreachable" in that instantiation. Put it in an `else`, or end with one shared return.
+- **`fx_mul<Frac, uint32_t>` is a 64-bit multiply.** Use `fx_mul_narrow` when the product fits. Check hot paths with `arm-none-eabi-g++ -mcpu=cortex-m0 -Os -S` and grep for `__aeabi_lmul` / `uldivmod`.
+- **Fold expressions:** don't pass a runtime counter (`i++`) to a constexpr helper; `-Os` won't fold it. Count a local down instead.
+- **gcc's fortify check** follows pointer provenance through `base + (p - base)`. In the pool, the block is addressed by index.
 - **MSVC C4146:** don't negate a value that might be unsigned, even in a branch that can't run. `math::abs`/`round_div` branch on `helpers::is_signed_v` with `if constexpr`.
 - **Left shift of a negative value is undefined in C++17.** Multiply by `(1 << n)` instead; `fx_from_int`, `fx_rescale` and `fx_div` do.
 - **Avoid the names `min`/`max` in headers:** Windows defines them as macros.
@@ -189,5 +268,6 @@ Cause, confirmed with xtensa-lx106-elf-g++: `pixel_store::load/store` used `memc
   - Doc comments on every public API.
   - Copy by default, with `_in_place` variants.
   - Stack is precious, and so is flash; no dynamic allocation in draw code.
-  - No 64-bit divides on hot paths.
+  - No 64-bit divides on hot paths, and no 64-bit multiplies either where 32 bits will do.
+  - Platform-agnostic public API (see Session 4).
   - Ask clarifying questions before big changes.

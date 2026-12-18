@@ -328,6 +328,30 @@ struct palette_none final {
     }
 };
 
+namespace helpers {
+// a palette's color at an index, for index_iterator
+template <typename Palette>
+struct palette_entry_fn final {
+    const Palette* palette;
+    typename Palette::mapped_pixel_type operator()(size_t i) const {
+        typename Palette::mapped_pixel_type c;
+        if (palette->map(index_pixel<typename Palette::pixel_type>(i), &c) != gfx_result::success) c = typename Palette::mapped_pixel_type();
+        return c;
+    }
+};
+}  // namespace helpers
+
+/// The colors of any palette, index 0 first, usable in a range-based for loop
+/// and with standard algorithms. Read-only: each color comes from map().
+/// The palette must outlive the range.
+/// @param palette the palette
+template <typename Palette>
+range<index_iterator<helpers::palette_entry_fn<Palette>>> palette_entries(const Palette& palette) {
+    using it = index_iterator<helpers::palette_entry_fn<Palette>>;
+    const helpers::palette_entry_fn<Palette> fn{&palette};
+    return range<it>(it(fn, 0), it(fn, Palette::size));
+}
+
 // ---------------------------------------------------------------------------
 // conversions through a target's palette. A "target" is anything with a
 // pixel_type, a palette_type and a palette() accessor (bitmaps, displays).

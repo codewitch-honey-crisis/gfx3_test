@@ -37,6 +37,14 @@
 #endif
 #include <htcw_bits.hpp>
 #include <io_stream.hpp>
+#ifndef GFX_NO_STL
+#ifdef __has_include
+#if __has_include(<iterator>)
+#include <iterator>
+#define GFX_STL_ITERATORS 1
+#endif
+#endif
+#endif
 
 // Define GFX_NO_FLOATING_POINT to compile out every public float API
 // (float channel accessors, pointf/rectf/pathf, and later matrix,
@@ -45,6 +53,11 @@
 // Define GFX_STRICT to make every ignored gfx_result a compiler warning.
 // Without it, only calls that can realistically fail at runtime (those that
 // allocate or do I/O) are [[nodiscard]].
+//
+// Iterators work with the standard library's algorithms (std::sort,
+// std::find, ...) when <iterator> is available: they then carry
+// iterator_category. It costs compile time only, no code. Define
+// GFX_NO_STL to leave <iterator> out.
 #ifdef GFX_STRICT
 #define GFX_RESULT_NODISCARD [[nodiscard]]
 #else
@@ -151,7 +164,8 @@ struct allocator final {
     /// Passed as the first argument to each function.
     void* state;
 };
-/// The heap allocator (malloc, realloc and free).
+/// The heap allocator (malloc, realloc and free). Alignments above what malloc
+/// guarantees (max_align in gfx_memory.hpp) fail.
 allocator& default_allocator();
 
 namespace helpers {
@@ -185,6 +199,9 @@ template <typename T> using type_identity_t = typename type_identity<T>::type;
 template <typename T> struct remove_reference { using type = T; };
 template <typename T> struct remove_reference<T&> { using type = T; };
 template <typename T> struct remove_reference<T&&> { using type = T; };
+// an expression of type Fn& for decltype, like std::declval (never called)
+template <typename Fn>
+Fn& declval_fn() noexcept;
 template <typename T>
 constexpr typename remove_reference<T>::type&& gfx_move(T&& arg) noexcept {
     return static_cast<typename remove_reference<T>::type&&>(arg);
@@ -205,5 +222,196 @@ constexpr inline IntType swap_bytes(IntType value) {
     return result;
 }
 }  // namespace helpers
+
+// ---------------------------------------------------------------------------
+// iterators and ranges
+
+/// The base of gfx's random access iterators. It supplies every operator
+/// (*, [], ++, --, +=, -=, +, -, comparisons) from three members the derived
+/// class defines, public or with this base as a friend:
+///
+///     reference deref() const;                      // the current element
+///     void advance(difference_type n);              // move n elements
+///     difference_type distance_to(const Derived&) const;  // other - this
+///
+/// A derived class may also define increment() and decrement() when a step
+/// of one is cheaper than advance(1) (a bitmap iterator steps without
+/// dividing, say). Reference may be a proxy or a value: such iterators still
+/// work with most standard algorithms, as std::vector<bool>'s do.
+/// @tparam Derived the iterator class (CRTP)
+/// @tparam Value the element type
+/// @tparam Reference what dereferencing returns
+template <typename Derived, typename Value, typename Reference = Value&>
+class random_access_iterator_base {
+   public:
+    /// The element type, without const.
+    using value_type = typename helpers::remove_const<Value>::type;
+    /// Signed distance between iterators.
+    using difference_type = ptrdiff_t;
+    /// What dereferencing returns.
+    using reference = Reference;
+    /// Not provided (elements may have no address).
+    using pointer = void;
+#ifdef GFX_STL_ITERATORS
+    /// The standard category, when <iterator> is available.
+    using iterator_category = std::random_access_iterator_tag;
+#endif
+    /// The current element.
+    constexpr reference operator*() const { return self().deref(); }
+    /// The element n positions away.
+    constexpr reference operator[](difference_type n) const {
+        Derived t = self();
+        t.advance(n);
+        return t.deref();
+    }
+    /// Steps forward one element.
+    constexpr Derived& operator++() {
+        self().increment();
+        return self();
+    }
+    /// Steps forward one element, returning the old position.
+    constexpr Derived operator++(int) {
+        Derived t = self();
+        self().increment();
+        return t;
+    }
+    /// Steps back one element.
+    constexpr Derived& operator--() {
+        self().decrement();
+        return self();
+    }
+    /// Steps back one element, returning the old position.
+    constexpr Derived operator--(int) {
+        Derived t = self();
+        self().decrement();
+        return t;
+    }
+    /// Moves n elements.
+    constexpr Derived& operator+=(difference_type n) {
+        self().advance(n);
+        return self();
+    }
+    /// Moves -n elements.
+    constexpr Derived& operator-=(difference_type n) {
+        self().advance(-n);
+        return self();
+    }
+    /// An iterator n elements on.
+    friend constexpr Derived operator+(Derived it, difference_type n) { return it += n; }
+    /// An iterator n elements on.
+    friend constexpr Derived operator+(difference_type n, Derived it) { return it += n; }
+    /// An iterator n elements back.
+    friend constexpr Derived operator-(Derived it, difference_type n) { return it -= n; }
+    /// The number of elements from b to a.
+    friend constexpr difference_type operator-(const Derived& a, const Derived& b) { return b.distance_to(a); }
+    friend constexpr bool operator==(const Derived& a, const Derived& b) { return a.distance_to(b) == 0; }
+    friend constexpr bool operator!=(const Derived& a, const Derived& b) { return a.distance_to(b) != 0; }
+    friend constexpr bool operator<(const Derived& a, const Derived& b) { return a.distance_to(b) > 0; }
+    friend constexpr bool operator>(const Derived& a, const Derived& b) { return a.distance_to(b) < 0; }
+    friend constexpr bool operator<=(const Derived& a, const Derived& b) { return a.distance_to(b) >= 0; }
+    friend constexpr bool operator>=(const Derived& a, const Derived& b) { return a.distance_to(b) <= 0; }
+
+   protected:
+    // defaults; a derived class's own increment()/decrement() hide these
+    constexpr void increment() { self().advance(1); }
+    constexpr void decrement() { self().advance(-1); }
+
+   private:
+    constexpr Derived& self() { return static_cast<Derived&>(*this); }
+    constexpr const Derived& self() const { return static_cast<const Derived&>(*this); }
+};
+
+/// A random access iterator over an index: element i is fn(i). For elements
+/// that are computed rather than stored (a palette's colors, say).
+/// @tparam Fn a callable taking size_t; what it returns is the element
+template <typename Fn>
+class index_iterator final : public random_access_iterator_base<index_iterator<Fn>, decltype(helpers::declval_fn<Fn>()(size_t(0))),
+                                                                decltype(helpers::declval_fn<Fn>()(size_t(0)))> {
+    using base = random_access_iterator_base<index_iterator<Fn>, decltype(helpers::declval_fn<Fn>()(size_t(0))), decltype(helpers::declval_fn<Fn>()(size_t(0)))>;
+    friend base;
+    Fn m_fn;
+    size_t m_index;
+
+   public:
+    /// Constructs an iterator at index.
+    constexpr index_iterator(Fn fn, size_t index) : m_fn(fn), m_index(index) {}
+    /// The current index.
+    constexpr size_t index() const { return m_index; }
+    /// The current element.
+    constexpr typename base::reference deref() const { return m_fn(m_index); }
+    /// Moves n elements.
+    constexpr void advance(typename base::difference_type n) { m_index = size_t(typename base::difference_type(m_index) + n); }
+    /// The distance from this iterator to rhs.
+    constexpr typename base::difference_type distance_to(const index_iterator& rhs) const {
+        return typename base::difference_type(rhs.m_index) - typename base::difference_type(m_index);
+    }
+};
+
+/// A pair of iterators, usable in a range-based for loop.
+/// @tparam It the iterator type
+template <typename It>
+class range final {
+    It m_first;
+    It m_last;
+
+   public:
+    /// The iterator type.
+    using iterator = It;
+    /// Constructs a range from first up to (not including) last.
+    constexpr range(It first, It last) : m_first(first), m_last(last) {}
+    /// The first element.
+    constexpr It begin() const { return m_first; }
+    /// One past the last element.
+    constexpr It end() const { return m_last; }
+    /// The number of elements (random access iterators only).
+    constexpr size_t size() const { return size_t(m_last - m_first); }
+    /// True if there are no elements.
+    constexpr bool empty() const { return !(m_first != m_last); }
+    /// The element at index i (random access iterators only). Not bounds checked.
+    constexpr decltype(auto) operator[](size_t i) const { return m_first[ptrdiff_t(i)]; }
+};
+
+/// A non-owning view of contiguous elements: a pointer and a count. Its
+/// iterators are plain pointers. T may be const for a read-only view.
+/// @tparam T the element type
+template <typename T>
+class array_view {
+    T* m_data;
+    size_t m_size;
+
+   public:
+    /// The element type, without const.
+    using value_type = typename helpers::remove_const<T>::type;
+    /// The iterator type (a pointer).
+    using iterator = T*;
+    /// Constructs an empty view.
+    constexpr array_view() : m_data(nullptr), m_size(0) {}
+    /// Constructs a view of size elements starting at data.
+    constexpr array_view(T* data, size_t size) : m_data(data), m_size(size) {}
+    /// Constructs a view of a whole array, taking its size from the array type.
+    template <size_t N>
+    constexpr array_view(T (&data)[N]) : m_data(data), m_size(N) {}
+    /// Converts a mutable view to a read-only one.
+    template <typename U = T, typename = helpers::enable_if_t<helpers::is_const<U>::value>>
+    constexpr array_view(const array_view<value_type>& rhs) : m_data(rhs.data()), m_size(rhs.size()) {}
+    /// The first element, or null when empty.
+    constexpr T* data() const { return m_data; }
+    /// The number of elements.
+    constexpr size_t size() const { return m_size; }
+    /// True if there are no elements.
+    constexpr bool empty() const { return m_size == 0; }
+    /// A pointer to the first element.
+    constexpr T* begin() const { return m_data; }
+    /// A pointer one past the last element.
+    constexpr T* end() const { return m_data + m_size; }
+    /// The element at index. Not bounds checked.
+    constexpr T& operator[](size_t index) const { return m_data[index]; }
+    /// count elements starting at offset, cut to what the view holds.
+    constexpr array_view subview(size_t offset, size_t count = size_t(-1)) const {
+        if (offset > m_size) offset = m_size;
+        if (count > m_size - offset) count = m_size - offset;
+        return array_view(m_data + offset, count);
+    }
+};
 }  // namespace gfx
 #endif

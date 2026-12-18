@@ -132,3 +132,14 @@ TEST(math_trig) {
     }
     CHECK(ok);
 }
+
+TEST(math_fx_mul_narrow) {
+    // same as fx_mul wherever the product fits the narrow type
+    for (uint32_t a = 0; a <= 65536u; a += 257) {
+        for (uint32_t b = 0; b < 65536u; b += 4099) {
+            CHECK_EQ((math::fx_mul_narrow<16, uint32_t>(a, b)), (math::fx_mul<16, uint32_t>(a, b)));
+        }
+    }
+    CHECK_EQ((math::fx_mul_narrow<16, uint32_t>(65536u, 65535u)), 65535u);  // the largest Q16 case that fits
+    static_assert(math::fx_mul_narrow<8, int32_t>(3 * 256, 128) == 3 * 128);
+}

@@ -214,3 +214,82 @@ TEST(palette_lookup) {
     gp.nearest(gsc_pixel<4>(11), &gi);
     CHECK_EQ(gi.value, 11);
 }
+
+// The 32-bit channel math (session 4) against the 64-bit formulas it
+// replaced: exact where it should be, within a step where it's documented.
+TEST(pixel_32bit_channel_math) {
+    using p8888 = rgba_pixel<32>;
+    using p565 = rgb_pixel<16>;
+    using ch8 = p8888::channel_by_index<0>;
+    using ch5 = p565::channel_by_index<0>;
+    using ch6 = p565::channel_by_index<1>;
+    // channel -> Q16: exact rounding, every value
+    for (uint32_t v = 0; v < 256; ++v) CHECK_EQ(helpers::channel_to_fp16_t<ch8>(v), uint32_t((uint64_t(v) * 65536u + 127u) / 255u));
+    for (uint32_t v = 0; v < 32; ++v) CHECK_EQ(helpers::channel_to_fp16_t<ch5>(v), uint32_t((uint64_t(v) * 65536u + 15u) / 31u));
+    for (uint32_t v = 0; v < 64; ++v) CHECK_EQ(helpers::channel_to_fp16_t<ch6>(v), uint32_t((uint64_t(v) * 65536u + 31u) / 63u));
+    // Q16 -> channel: same as the 64-bit multiply, including at and past 1.0
+    for (uint32_t n = 0; n <= 65536u; n += 7) {
+        CHECK_EQ(uint32_t(helpers::fp16_to_channel<ch8>(n)), uint32_t((uint64_t(n) * 255u + 32768u) >> 16));
+        CHECK_EQ(uint32_t(helpers::fp16_to_channel<ch5>(n)), uint32_t((uint64_t(n) * 31u + 32768u) >> 16));
+    }
+    CHECK_EQ(uint32_t(helpers::fp16_to_channel<ch8>(65536u)), 255u);
+    CHECK_EQ(uint32_t(helpers::fp16_to_channel<ch8>(70000u)), 255u);  // clamped, no overflow
+    // blend8 on 8-bit channels: the divide-free /255 matches the divide
+    for (uint32_t r = 0; r < 256; r += 3) {
+        for (uint32_t a = 0; a < 256; a += 5) {
+            for (uint32_t b = 0; b < 256; b += 17) {
+                const auto out = rgb_pixel<24>(uint8_t(a), 0, 0).blend8(rgb_pixel<24>(uint8_t(b), 0, 0), uint8_t(r));
+                const uint32_t want = (r == 255) ? a : (r == 0) ? b : (a * r + b * (255u - r) + 127u) / 255u;
+                CHECK_EQ(uint32_t(out.channel<0>()), want);
+            }
+        }
+    }
+    // opaque-background composite at Q15 weights: within a step of the exact "over"
+    for (uint32_t al = 1; al < 255; al += 2) {
+        for (uint32_t s = 0; s < 256; s += 15) {
+            for (uint32_t d = 0; d < 256; d += 15) {
+                const auto o = convert(p8888(uint8_t(s), uint8_t(s), uint8_t(s), uint8_t(al)), p8888(uint8_t(d), uint8_t(d), uint8_t(d), 255));
+                const int want = int((s * al + d * (255u - al) + 127u) / 255u);
+                const int got = int(o.channel<0>());
+                CHECK(got - want <= 1 && want - got <= 1);
+                CHECK_EQ(uint32_t(o.channel<3>()), 255u);
+            }
+        }
+    }
+    // gray at Q15 luma weights: white stays white, black stays black
+    CHECK_EQ(uint32_t(convert<gsc_pixel<8>>(rgb_pixel<24>(255, 255, 255)).channel<0>()), 255u);
+    CHECK_EQ(uint32_t(convert<gsc_pixel<8>>(rgb_pixel<24>(0, 0, 0)).channel<0>()), 0u);
+    // premultiply: 32-bit; an amount past the scale counts as the scale
+    CHECK_EQ(uint32_t(p8888(200, 100, 50, 255).premultiply(128).channel<0>()), 200u * 128u / 255u);
+    CHECK_EQ(uint32_t(p8888(200, 100, 50, 255).premultiply(uint64_t(1) << 40).channel<0>()), 200u);
+    CHECK_EQ(uint32_t(p8888(100, 100, 50, 128).unpremultiply(128).channel<0>()), 199u);
+}
+
+// widening full-range channels repeats the bits: within one step of the exact
+// rescale, monotonic, exact at the ends, and narrowing back is lossless
+TEST(pixel_widen_by_replication) {
+    using p565 = rgb_pixel<16>;
+    using p888 = rgb_pixel<24>;
+    bool ok = true;
+    for (uint32_t r = 0; r < 32; ++r) {
+        for (uint32_t g = 0; g < 64; ++g) {
+            const p565 s{uint8_t(r), uint8_t(g), uint8_t(r)};
+            const p888 w = convert<p888>(s);
+            const int er = int((r * 255 + 15) / 31), eg = int((g * 255 + 31) / 63);
+            const int dr = int(w.channel<0>()) - er, dg = int(w.channel<1>()) - eg;
+            ok = ok && dr >= -1 && dr <= 1 && dg >= -1 && dg <= 1;
+            ok = ok && convert<p565>(w) == s;  // round trip
+        }
+    }
+    CHECK(ok);
+    CHECK(convert<p888>(p565(31, 63, 31)) == p888(255, 255, 255));
+    CHECK(convert<p888>(p565(0, 0, 0)) == p888(0, 0, 0));
+    uint32_t last = 0;
+    bool mono = true;
+    for (uint32_t g = 0; g < 64; ++g) {
+        const uint32_t v = convert<p888>(p565(0, uint8_t(g), 0)).channel<1>();
+        mono = mono && (g == 0 || v > last);
+        last = v;
+    }
+    CHECK(mono);
+}

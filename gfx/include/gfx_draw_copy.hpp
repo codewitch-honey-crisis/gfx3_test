@@ -317,7 +317,6 @@ gfx_result copy_impl(Destination& dst, const rect16& dr, const Source& src, cons
                 if (r != gfx_result::success) return r;
             }
         }
-        return gfx_result::success;
     } else if constexpr (can_blend) {
         // composite each pixel over the destination by its own alpha
         using tag = typename blend_tag<Destination>::type;
@@ -361,8 +360,9 @@ gfx_result copy_impl(Destination& dst, const rect16& dr, const Source& src, cons
                 if (r != gfx_result::success) return r;
             }
         }
-        return gfx_result::success;
     }
+    // one return for both branches above (a return in each left this one
+    // unreachable when can_blend: MSVC C4702)
     return gfx_result::success;
 }
 }  // namespace helpers

@@ -185,6 +185,15 @@ constexpr T fx_mul(T a, T b) {
     const W p = W(a) * W(b);
     return T((p + (W(1) << (Frac - 1))) >> Frac);
 }
+/// a * b, both with Frac fraction bits, rounded, computed in T itself rather
+/// than a type twice as wide. The caller guarantees a * b + 2^(Frac-1) fits
+/// in T (two Q16 values of at most 1.0 and 65535/65536, say). On 32-bit MCUs
+/// this is one 32-bit multiply where fx_mul<Frac, uint32_t> is a 64-bit one
+/// (a library call on Cortex-M0).
+template <int Frac, typename T>
+constexpr T fx_mul_narrow(T a, T b) {
+    return T((a * b + (T(1) << (Frac - 1))) >> Frac);
+}
 /// a / b, both with Frac fraction bits, rounded. b must not be 0.
 template <int Frac, typename T>
 constexpr T fx_div(T a, T b) {
