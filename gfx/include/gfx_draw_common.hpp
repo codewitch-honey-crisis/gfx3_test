@@ -149,6 +149,107 @@ GFX_FORCE_INLINE uint32_t blend_alpha(const uint8_t* cov, int i, uint32_t alpha)
     return cov == nullptr ? alpha : div255(uint32_t(cov[i]) * alpha);
 }
 
+// Replaces each memory sample s of pixels [x, x + width) of row y with op(s)
+// (int_type in, int_type out). 2- and 4-byte pixels check their alignment
+// once per span, not once per pixel, and then step a word pointer: the run
+// paths are tight loops even when gcc doesn't inline them (-O2 on Xtensa).
+template <typename Destination, typename Op>
+GFX_FORCE_INLINE gfx_result for_each_sample(Destination& dst, int x, int y, int width, Op op) {
+    using P = typename Destination::pixel_type;
+    using I = typename P::int_type;
+    using store = pixel_store<P>;
+    constexpr size_t ps = P::packed_size;
+    int i = 0;
+    while (i < width) {
+        const gfx_span s = dst.span(point16(uint16_t(x + i), uint16_t(y)));
+        int n = int(s.length / ps);
+        if (s.data == nullptr || n == 0) return gfx_result::invalid_argument;  // outside the destination
+        if (n > width - i) n = width - i;
+        i += n;
+        uint8_t* d = s.data;
+        if constexpr (ps == 2 && sizeof(I) == 2) {
+            if ((uintptr_t(d) & 1) == 0) {
+                alias_u16* w = (alias_u16*)d;
+                for (alias_u16* const e = w + n; w != e; ++w) *w = uint16_t(op(I(*w)));
+                continue;
+            }
+        } else if constexpr (ps == 4 && sizeof(I) == 4) {
+            if ((uintptr_t(d) & 3) == 0) {
+                alias_u32* w = (alias_u32*)d;
+                for (alias_u32* const e = w + n; w != e; ++w) *w = uint32_t(op(I(*w)));
+                continue;
+            }
+        }
+        for (uint8_t* const e = d + size_t(n) * ps; d != e; d += ps) {
+            store::store(d, P::from_value(op(store::load(d).value)));
+        }
+    }
+    return gfx_result::success;
+}
+// One color at one alpha over a run, in place. blend(logical bg) returns the
+// logical result. The cache keys on the stored sample, so a run over one
+// background blends once and never byte-swaps on a hit. It starts out holding
+// the blend over px itself, so the loop has no "empty" state to test.
+template <typename Destination, typename Blend>
+GFX_FORCE_INLINE gfx_result blend_run_mem(Destination& dst, int x, int y, int width, typename Destination::pixel_type px, Blend blend) {
+    using P = typename Destination::pixel_type;
+    using I = typename P::int_type;
+    I cache_bg = px.value;
+    I cache_out = P::from_logical(I(blend(uint32_t(px.logical_value())))).value;
+    return for_each_sample(dst, x, y, width, [&](I s) {
+        if (s != cache_bg) {
+            cache_bg = s;
+            cache_out = P::from_logical(I(blend(uint32_t(P::from_value(s).logical_value())))).value;
+        }
+        return cache_out;
+    });
+}
+// Opaque px over a run (an alpha of 255 reaching a run path)
+template <typename Destination>
+GFX_FORCE_INLINE gfx_result store_run_mem(Destination& dst, int x, int y, int width, typename Destination::pixel_type px) {
+    using I = typename Destination::pixel_type::int_type;
+    const I v = px.value;
+    return for_each_sample(dst, x, y, width, [v](I) { return v; });
+}
+
+// one alpha (1..254, or 255 for opaque) over the whole run: the fast_*
+// translucent fills and the rasterizer's interior runs
+template <typename Destination>
+gfx_result blend_run_impl(blend_rgb565, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, uint8_t alpha) {
+    if (alpha >= 255) return store_run_mem(dst, x, y, width, px);
+    if (((uint32_t(alpha) + 4) >> 3) == 0) return gfx_result::success;  // under one 5-bit step
+    const uint32_t fl = uint32_t(px.logical_value()), a = alpha;
+    return blend_run_mem(dst, x, y, width, px, [fl, a](uint32_t bg) { return blend_rgb565_px(fl, bg, a); });
+}
+template <typename Destination>
+gfx_result blend_run_impl(blend_rgb888, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, uint8_t alpha) {
+    if (alpha >= 255) return store_run_mem(dst, x, y, width, px);
+    const uint32_t fg = uint32_t(px.logical_value()), a = alpha;
+    return blend_run_mem(dst, x, y, width, px, [fg, a](uint32_t bg) { return blend_rgb888_px(fg, bg, a); });
+}
+template <typename Destination>
+gfx_result blend_run_impl(blend_rgba8888, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, uint8_t alpha) {
+    using P = typename Destination::pixel_type;
+    const uint32_t fg = uint32_t(px.logical_value()) | 0xFFu, a = alpha;
+    const P opaque = P::from_logical(typename P::int_type(fg));
+    if (alpha >= 255) return store_run_mem(dst, x, y, width, opaque);
+    return blend_run_mem(dst, x, y, width, opaque, [fg, a](uint32_t bg) { return blend_rgba8888_px(fg, bg, a); });
+}
+template <typename Destination>
+gfx_result blend_run_impl(blend_gray8, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, uint8_t alpha) {
+    if (alpha >= 255) return store_run_mem(dst, x, y, width, px);
+    const uint32_t fg = uint32_t(px.logical_value()), a = alpha;
+    return blend_run_mem(dst, x, y, width, px, [fg, a](uint32_t bg) { return blend_gray8_px(fg, bg, a); });
+}
+// indexed and generic: per pixel through point() either way, so the coverage
+// path with no coverage is as good
+template <typename Destination, typename Tag>
+gfx_result blend_run_impl(Tag tag, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, uint8_t alpha) {
+    return blend_row_impl(tag, dst, x, y, width, px, nullptr, alpha);
+}
+
+// with a coverage array (or none, through the template above): the
+// anti-aliased edges
 template <typename Destination>
 gfx_result blend_row_impl(blend_rgb565, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
     using P = typename Destination::pixel_type;
@@ -313,7 +414,9 @@ gfx_result blend_row_impl(blend_generic, Destination& dst, int x, int y, int wid
 template <typename Destination>
 gfx_result blend_row(Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
     static_assert(is_draw_source_v<Destination>, "blending reads the destination: it must be a draw source too");
-    if (width <= 0 || (cov == nullptr && alpha == 0)) return gfx_result::success;
+    if (width <= 0 || alpha == 0) return gfx_result::success;
+    // decided once per row, so neither loop tests for coverage per pixel
+    if (cov == nullptr) return blend_run_impl(typename blend_tag<Destination>::type{}, dst, x, y, width, px, alpha);
     return blend_row_impl(typename blend_tag<Destination>::type{}, dst, x, y, width, px, cov, alpha);
 }
 

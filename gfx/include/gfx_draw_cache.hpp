@@ -148,11 +148,13 @@ class draw_cache {
 template <size_t Size>
 class static_draw_cache final : public draw_cache {
     static_assert(Size >= 64, "a draw cache needs at least 64 bytes to be useful");
-    alignas(max_align) uint8_t m_storage[Size];
+    // over-allocated rather than alignas: draw_cache aligns its buffer itself,
+    // and an alignas member padded the class (MSVC C4324). Same footprint.
+    uint8_t m_storage[Size + max_align - 1];
 
    public:
-    /// Constructs the cache over its own storage.
-    static_draw_cache() : draw_cache(m_storage, Size) {}
+    /// Constructs the cache over its own storage: Size bytes, aligned to max_align.
+    static_draw_cache() : draw_cache((void*)helpers::align_up(uintptr_t(m_storage), max_align), Size) {}
 };
 }  // namespace gfx
 #endif

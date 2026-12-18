@@ -1,4 +1,4 @@
-# gfx 3.0 handoff (2026-12-18, sessions 2-6)
+# gfx 3.0 handoff (2026-12-18, sessions 2-7)
 
 ## Repositories
 
@@ -40,32 +40,10 @@ What the cloud workspace allowed in session 5:
 | 5+ AA strokes, paints, path_builder, fonts, images | Not started. |
 | Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop, ESP32 and ESP8266 (ESP-01, sram group only), with collatable CSV. The user considers perf good for now (end of session 5). |
 
-Currently: [build] C:\Users\gazto\Documents\gfx3_test\gfx\include\gfx_draw_cache.hpp(151,1): warning C4324: 'gfx::static_draw_cache<256>': structure was padded due to alignment specifier [C:\Users\gazto\Documents\gfx3_test\build\gfx3_test.vcxproj]
-[build]   (compiling source file '../src/test_draw_raster.cpp')
-[build]       C:\Users\gazto\Documents\gfx3_test\gfx\include\gfx_draw_cache.hpp(151,1):
-[build]       the template instantiation context (the oldest one first) is
-[build]           C:\Users\gazto\Documents\gfx3_test\src\test_draw_raster.cpp(98,28):
-[build]           see reference to class template instantiation 'gfx::static_draw_cache<256>' being compiled
-[build]   
-[build] C:\Users\gazto\Documents\gfx3_test\gfx\include\gfx_draw_cache.hpp(151,1): warning C4324: 'gfx::static_draw_cache<64>': structure was padded due to alignment specifier [C:\Users\gazto\Documents\gfx3_test\build\gfx3_test.vcxproj]
-[build]   (compiling source file '../src/test_draw_raster.cpp')
-[build]       C:\Users\gazto\Documents\gfx3_test\gfx\include\gfx_draw_cache.hpp(151,1):
-[build]       the template instantiation context (the oldest one first) is
-[build]           C:\Users\gazto\Documents\gfx3_test\src\test_draw_raster.cpp(319,27):
-[build]           see reference to class template instantiation 'gfx::static_draw_cache<64>' being compiled
-[build]   
-
-And a performance regression on both the esp32 and esp32s3
-sram	filled rectangle 200x40 alpha		1.02 ms	1.60 ms	0.64x
-draw	filled rectangle 200x150 alpha		3.83 ms	5.98 ms	0.64x
-(still important, but of lesser import:)
-filled ellipse 200x150 alpha		3.26 ms	4.81 ms	0.68x
-sram	filled ellipse 120x40 alpha		564.1 us	792.4 us	0.71x
-
-We need to resolve all these above first.
+Session 7 fixed the two open items from session 6 (MSVC C4324 in `static_draw_cache`, and the ESP32/S3 translucent fill regression), pending a device rerun. See Session 7.
 
 
-Tests: 83 tests, 191,430 checks, 0 failures (session 6), in the normal build, with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, and as a 32-bit ESP8266-flavored build. `test_avr/run.sh`: 21 checks pass on an ATmega1284 in simavr. The gfx headers have no warnings on:
+Tests: 83 tests, 191,430 checks, 0 failures (sessions 6 and 7), in the normal build, with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, and as a 32-bit ESP8266-flavored build. `test_avr/run.sh`: 21 checks pass on an ATmega1284 in simavr. The gfx headers have no warnings on:
 - gcc Release
 - clang -Wpedantic
 - ASan/UBSan
@@ -326,6 +304,23 @@ non-copyable, and returns null on failure.
 
 Without a cache, big shapes band in 512 bytes (r100: 21 µs vs 11 µs cached). New cases are in the `aa` group of both programs; gfx2 adds canvas-only star fills under the same names.
 
+## Session 7
+
+**Translucent fill regression on ESP32 and S3 (0.91x to 0.64x of 2.x), found and fixed.**
+- **Cause:** session 6 gave `blend_row` two more callers (the rasterizer's `solid()` and `cover()`). At `-O2`, the ESP32 envs' level, gcc then stopped inlining the 565 `blend_row_impl` into `solid_writer`. It emitted an `.isra` clone with `cov` still a runtime argument, so every pixel of a `fast_*` translucent fill tested for coverage. x86 hides that (and the desktop bench is `-O3`, which clones on constants). In-order Xtensa doesn't. ESP-01 didn't regress because `BENCH_SRAM_ONLY` compiles the `aa` cases out, leaving one caller.
+- **Confirmed** by `nm` on the bench object at `-O2`: out of line with the `aa` cases, inlined without. Instruction counts per pixel (callgrind, `-O2`, the 200x40 alpha rectangle): session 5 18.4, session 6 28.6 (+55%, matching the device's 1.42x), now 8.5.
+- **Fix (`gfx_draw_common.hpp`):** `blend_row` picks a loop once per row. With no coverage it calls the new `blend_run_impl` (565, 888, 8888, gray8; indexed and generic forward to the coverage path, since they go through `point()` anyway). The run loops (`for_each_sample`, `blend_run_mem`, `store_run_mem`) hoist the alpha tests. They key the cache on the stored sample, so non-native 565 doesn't swap on a hit, and the cache starts holding the blend over the color itself, so there's no empty state. For 2- and 4-byte pixels they check alignment once per span and step a word pointer (`pixel_store` checks it per pixel). The coverage paths are unchanged.
+- **Desktop `-O3`:** alpha fills about 2.4x faster than session 6 (200x40 rectangle 6.9 to 2.7 us, 120x40 ellipse 3.9 to 1.8 us; 2.x is 9.2 and 5.8 us).
+- **Not yet confirmed on a device.** Rerun the sram and draw alpha cases on the Core2 and the S3.
+
+**S3 bench note:** the S3 env now has PSRAM on (`qio_opi`). Its gfx2 column in `matouchesps3_43_bench_new.md` matches the old file exactly, so gfx2 likely wasn't rerun with PSRAM. Rerun both libraries with the same env before comparing the `draw` group.
+
+**MSVC C4324 (`static_draw_cache`):** the `alignas(max_align)` member padded the class. The storage is now `Size + max_align - 1` plain bytes, and the constructor aligns the pointer and passes exactly `Size`, so `size()` is still `Size` (the `draw_cache_fixed` test pins it). Same footprint as the padding. Not built on MSVC here. `fixed_pool_allocator` and the raster's stack buffer also use `alignas` members, if MSVC flags those.
+
+**Checked:** both desktop builds, `-m32`, ASan/UBSan, clang `-Wpedantic -Wconversion -Wsign-conversion` and gcc `-Wconversion` (no header warnings), `GFX_NO_FLOATING_POINT`, AVR in simavr (21 passed).
+
+**Gotcha:** gcc at `-O2` doesn't clone functions for constant arguments (`-fipa-cp-clone` is `-O3`), so a constant `nullptr` reaching a shared helper is only folded when the helper is inlined. When a hot helper gains callers, pick the loop at its top, not per pixel.
+
 ## Next steps
 
 1. **Phase 4 remainder: shape generators as edge sources.** Ellipse, arc (pie) and rounded rectangle, generating edges on demand (no point array) and walked again per band. Then the AA `filled_ellipse`, `filled_rounded_rectangle` and `filled_arc` on `draw::rasterize`, benched against their 2.x `aa_` cases (the `aa` group's circle cases switch from polygons to the generator).
@@ -335,8 +330,8 @@ Without a cache, big shapes band in 512 bytes (r100: 21 µs vs 11 µs cached). N
 5. **Possible rasterizer perf work, if devices show it:** the per-row divides in `row()` (two `udivmod` per row an edge crosses cells in; M0 has no divide instruction), the estimate pre-pass for tiny shapes, and keeping a per-row insertion hint for right-to-left edges.
 
 When convenient, not blocking:
-- **Device runs:** the new `aa` cases on the Core2 and S3 (filled polygon/circle; the cache variant uses the heap), `gfx2-esp01_1m` / `gfx3-esp01_1m` (never collated yet), and the S3 with PSRAM enabled (`board_build.arduino.memory_type = qio_opi`, `-DBOARD_HAS_PSRAM`) to confirm the scroll fix. Rerun the Core2 if its "new" run predates session 4.
-- **Perf leftovers:** the quarter arc outline (0.71× on the Core2; walk only the quadrant's rows for `quad` sectors), translucent fills (0.92–0.99×), and the `convert rgba8888 over rgb565` regression on Xtensa (290 → 320 µs).
+- **Device runs (first):** the session 7 alpha fix on the Core2 and S3. Then the new `aa` cases on the Core2 and S3 (filled polygon/circle; the cache variant uses the heap), `gfx2-esp01_1m` / `gfx3-esp01_1m` (never collated yet), and the S3 with PSRAM enabled (`board_build.arduino.memory_type = qio_opi`, `-DBOARD_HAS_PSRAM`) to confirm the scroll fix. Rerun the Core2 if its "new" run predates session 4.
+- **Perf leftovers:** the quarter arc outline (0.71× on the Core2; walk only the quadrant's rows for `quad` sectors), translucent fills (session 7 rewrote that loop; recheck on the devices), and the `convert rgba8888 over rgb565` regression on Xtensa (290 → 320 µs).
 - **gfx 2.x:** `gfx2_ega_progmem_fix.patch` was handed to the user. If a fixed 2.x (2.11.10) is published, bump `[gfx2] lib_deps` in `bench/esp32/platformio.ini` and drop the EGA skip in `bench/src/bench_cases.hpp`. The plutovg stroker's out-of-memory bug was not patched, since gfx3 drops plutovg.
 - **htcw_io, when it's open for changes:** see the plan's "Notes for htcw_io" (64 KB limits in `const_buffer_stream`, move `progmem_stream` there, move text encoding there when fonts land).
 - **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC.
