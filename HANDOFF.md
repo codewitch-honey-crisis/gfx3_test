@@ -147,7 +147,7 @@ Cause, confirmed with xtensa-lx106-elf-g++: `pixel_store::load/store` used `memc
 **Rule from the user:** gfx is platform-agnostic, geared to embedded; ESP32 is only where it's tested most.
 Nothing platform-specific in the public API, allocators included. Inside the library, conditionally
 compiled platform code (an asm row blender for a major MCU) is fine with a portable fallback. Arduino
-specifics are being dropped for 3.
+specifics are being dropped for 3, with the exception of detecting and using PROGMEM as necessary. Anything that can come from a const_buffer_stream for example, might be PROGMEM on arduino platforms.
 
 **MSVC C4702 fixes:** code after a returning `if constexpr` branch in `convert_channel_depth`, `channel8`,
 `pixel_store::load`/`store`, and `copy_impl`'s double return. All are `else` branches or a single return now.
@@ -217,11 +217,12 @@ non-copyable, and returns null on failure.
 
 ## Next steps
 
-1. Rebuild on MSVC (tests and both bench programs) and fix anything it reports (C4702 especially). Build the ESP32 bench envs and run gfx2 and gfx3 on a board.
-2. Run the Core2 envs again for the new copy cases. RGBA8888-over-565 copies are about at parity on desktop; 2.x has a hand-written loop for that pair, so watch it on the device.
-3. Phase 2: `draw_cache` (the allocators are done). Then the texture and gradient APIs, which the user wants next.
-4. Common cell rasterizer, solid paint and compositor (565 fast paths), then the AA integer overloads, then paints. Use `math::fixed` and the `fx_` functions there; don't add new local fixed-point helpers.
-5. Update the plan doc's phase list as phases land.
+1. Review the benchmarks for the core2, old and new.
+2. Review to see if changes are needed for PROGMEM.
+3. Run the Core2 envs again for the new copy cases. RGBA8888-over-565 copies are about at parity on desktop; 2.x has a hand-written loop for that pair, so watch it on the device. (if it wasn't already covered in #1 above)
+4. Phase 2: `draw_cache` (the allocators are done). Then the texture and gradient APIs, which the user wants next. We need to talk about this. I want them basically adapted from vector, but i don't want floating point necessarily to be a requirement. Matrix might be a problem.
+5. Common cell rasterizer, solid paint and compositor (common pixel formats like rgb565 fast paths), then the AA integer overloads, then paints. Use `math::fixed` and the `fx_` functions there; don't add new local fixed-point helpers.
+6. Update the plan doc's phase list as phases land.
 
 ## draw::copy (session 3, round 5)
 
