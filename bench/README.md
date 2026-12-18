@@ -1,19 +1,29 @@
 # gfx_bench
 
-Times gfx 2.x against gfx3, and gfx3 on its own, on desktop and on ESP32. The output can be
-collated into one table.
+Times gfx 2.x against gfx3, and gfx3 on its own, on desktop and on ESP32.
 
-gfx 2.x (2.11.9, fetched) and gfx3 (this repository's `gfx/` folder, so always the working
-tree) both use the `gfx` namespace, so they can't link into one program. They build as
-separate programs from the same layout:
+**Quick start (desktop):**
+
+```
+cmake -S . -B build
+cmake --build build --config Release --target compare
+```
+
+That builds both programs, runs both, and prints the side-by-side table. The table is also saved as
+`build/out/bench.md`, and `collate.py` needs Python 3. Running one program alone measures one
+library only.
 
 | | gfx 2.x | gfx3 |
 | --- | --- | --- |
-| desktop project | `bench/` (CMakeLists.txt, src/main.cpp) | `bench/gfx3/` |
-| cases | `src/bench_cases.hpp` | `gfx3/src/bench_cases.hpp` |
+| program | `gfx2_bench` | `gfx3_bench` |
+| source | `src/` | `gfx3/src/` |
+| library | 2.11.9, fetched | this repository's `gfx/` (always the working tree) |
 | ESP32 envs | `gfx2-<board>` | `gfx3-<board>` |
 
-Both use `common/bench_report.hpp` (the timer and the report) and print the same rows.
+Why two programs: the libraries share the `gfx` namespace and the `htcw_gfx` CMake target name.
+So `gfx3_bench` is its own CMake project (`gfx3/`). The top-level project builds it as an external
+project in `build/gfx3/`, and you never configure it yourself. Both programs print the same rows
+(`common/bench_report.hpp`), and `collate.py` joins them.
 
 ## The cases
 
@@ -38,22 +48,22 @@ round (other load, the OS, an ISR) only adds time, so the fastest round is the s
 
 ## Desktop
 
-Run both programs from the same folder, so their CSVs and images land side by side in `out/`:
-
 ```
-cmake -S . -B build            && cmake --build build --config Release
-cmake -S gfx3 -B gfx3/build    && cmake --build gfx3/build --config Release
-build/gfx_bench                (Visual Studio: build\Release\gfx_bench.exe)
-gfx3/build/gfx3_bench          (Visual Studio: gfx3\build\Release\gfx3_bench.exe)
-python collate.py out/bench_gfx2.csv out/bench_gfx3.csv -o out/bench.md
+cmake -S . -B build
+cmake --build build --config Release                      builds gfx2_bench and gfx3_bench
+cmake --build build --config Release --target compare     runs both, then collate.py
 ```
 
-Optional arguments to either program: milliseconds per case (default 300), then a filter (only cases
-whose group or name contains it run, e.g. `gfx3_bench 300 fill`). Always time a Release build.
+- **Settings:** the `compare` target reads two cache variables. `BENCH_MS` is milliseconds per case (default 300). `BENCH_FILTER` keeps only cases whose group or name contains it. Example: `cmake -B build -DBENCH_FILTER=fill`, then build `compare` again.
+- **Release builds:** always time a Release build. With Visual Studio, pass `--config Release`.
+- **Output:** everything goes to `build/out/`:
+  - `bench_gfx2.csv` and `bench_gfx3.csv`
+  - `bench.md`, the joined table
+  - an image of every case drawn into the RGB565 bitmap (`gfx2_<case>.bmp`, `gfx3_<case>.bmp`), so the pairs can be checked by eye. The aa cases are saved as `_aa` and `_canvas`.
 
-Each program also saves an image of every case drawn into the RGB565 bitmap:
-`out/gfx2_<case>.bmp` and `out/gfx3_<case>.bmp`, so the pairs can be checked by eye. The aa
-cases are saved as `_aa` and `_canvas`.
+Either program also runs alone, with the same optional arguments: `gfx3_bench [ms [filter]]`.
+The programs are in `build/` and `build/gfx3/`, or `build/Release/` and `build/gfx3/Release/` with
+Visual Studio. Each writes into `out/` under the folder you run it from.
 
 ## ESP32 (PlatformIO, Arduino)
 

@@ -154,7 +154,7 @@ bool run_all(void* mem, Ctx& ctx, OnImage on_image) {
     {
         ctx.run("gfx3", "math isqrt x1024", "", [] {
             uint32_t acc = 0;
-            for (uint32_t i = 0; i < 1024; ++i) acc += math::isqrt(uint64_t(i) * 2654435761u);
+            for (uint32_t i = 0; i < 1024; ++i) acc += math::isqrt(uint64_t(i * 4194301u));  // below 2^32, as geometry is
             sink() = sink() + acc;
         });
         ctx.run("gfx3", "math fx_mul 16.16 x1024", "", [] {

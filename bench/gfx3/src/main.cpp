@@ -37,5 +37,8 @@ int main(int argc, char** argv) {
     if (!ok) return 1;
     const std::string csv = bench::write_csv(rep);
     printf("\nwrote %s\n", csv.empty() ? "(could not write the csv)" : csv.c_str());
+    if (!getenv("GFX_BENCH_COMPARE")) printf("This was %s only. To run both libraries and see them side by side:\n"
+           "  cmake --build <bench build folder> --config Release --target compare\n",
+           bench::k_lib);
     return 0;
 }

@@ -1,8 +1,10 @@
 #ifndef GFX_DRAW_COMMON_HPP
 #define GFX_DRAW_COMMON_HPP
 /// @file gfx_draw_common.hpp
-/// Shared machinery for the draw routines: clipping and writing a solid color
-/// to any draw destination. Integer only.
+/// Shared machinery for the draw routines: clipping, the row compositor that
+/// blends a color over destination pixels, and the solid-color run writer.
+/// Integer only.
+#include "gfx_bitmap.hpp"
 #include "gfx_palette.hpp"
 #include "gfx_target.hpp"
 
@@ -24,68 +26,367 @@ bool draw_clip(const Destination& dst, const srect16* clip, srect16* out) {
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// compositing: blending a color over pixels already in a destination
+
+// t / 255 rounded, for t <= 65535 + 127 (a product of two 8-bit values)
+GFX_FORCE_INLINE uint32_t div255(uint32_t t) {
+    t += 128;
+    return (t + (t >> 8)) >> 8;
+}
+// each byte of x times a / 255, rounded
+GFX_FORCE_INLINE uint32_t byte_mul32(uint32_t x, uint32_t a) {
+    uint32_t t = (x & 0xff00ffu) * a;
+    t = (t + ((t >> 8) & 0xff00ffu) + 0x800080u) >> 8;
+    t &= 0xff00ffu;
+    x = ((x >> 8) & 0xff00ffu) * a;
+    x = (x + ((x >> 8) & 0xff00ffu) + 0x800080u);
+    x &= 0xff00ff00u;
+    return x | t;
+}
+// Porter-Duff "over" for straight (not premultiplied) rgba8888 held as
+// R<<24|G<<16|B<<8|A. fg has A = 255 and a is its effective alpha (1..254).
+// An opaque destination is the plain lerp; a transparent one takes the color
+// with alpha a; anything else is the full composite (32-bit divides only).
+GFX_FORCE_INLINE uint32_t rgba32_over(uint32_t fg, uint32_t bg, uint32_t a) {
+    const uint32_t ba = bg & 0xFFu;
+    if (ba == 255u) return byte_mul32(bg, 255u - a) + byte_mul32(fg, a);
+    if (ba == 0u) return (fg & 0xFFFFFF00u) | a;
+    const uint32_t fw = a * 255u;         // fg weight, x255
+    const uint32_t bw = ba * (255u - a);  // bg weight, x255
+    const uint32_t tw = fw + bw;          // out alpha, x255 (> 0)
+    const uint32_t half = tw >> 1;
+    uint32_t out = (tw + 127u) / 255u;
+    for (int sh = 8; sh <= 24; sh += 8) {
+        const uint32_t fc = (fg >> sh) & 0xFFu, bc = (bg >> sh) & 0xFFu;
+        out |= ((fc * fw + bc * bw + half) / tw) << uint32_t(sh);
+    }
+    return out;
+}
+
+// pixel layouts the compositor has fast paths for (logical layout, either
+// byte order in memory)
+struct blend_rgb565 {};
+struct blend_rgb888 {};
+struct blend_rgba8888 {};
+struct blend_gray8 {};
+struct blend_indexed {};
+struct blend_generic {};
+
+// the channel Name exists with this bit depth and shift
+template <typename P, typename Name>
+constexpr bool channel_at(size_t depth, size_t shift) {
+    if constexpr (P::template channel_index_by_name<Name>::value < 0) {
+        (void)depth;
+        (void)shift;
+        return false;
+    } else {
+        using c = typename P::template channel_by_name<Name>;
+        return c::bit_depth == depth && c::shift == shift;
+    }
+}
+template <typename Destination>
+struct blend_tag {
+   private:
+    using P = typename Destination::pixel_type;
+    using n = channel_name;
+    // the in-place paths need row memory
+    static constexpr bool mem = P::byte_aligned && has_span_v<Destination> && !P::is_indexed;
+    static constexpr bool is565 = mem && P::bit_depth == 16 && P::channels == 3 && channel_at<P, n::R>(5, 11) && channel_at<P, n::G>(6, 5) && channel_at<P, n::B>(5, 0);
+    static constexpr bool is888 = mem && P::bit_depth == 24 && P::channels == 3 && channel_at<P, n::R>(8, 16) && channel_at<P, n::G>(8, 8) && channel_at<P, n::B>(8, 0);
+    static constexpr bool is8888 = mem && P::bit_depth == 32 && P::channels == 4 && channel_at<P, n::R>(8, 24) && channel_at<P, n::G>(8, 16) && channel_at<P, n::B>(8, 8) && channel_at<P, n::A>(8, 0);
+    static constexpr bool isgray8 = mem && P::bit_depth == 8 && P::channels == 1 && channel_at<P, n::L>(8, 0);
+
+   public:
+    using type = conditional_t<is565, blend_rgb565,
+                 conditional_t<is888, blend_rgb888,
+                 conditional_t<is8888, blend_rgba8888,
+                 conditional_t<isgray8, blend_gray8,
+                 conditional_t<P::is_indexed, blend_indexed, blend_generic>>>>>;
+};
+
+// calls op(pixel memory, i) for i in [0, width) along row y from x, through
+// span() (which may end early, at a bitmap's or surface's edge)
+template <typename Destination, typename Op>
+GFX_FORCE_INLINE gfx_result for_each_pixel_mem(Destination& dst, int x, int y, int width, Op op) {
+    constexpr size_t ps = Destination::pixel_type::packed_size;
+    int i = 0;
+    while (i < width) {
+        const gfx_span s = dst.span(point16(uint16_t(x + i), uint16_t(y)));
+        int n = int(s.length / ps);
+        if (s.data == nullptr || n == 0) return gfx_result::invalid_argument;  // outside the destination
+        if (n > width - i) n = width - i;
+        uint8_t* d = s.data;
+        for (int k = 0; k < n; ++k, ++i, d += ps) op(d, i);
+    }
+    return gfx_result::success;
+}
+// the alpha of pixel i: alpha, times cov[i] / 255 when there is coverage
+GFX_FORCE_INLINE uint32_t blend_alpha(const uint8_t* cov, int i, uint32_t alpha) {
+    return cov == nullptr ? alpha : div255(uint32_t(cov[i]) * alpha);
+}
+
+template <typename Destination>
+gfx_result blend_row_impl(blend_rgb565, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
+    using P = typename Destination::pixel_type;
+    using store = pixel_store<P>;
+    const uint32_t fl = uint32_t(px.logical_value());
+    const uint32_t fg_s = (fl & 0xF81Fu) | ((fl & 0x07E0u) << 16);
+    // run cache: (background, 5-bit alpha) -> result
+    uint32_t cache_bg = 0, cache_a5 = 0xFFFFFFFFu;
+    P cache_out = px;
+    return for_each_pixel_mem(dst, x, y, width, [&](uint8_t* d, int i) {
+        const uint32_t a = blend_alpha(cov, i, alpha);
+        if (a == 0) return;
+        if (a >= 255) {
+            store::store(d, px);
+            return;
+        }
+        uint32_t a5 = (a + 4) >> 3;  // 32 levels: one multiply per pixel
+        if (a5 > 31) a5 = 31;
+        if (a5 == 0) return;
+        const uint32_t bg = uint32_t(store::load(d).logical_value());
+        if (bg != cache_bg || a5 != cache_a5) {
+            const uint32_t bg_s = (bg & 0xF81Fu) | ((bg & 0x07E0u) << 16);
+            const uint32_t bl = (bg_s + (((fg_s - bg_s) * a5) >> 5)) & 0x07E0F81Fu;
+            cache_out = P::from_logical(typename P::int_type((bl & 0xFFFFu) | (bl >> 16)));
+            cache_bg = bg;
+            cache_a5 = a5;
+        }
+        store::store(d, cache_out);
+    });
+}
+template <typename Destination>
+gfx_result blend_row_impl(blend_rgb888, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
+    using P = typename Destination::pixel_type;
+    using store = pixel_store<P>;
+    const uint32_t fg = uint32_t(px.logical_value());
+    uint32_t cache_bg = 0, cache_a = 0x100u;
+    P cache_out = px;
+    return for_each_pixel_mem(dst, x, y, width, [&](uint8_t* d, int i) {
+        const uint32_t a = blend_alpha(cov, i, alpha);
+        if (a == 0) return;
+        if (a >= 255) {
+            store::store(d, px);
+            return;
+        }
+        const uint32_t bg = uint32_t(store::load(d).logical_value());
+        if (bg != cache_bg || a != cache_a) {
+            cache_out = P::from_logical(typename P::int_type(byte_mul32(bg, 255u - a) + byte_mul32(fg, a)));
+            cache_bg = bg;
+            cache_a = a;
+        }
+        store::store(d, cache_out);
+    });
+}
+template <typename Destination>
+gfx_result blend_row_impl(blend_rgba8888, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
+    using P = typename Destination::pixel_type;
+    using store = pixel_store<P>;
+    const uint32_t fg = uint32_t(px.logical_value()) | 0xFFu;
+    uint32_t cache_bg = 0, cache_a = 0x100u;
+    P cache_out = px;
+    return for_each_pixel_mem(dst, x, y, width, [&](uint8_t* d, int i) {
+        const uint32_t a = blend_alpha(cov, i, alpha);
+        if (a == 0) return;
+        if (a >= 255) {
+            store::store(d, P::from_logical(typename P::int_type(fg)));
+            return;
+        }
+        const uint32_t bg = uint32_t(store::load(d).logical_value());
+        if (bg != cache_bg || a != cache_a) {
+            cache_out = P::from_logical(typename P::int_type(rgba32_over(fg, bg, a)));
+            cache_bg = bg;
+            cache_a = a;
+        }
+        store::store(d, cache_out);
+    });
+}
+template <typename Destination>
+gfx_result blend_row_impl(blend_gray8, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
+    const uint32_t fg = uint32_t(px.logical_value());
+    return for_each_pixel_mem(dst, x, y, width, [&](uint8_t* d, int i) {
+        const uint32_t a = blend_alpha(cov, i, alpha);
+        if (a == 0) return;
+        *d = uint8_t(a >= 255 ? fg : div255(fg * a + uint32_t(*d) * (255u - a)));
+    });
+}
+// indexed: blend in rgba and map back to the nearest palette entry. The cache
+// matters most here: a hit skips two palette lookups and a nearest search.
+template <typename Destination>
+gfx_result blend_row_impl(blend_indexed, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
+    using P = typename Destination::pixel_type;
+    rgba_pixel<32> fgc;
+    gfx_result r = convert_palette_to(dst, px, &fgc);
+    if (r != gfx_result::success) return r;
+    P cache_bg = px, cache_out = px;
+    uint32_t cache_a = 0x100u;
+    for (int i = 0; i < width; ++i) {
+        const uint32_t a = blend_alpha(cov, i, alpha);
+        if (a == 0) continue;
+        const point16 p(uint16_t(x + i), uint16_t(y));
+        if (a >= 255) {
+            r = dst.point(p, px);
+        } else {
+            P bg;
+            r = dst.point(p, &bg);
+            if (r != gfx_result::success) return r;
+            if (bg != cache_bg || a != cache_a) {
+                rgba_pixel<32> bgc;
+                r = convert_palette_to(dst, bg, &bgc);
+                if (r != gfx_result::success) return r;
+                r = convert_palette_from(dst, fgc.blend8(bgc, uint8_t(a)), &cache_out);
+                if (r != gfx_result::success) return r;
+                cache_bg = bg;
+                cache_a = a;
+            }
+            r = dst.point(p, cache_out);
+        }
+        if (r != gfx_result::success) return r;
+    }
+    return gfx_result::success;
+}
+// anything else: through point(). A destination with its own alpha composites
+// "over"; one without blends channel by channel (blend8).
+template <typename Destination>
+gfx_result blend_row_impl(blend_generic, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
+    using P = typename Destination::pixel_type;
+    P cache_bg = px, cache_out = px;
+    uint32_t cache_a = 0x100u;
+    for (int i = 0; i < width; ++i) {
+        const uint32_t a = blend_alpha(cov, i, alpha);
+        if (a == 0) continue;
+        const point16 p(uint16_t(x + i), uint16_t(y));
+        gfx_result r;
+        if (a >= 255) {
+            r = dst.point(p, px);
+        } else {
+            P bg;
+            r = dst.point(p, &bg);
+            if (r != gfx_result::success) return r;
+            if (bg != cache_bg || a != cache_a) {
+                if constexpr (P::has_alpha) {
+                    cache_out = convert(px.opacity8(uint8_t(a)), bg);
+                } else {
+                    cache_out = px.blend8(bg, uint8_t(a));
+                }
+                cache_bg = bg;
+                cache_a = a;
+            }
+            r = dst.point(p, cache_out);
+        }
+        if (r != gfx_result::success) return r;
+    }
+    return gfx_result::success;
+}
+
+// Blends px (an opaque color in the destination's pixel type) over pixels
+// [x, x + width) of row y, which must lie inside the destination. Each pixel's
+// alpha is alpha, times cov[i] / 255 when cov isn't null (coverage, for the
+// anti-aliased draws). The destination must be readable.
+//
+// Fast paths blend in place through span() memory: rgb565, rgb888, rgba8888
+// (composited "over") and 8-bit gray, in either byte order. Indexed
+// destinations blend in rgba and map back to the palette. Anything else goes
+// through point(). Each path caches its last result, so a run over a uniform
+// background blends once.
+template <typename Destination>
+gfx_result blend_row(Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
+    static_assert(is_draw_source_v<Destination>, "blending reads the destination: it must be a draw source too");
+    if (width <= 0 || (cov == nullptr && alpha == 0)) return gfx_result::success;
+    return blend_row_impl(typename blend_tag<Destination>::type{}, dst, x, y, width, px, cov, alpha);
+}
+
 // Writes one solid color to a destination, clipped. The color is converted to
 // the destination's pixel type (through its palette if indexed) once. A color
-// with partial alpha is blended over what is already there when the
-// destination can be read; otherwise it is drawn opaque. Fully transparent
+// with partial alpha is blended over what is already there (blend_row) when
+// the destination can be read; otherwise it is drawn opaque. Fully transparent
 // colors draw nothing.
+//
+// Single rows, single columns and single pixels of an opaque color go straight
+// into row memory when the destination has span() and byte-aligned pixels, so
+// the many short runs of an outline cost little. Larger rectangles go through
+// the destination's fill().
 template <typename Destination, typename PixelType>
 class solid_writer final {
     static_assert(is_pixel_v<PixelType>, "fast_* draws take a single color (a pixel type). Gradients and textures are for the rasterized draws.");
     using dpx = typename Destination::pixel_type;
     static constexpr bool can_blend = PixelType::has_alpha && is_draw_source_v<Destination>;
+    static constexpr bool direct = dpx::byte_aligned && has_span_v<Destination>;
 
     Destination& m_dst;
     srect16 m_clip;
-    PixelType m_color;
     dpx m_px;
+    uint8_t m_alpha;
     bool m_visible;
     bool m_blend;
-    // blend cache: runs over a uniform background convert once
-    bool m_have_last;
-    dpx m_last_bg;
-    dpx m_last_out;
+    // the last row's memory, from the clip's left edge: outlines write two
+    // runs per row, and the second reuses it
+    int m_row_y;
+    uint8_t* m_row;
+    size_t m_row_len;
 
-    gfx_result blend_pixel(int x, int y) {
-        if constexpr (!can_blend) {
-            (void)x;
-            (void)y;
-            return gfx_result::not_supported;  // never reached: m_blend stays false
-        } else {
-            const point16 p{uint16_t(x), uint16_t(y)};
-            dpx bg;
-            gfx_result r = m_dst.point(p, &bg);
-            if (r != gfx_result::success) return r;
-            if (!m_have_last || bg != m_last_bg) {
-                r = convert_palette_from(m_dst, m_color, &m_last_out, &bg);
-                if (r != gfx_result::success) return r;
-                m_last_bg = bg;
-                m_have_last = true;
+    // one row of an opaque color, straight into memory; false if the span
+    // couldn't hold it (the caller falls back to fill)
+    bool direct_row(int x1, int x2, int y) {
+        if constexpr (direct) {
+            if (y != m_row_y) {
+                const gfx_span s = m_dst.span(point16(uint16_t(m_clip.x1), uint16_t(y)));
+                m_row = s.data;
+                m_row_len = s.length;
+                m_row_y = y;
             }
-            return m_dst.point(p, m_last_out);
+            const size_t n = size_t(x2 - x1 + 1);
+            const size_t off = size_t(x1 - m_clip.x1) * dpx::packed_size;
+            if (m_row == nullptr || off + n * dpx::packed_size > m_row_len) return false;
+            if (n == 1) {
+                pixel_store<dpx>::store(m_row + off, m_px);
+            } else {
+                fill_packed(m_row + off, n, m_px);
+            }
+            return true;
+        } else {
+            (void)x1;
+            (void)x2;
+            (void)y;
+            return false;
         }
     }
     gfx_result run(int x1, int y1, int x2, int y2) {
         // already normalized and clipped
-        if (!m_blend) {
-            return helpers::fill_rect(m_dst, rect16(uint16_t(x1), uint16_t(y1), uint16_t(x2), uint16_t(y2)), m_px);
+        if (m_blend) {
+            if constexpr (can_blend) {
+                for (int y = y1; y <= y2; ++y) {
+                    const gfx_result r = blend_row(m_dst, x1, y, x2 - x1 + 1, m_px, nullptr, m_alpha);
+                    if (r != gfx_result::success) return r;
+                }
+            }
+            return gfx_result::success;
         }
-        for (int y = y1; y <= y2; ++y) {
-            for (int x = x1; x <= x2; ++x) {
-                const gfx_result r = blend_pixel(x, y);
-                if (r != gfx_result::success) return r;
+        if constexpr (direct) {
+            if (y1 == y2) {
+                if (direct_row(x1, x2, y1)) return gfx_result::success;
+            } else if (x1 == x2) {
+                // a column: find the row stride from two spans, then step a pointer
+                const gfx_span s0 = m_dst.span(point16(uint16_t(x1), uint16_t(y1)));
+                const gfx_span s1 = m_dst.span(point16(uint16_t(x1), uint16_t(y1 + 1)));
+                if (s0.data != nullptr && s1.data != nullptr && s0.length >= dpx::packed_size && s1.data > s0.data) {
+                    const size_t stride = size_t(s1.data - s0.data);
+                    uint8_t* p = s0.data;
+                    for (int y = y1; y <= y2; ++y, p += stride) pixel_store<dpx>::store(p, m_px);
+                    return gfx_result::success;
+                }
             }
         }
-        return gfx_result::success;
+        return helpers::fill_rect(m_dst, rect16(uint16_t(x1), uint16_t(y1), uint16_t(x2), uint16_t(y2)), m_px);
     }
 
    public:
     solid_writer(Destination& dst, PixelType color, const srect16* clip)
-        : m_dst(dst), m_clip(), m_color(color), m_px(), m_visible(false), m_blend(false), m_have_last(false), m_last_bg(), m_last_out() {
+        : m_dst(dst), m_clip(), m_px(), m_alpha(color.opacity8()), m_visible(false), m_blend(false), m_row_y(-1), m_row(nullptr), m_row_len(0) {
         if (!draw_clip(dst, clip, &m_clip)) return;
-        const uint8_t alpha = color.opacity8();
-        if (alpha == 0) return;
-        if constexpr (can_blend) m_blend = alpha < 255;
+        if (m_alpha == 0) return;
+        if constexpr (can_blend) m_blend = m_alpha < 255;
         if (convert_palette_from(dst, color.opacity8(255), &m_px) != gfx_result::success) return;
         m_visible = true;
     }
@@ -123,10 +424,19 @@ class solid_writer final {
         return run(x1, y1, x2, y2);
     }
     // a single pixel
-    gfx_result pixel(int x, int y) {
+    GFX_FORCE_INLINE gfx_result pixel(int x, int y) {
         if (!m_visible || x < m_clip.x1 || x > m_clip.x2 || y < m_clip.y1 || y > m_clip.y2) return gfx_result::success;
-        if (m_blend) return blend_pixel(x, y);
-        return m_dst.point(point16(uint16_t(x), uint16_t(y)), m_px);
+        if constexpr (direct) {
+            if (!m_blend) {
+                // straight to the pixel's own memory: no row cache to set up
+                const gfx_span s = m_dst.span(point16(uint16_t(x), uint16_t(y)));
+                if (s.data != nullptr && s.length >= dpx::packed_size) {
+                    pixel_store<dpx>::store(s.data, m_px);
+                    return gfx_result::success;
+                }
+            }
+        }
+        return run(x, y, x, y);
     }
 };
 }  // namespace helpers

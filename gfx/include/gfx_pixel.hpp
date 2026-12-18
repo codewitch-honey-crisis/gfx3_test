@@ -1172,8 +1172,18 @@ constexpr Dst convert(Src source) {
 /// @tparam Dst the destination pixel type
 template <typename Dst, typename Src, typename = helpers::enable_if_t<is_pixel_v<Dst> && is_pixel_v<Src>>>
 constexpr Dst convert(Src source, Dst background) {
+    using n = channel_name;
     if constexpr (!Src::has_alpha) {
         return convert<Dst>(source);
+    } else if constexpr (!Dst::has_alpha && !Dst::is_indexed &&
+                         (Dst::template is_color_model<n::R, n::G, n::B>::value || Dst::template is_color_model<n::L>::value)) {
+        // an opaque RGB or gray destination: convert the color once and blend
+        // in the destination's own channels (8-bit weights, 32-bit math)
+        // instead of compositing at Q16. Within a step of the exact result.
+        const uint8_t a = source.opacity8();
+        if (a == 255) return convert<Dst>(source);
+        if (a == 0) return background;
+        return convert<Dst>(source).blend8(background, a);
     } else {
         const helpers::rgba_q16 s = helpers::to_rgba_q16(source);
         if (s.a >= helpers::fp16_one) return convert<Dst>(source);

@@ -2,7 +2,7 @@
 // writes out/bench_gfx2.csv for collate.py, and saves each case's image as
 // out/gfx2_<case>[_<variant>].bmp to compare by eye with the gfx3 run.
 //
-// usage: gfx_bench [milliseconds-per-case [filter]]   (default 300; filter keeps
+// usage: gfx2_bench [milliseconds-per-case [filter]]   (default 300; filter keeps
 //        cases whose group or name contains the text)
 #include <cstdlib>
 
@@ -37,5 +37,8 @@ int main(int argc, char** argv) {
     if (!ok) return 1;
     const std::string csv = bench::write_csv(rep);
     printf("\nwrote %s\n", csv.empty() ? "(could not write the csv)" : csv.c_str());
+    if (!getenv("GFX_BENCH_COMPARE")) printf("This was %s only. To run both libraries and see them side by side:\n"
+           "  cmake --build <bench build folder> --config Release --target compare\n",
+           bench::k_lib);
     return 0;
 }

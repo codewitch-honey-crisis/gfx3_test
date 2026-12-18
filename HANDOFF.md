@@ -49,7 +49,10 @@ guarded against ahead of time (see Gotchas).
 
 ## Bench (session 3)
 
-- **Two programs:** `bench/` builds gfx 2.11.9 and `bench/gfx3/` builds gfx3 from `gfx/`. They share the `gfx` namespace, so they can't be one program.
+- **Two programs:** `gfx2_bench` (gfx 2.11.9, from `bench/`) and `gfx3_bench` (gfx3 from `gfx/`, its own project in `bench/gfx3/`). They share the `gfx` namespace and the `htcw_gfx` target name, so they can't be one program or one CMake project.
+  - The top-level `bench/` CMake builds both, with gfx3 as an `ExternalProject` with `BUILD_ALWAYS` set.
+  - Its `compare` target runs both, then `collate.py`, and prints `out/bench.md`. `BENCH_MS` and `BENCH_FILTER` are cache variables.
+  - In session 3 the user ran the gfx2 program alone and expected the comparison. That's why `compare` exists, and why each program says which library it measured.
 - **Shared code:** `bench/common/bench_report.hpp` holds the timer and the reporter. Every result is a `bench,lib,target,group,case,variant,ns,calls` row.
 - **Collating:** `bench/collate.py` joins CSVs or raw serial logs per target, with a ratio column when there are two inputs. It also compares before and after runs of one library.
 - **ESP32:** one PIO project with `gfx2-<board>` and `gfx3-<board>` envs and one runner. The include path picks the case list. gfx3 comes in via `symlink://../../gfx` and the new `gfx/library.json`.
@@ -75,14 +78,34 @@ What it does now:
 - **Per-call cost:** a 4x4 fill costs about 25 ns in both libraries.
 - **Noise:** whole-suite runs on the cloud VM swing about ±30%, so compare with the filter argument and back-to-back runs.
 
-**Still slower than 2.x:**
+**Core2 (classic ESP32, bitmap in PSRAM), first run:** gfx3 lost on translucent fills (0.37×), `convert` over a background (0.47×), outlines (0.48–0.7×), arcs (0.16–0.25×) and filled polygons (0.8×). Opaque fills tied at about 10.8 ms full screen in both libraries: that's PSRAM's write bandwidth, so fill speed differences only show with the bitmap in internal RAM (S3/C3/C6).
 
-| What | gfx3 vs 2.x | Likely cause |
-| --- | --- | --- |
-| Outlines: ellipse, rounded rectangle | about 0.3× | About 300 tiny runs, each through `solid_writer` → `fill_rect` → `bitmap::fill` with its intersect/crop/normalize (about 25 ns per run). Needs a cheaper per-run path for bitmaps. |
-| Quarter arcs | 0.16–0.44× | Walks every row of the full ellipse with two binary searches. Cull to the sector's bounding box first. |
-| Translucent fills | 0.4–0.6× | The per-pixel blend goes through the Q16 RGBA intermediate. Needs a same-type 565 blend fast path. |
-| 1-bit filled rectangle | about 0.9× | About 1 ns per row in near-identical loops. Re-check on ESP32. |
+**Session 3 fixes for those:**
+- **Row compositor** `helpers::blend_row(dst, x, y, width, px, cov, alpha)` in `gfx_draw_common.hpp`, modeled on 2.x's `aa_row_*`:
+  - In-place span paths for rgb565 (5-bit alpha, the 2.x trick), rgb888 (byte_mul32), rgba8888 ("over") and gray8. These are matched by logical channel layout, so both byte orders.
+  - An indexed path that blends in rgba and maps back to the palette, and a generic `point()` path (`blend8`, or Q16 "over" when the destination has alpha).
+  - Every path caches its last result.
+  - Takes an optional coverage array, so the phase 3b AA draws use it as-is.
+  - `solid_writer` blends translucent runs through it.
+- **`convert(src, background)`:** for an opaque RGB or gray destination, it converts once and uses `blend8` in the destination's channels instead of the Q16 compositor.
+- **`solid_writer` direct writes:** opaque single rows, columns and pixels go straight into `span()` memory:
+  - the row pointer is cached per row
+  - columns step by a stride taken from two spans
+  - larger rectangles go to `fill()`
+- **`helpers::fill_packed`:** the word-store row fill now lives here, shared by `bitmap::fill` and the writer. It's `GFX_FORCE_INLINE`: without that, gcc stopped inlining it and full-screen fills lost about 25%.
+- **`round_shape::inset` steps from the previous row's value** (a hint) instead of a square root per row: same results, no divides. Outlines emit the straight sides of rounded rectangles as two columns.
+- **Arcs:** `sector_bounds()` cuts `sector_writer`'s clip to the sector's bounding box (center, end points, axis extremes, 2 px margin), so only reachable rows are walked.
+- **Filled polygon:** each row's crossings go in a 16-entry, 112-byte stack buffer sorted on insert, so each edge's x is computed once per row. More crossings than that fall back to the zero-storage walk. `poly_edge_x` is 32-bit when |k| and |dx| are under 4096.
+- **New tests:** `fast_blend_row_formats` (every path, both byte orders, through a surface, against the exact composite) and `fast_filled_polygon_row_buffer` (buffered and fallback rows against the old walk, pixel for pixel).
+
+**Desktop after the fixes (gcc, back-to-back filtered runs):**
+- **Faster than 2.x:** translucent fills 1.5–2×, `convert` over a background 2.1–2.5×, filled polygon 1.8–3×, rectangle outline 2.3–3×, rounded-rectangle outline 1.3–2.5×, vertical line 1.4–2.2×, filled shapes 1.2–2.7×.
+- **About even:** opaque fills, about 1.0–1.3×.
+- **Still behind:** ellipse outline about 0.7–0.85×, outline quarter arc 0.5–0.65×, 1-bit rectangle about 0.9×. These were not re-measured on the Core2 yet.
+
+**Next perf work, if the Core2 still shows these:**
+- **Ellipse outline:** the per-row cost is the inset's 32-bit divide plus two runs. A midpoint-style incremental `s` would drop the divide.
+- **Arc outline:** binary searches with 64-bit cross products. Narrow them to 32 bits when W and H are at most 1024 (directions at Q10).
 
 ## Next steps
 

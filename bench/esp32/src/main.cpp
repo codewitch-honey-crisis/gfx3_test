@@ -5,6 +5,12 @@
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 
+// PlatformIO's library finder only links a library it sees #included from the
+// project's own sources. bench_cases.hpp comes in through a -I path outside
+// the project, so name the library header here: in each env it resolves to
+// that env's library (2.x from the registry, or gfx3 via symlink).
+#include <gfx.hpp>
+
 #define BENCH_PRINTF Serial.printf
 #include "bench_cases.hpp"
 

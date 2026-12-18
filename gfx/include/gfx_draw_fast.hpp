@@ -36,8 +36,11 @@ namespace helpers {
 // ellipse inscribed in its corner box.
 struct round_shape {
     int W, H, cw, ch;
-    // left inset of row y (0 <= y < H); the row spans [inset, W-1-inset]
-    int inset(int y) const {
+    // left inset of row y (0 <= y < H); the row spans [inset, W-1-inset].
+    // hint carries the previous corner row's half-width between calls (start
+    // it at -1): neighboring rows differ by a few pixels, so stepping from it
+    // replaces a square root per row (amortized O(1), no divides).
+    int inset(int y, int* hint) const {
         int ry;
         const int half = ch / 2;
         if (y < half) {
@@ -55,7 +58,17 @@ struct round_shape {
         const uint64_t at = uint64_t(t < 0 ? -t : t);
         const uint64_t s = math::trunc_div<uint64_t>(at * uint64_t(cw) * 256u, uint64_t(ch));
         const uint64_t lim = uint64_t(cw) * uint64_t(cw) * 65536u;
-        int d = lim > s * s ? int(math::isqrt(lim - s * s) >> 8) : 0;
+        // d = floor(sqrt(X) / 256) = the largest d with d^2 * 65536 <= X
+        const uint64_t X = lim > s * s ? lim - s * s : 0;
+        int d;
+        if (*hint < 0) {
+            d = int(math::isqrt(X >> 16));
+        } else {
+            d = *hint;
+            while ((uint64_t(d + 1) * uint64_t(d + 1)) << 16 <= X) ++d;
+            while (d > 0 && (uint64_t(d) * uint64_t(d)) << 16 > X) --d;
+        }
+        *hint = d;
         if (d > cw - 1) d = cw - 1;
         if ((d & 1) != ((cw - 1) & 1)) --d;
         if (d < 0) d = (cw - 1) & 1;  // keep at least the middle pixel(s)
@@ -72,18 +85,35 @@ gfx_result draw_round_shape(Writer& w, const srect16& r, int cw, int ch, bool fi
     if (y0 < 0) y0 = 0;
     if (y1 > sh.H - 1) y1 = sh.H - 1;
     gfx_result res = gfx_result::success;
+    int hint = -1;  // insets are taken in row order, so each steps from the last
     if (filled) {
         for (int y = y0; y <= y1 && res == gfx_result::success; ++y) {
-            const int in = sh.inset(y);
+            const int in = sh.inset(y, &hint);
             res = w.hline(r.x1 + in, r.x2 - in, r.y1 + y);
         }
         return res;
     }
     // rolling insets of the rows above and below
-    int prev = y0 > 0 ? sh.inset(y0 - 1) : sh.W;
-    int cur = sh.inset(y0);
+    int prev = y0 > 0 ? sh.inset(y0 - 1, &hint) : sh.W;
+    int cur = sh.inset(y0, &hint);
     for (int y = y0; y <= y1 && res == gfx_result::success; ++y) {
-        const int next = y + 1 < sh.H ? sh.inset(y + 1) : sh.W;
+        const int next = y + 1 < sh.H ? sh.inset(y + 1, &hint) : sh.W;
+        if (prev == 0 && cur == 0 && next == 0 && sh.W > 2) {
+            // the straight sides of a rounded rectangle: every row to the last
+            // full-width middle row is a pixel at each edge, so draw two columns
+            int ye = sh.H - sh.ch / 2 - 2;
+            if (ye > y1) ye = y1;
+            if (ye > y) {
+                res = w.vline(r.x1, r.y1 + y, r.y1 + ye);
+                if (res == gfx_result::success) res = w.vline(r.x2, r.y1 + y, r.y1 + ye);
+                // carry on at ye + 1: its row above is full width, its own inset
+                // is a middle row's (these don't move the hint)
+                prev = 0;
+                cur = sh.inset(ye + 1, &hint);
+                y = ye;
+                continue;
+            }
+        }
         int edge = prev > next ? prev : next;  // the outer neighbor's inset
         int last = edge - 1;                   // left segment: [cur, last]
         if (last < cur) last = cur;
@@ -193,19 +223,26 @@ gfx_result fast_line_impl(Writer& w, int x0, int y0, int x1, int y1, bool last =
 // x (in 24.8) where edge a-b crosses the horizontal line at ys16 (16.16),
 // which must be a pixel center (row + 0.5).
 // x = a.x + (y - a.y) * dx / dy, truncated. y - a.y is an odd number of
-// halves, k/2, so the 24.8 offset is k * dx * 128 / dy: at screen sizes that
-// fits 32 bits, and trunc_div then avoids a 64-bit divide.
+// halves, k/2, so the 24.8 offset is k * dx * 128 / dy. When |k| and |dx| are
+// under 4096 (any screen-sized polygon) that is all 32-bit, with the same
+// truncation as the 64-bit form used beyond.
 inline int32_t poly_edge_x(const spoint16& a, const spoint16& b, int32_t ys16) {
-    const int64_t k = (int64_t(ys16) - math::fx_from_int<16>(int64_t(a.y))) >> 15;
-    const int64_t dyv = int64_t(b.y) - a.y;
-    const int64_t dxv = int64_t(b.x) - a.x;
-    return int32_t(math::fx_from_int<8>(int64_t(a.x)) + math::trunc_div<int64_t>(k * dxv * 128, dyv));
+    const int32_t k = int32_t((int64_t(ys16) - math::fx_from_int<16>(int64_t(a.y))) >> 15);
+    const int32_t dyv = int32_t(b.y) - a.y;
+    const int32_t dxv = int32_t(b.x) - a.x;
+    if (k > -4096 && k < 4096 && dxv > -4096 && dxv < 4096) {
+        return math::fx_from_int<8>(int32_t(a.x)) + (k * dxv * 128) / dyv;
+    }
+    return int32_t(math::fx_from_int<8>(int64_t(a.x)) + math::trunc_div<int64_t>(int64_t(k) * dxv * 128, dyv));
 }
 // the next crossing strictly after (last_x, last_edge) in (x, edge) order.
 // O(n) per crossing and zero storage.
 inline bool poly_next_crossing(const spoint16* pts, size_t n, int32_t ys16, int32_t last_x, int last_edge,
                                int32_t* out_x, int* out_edge, int* out_dir) {
     bool found = false;
+    *out_x = 0;
+    *out_edge = 0;
+    *out_dir = 0;
     for (size_t i = 0; i < n; ++i) {
         const spoint16& a = pts[i];
         const spoint16& b = pts[(i + 1 == n) ? 0 : i + 1];
@@ -328,18 +365,68 @@ struct ellipse_sector {
     }
 };
 
-// forwards the runs of a writer that fall inside an ellipse_sector
+// The box that holds every pixel of an ellipse_sector: the center, the two
+// end points, and each axis extreme (0, 90, 180, 270 degrees) the sweep
+// passes, plus a margin for pixel rounding. Rows and columns outside it can't
+// be in the sector, so the arc never walks them.
+inline srect16 sector_bounds(const srect16& r, int start, int32_t sweep) {
+    const int32_t cx2 = int32_t(r.x1) + r.x2, cy2 = int32_t(r.y1) + r.y2;  // twice the center
+    const int32_t w = int32_t(r.x2) - r.x1 + 1, h = int32_t(r.y2) - r.y1 + 1;
+    int32_t x1 = cx2, x2 = cx2, y1 = cy2, y2 = cy2;  // in half pixels
+    auto add = [&](int32_t x, int32_t y) {
+        if (x < x1) x1 = x;
+        if (x > x2) x2 = x;
+        if (y < y1) y1 = y;
+        if (y > y2) y2 = y;
+    };
+    const int e = int((start + sweep) % 360);
+    // size * trig / 32767, as a shift: off by a fraction of a pixel at most,
+    // which the margin covers. 64-bit products: a box can be 65535 wide.
+    auto scale = [](int32_t size, int32_t trig) { return int32_t((int64_t(size) * trig) >> math::trig_shift); };
+    add(cx2 + scale(w, math::cos_deg(start)), cy2 + scale(h, math::sin_deg(start)));
+    add(cx2 + scale(w, math::cos_deg(e)), cy2 + scale(h, math::sin_deg(e)));
+    for (int k = 0; k < 4; ++k) {
+        int d = k * 90 - start;
+        if (d < 0) d += 360;
+        if (d < sweep) add(cx2 + (k == 0 ? w : k == 2 ? -w : 0), cy2 + (k == 1 ? h : k == 3 ? -h : 0));
+    }
+    // half pixels to pixels, two pixels of margin, inside the box
+    auto px = [](int32_t v2, int32_t lo, int32_t hi, int32_t margin) {
+        int32_t v = math::floor_div<int32_t>(v2, 2) + margin;
+        return int16_t(math::clamp(v, lo, hi));
+    };
+    return srect16(px(x1, r.x1, r.x2, -2), px(y1, r.y1, r.y2, -2), px(x2, r.x1, r.x2, 2), px(y2, r.y1, r.y2, 2));
+}
+
+// forwards the runs of a writer that fall inside an ellipse_sector. Its clip
+// is the writer's cut down to the sector's bounds, so round_shape only walks
+// rows the sector can reach.
 template <typename Writer>
 class sector_writer final {
     Writer& m_w;
     const ellipse_sector& m_s;
+    srect16 m_clip;
+    bool m_empty;
 
    public:
-    sector_writer(Writer& w, const ellipse_sector& s) : m_w(w), m_s(s) {}
-    const srect16& clip() const { return m_w.clip(); }
+    sector_writer(Writer& w, const ellipse_sector& s, const srect16& bounds) : m_w(w), m_s(s), m_clip(), m_empty(!bounds.intersects(w.clip())) {
+        m_clip = m_empty ? srect16(0, 0, -1, -1) : bounds.crop(w.clip());
+    }
+    bool empty() const { return m_empty; }
+    const srect16& clip() const { return m_clip; }
+    // a column, as one-pixel rows (round_shape only asks for these on the
+    // straight sides of rounded rectangles; an ellipse's arcs have none)
+    gfx_result vline(int x, int ya, int yb) {
+        const int lo = ya < yb ? ya : yb, hi = ya < yb ? yb : ya;
+        for (int y = lo; y <= hi; ++y) {
+            const gfx_result r = hline(x, x, y);
+            if (r != gfx_result::success) return r;
+        }
+        return gfx_result::success;
+    }
     gfx_result hline(int xa, int xb, int y) {
-        const srect16& c = m_w.clip();
-        if (y < c.y1 || y > c.y2) return gfx_result::success;
+        const srect16& c = m_clip;
+        if (m_empty || y < c.y1 || y > c.y2) return gfx_result::success;
         int lo = xa < xb ? xa : xb, hi = xa < xb ? xb : xa;
         if (lo < c.x1) lo = c.x1;
         if (hi > c.x2) hi = c.x2;
@@ -368,12 +455,12 @@ gfx_result fast_arc_impl(Writer& w, const srect16& bounds, int16_t start_angle, 
     int s = start_angle % 360;
     if (s < 0) s += 360;
     const ellipse_sector sec(r.x1, r.y1, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1, s, sweep);
-    sector_writer<Writer> sw(w, sec);
+    sector_writer<Writer> sw(w, sec, sector_bounds(r, s, sweep));
+    if (sw.empty()) return gfx_result::success;
     if (degenerate) {
         // a one-pixel-wide or one-pixel-tall box is its own outline and fill
-        const srect16& c = w.clip();
-        const int y0 = r.y1 > c.y1 ? r.y1 : c.y1, y1 = r.y2 < c.y2 ? r.y2 : c.y2;
-        for (int y = y0; y <= y1; ++y) {
+        const srect16& c = sw.clip();
+        for (int y = c.y1; y <= c.y2; ++y) {
             const gfx_result res = sw.hline(r.x1, r.x2, y);
             if (res != gfx_result::success) return res;
         }
@@ -619,8 +706,9 @@ gfx_result fast_polygon(Destination& destination, const_spath16 path, PixelType 
 }
 
 /// Fills the polygon through a path's points. Pixels whose centers are inside
-/// the shape are filled. No memory is allocated: the cost is O(points^2) per
-/// row, which suits the vertex counts raster fills see.
+/// the shape are filled. No memory is allocated. Each row's crossings go in a
+/// 16-entry stack buffer (112 bytes), so the cost is O(points) per row; a row
+/// with more crossings falls back to an O(points^2) walk with no storage.
 /// @param destination the draw destination
 /// @param path the points; the last connects back to the first
 /// @param color the color, in any pixel type
@@ -637,18 +725,19 @@ gfx_result fast_filled_polygon(Destination& destination, const_spath16 path, Pix
     if (!pr.intersects(w.clip())) return gfx_result::success;
     pr = pr.crop(w.clip());
     const spoint16* pts = path.begin();
+    // each row's crossings, sorted by (x, edge): a small fixed buffer, so each
+    // edge's crossing is computed once per row. A row with more crossings
+    // than fit falls back to the zero-storage walk (O(points) per crossing).
+    constexpr int k_buf = 16;
+    int32_t cx[k_buf];
+    int8_t cdir[k_buf];
     for (int py = pr.y1; py <= pr.y2; ++py) {
         const int32_t ys16 = math::fx_from_int<16>(int32_t(py)) + math::fx_half<16>;  // pixel center
-        int32_t last_x = INT32_MIN;
-        int last_edge = -1;
         int winding = 0, parity = 0;
         int32_t xs = 0;
-        for (;;) {
-            int32_t x;
-            int edge, dir;
-            if (!helpers::poly_next_crossing(pts, n, ys16, last_x, last_edge, &x, &edge, &dir)) break;
-            last_x = x;
-            last_edge = edge;
+        // one crossing, in order: fills the pixels whose centers (x + 0.5) are
+        // in [xs, x) when the span ends
+        auto cross = [&](int32_t x, int dir) -> gfx_result {
             bool was_in, now_in;
             if (rule == fill_rule::even_odd) {
                 was_in = parity != 0;
@@ -662,14 +751,52 @@ gfx_result fast_filled_polygon(Destination& destination, const_spath16 path, Pix
             if (!was_in && now_in) {
                 xs = x;
             } else if (was_in && !now_in) {
-                // pixels whose centers (x + 0.5) fall in [xs, x)
                 const int px0 = int(math::fx_ceil<8>(xs - math::fx_half<8>));
                 const int px1 = int(math::fx_floor<8>(x - math::fx_half<8> - 1));
-                if (px0 <= px1) {
-                    const gfx_result r = w.hline(px0, px1, py);
-                    if (r != gfx_result::success) return r;
-                }
+                if (px0 <= px1) return w.hline(px0, px1, py);
             }
+            return gfx_result::success;
+        };
+        int count = 0;
+        bool fits = true;
+        for (size_t i = 0; i < n; ++i) {
+            const spoint16& a = pts[i];
+            const spoint16& b = pts[(i + 1 == n) ? 0 : i + 1];
+            const bool a_above = math::fx_from_int<16>(int32_t(a.y)) < ys16;
+            if (a_above == (math::fx_from_int<16>(int32_t(b.y)) < ys16)) continue;
+            if (count == k_buf) {
+                fits = false;
+                break;
+            }
+            // edges come in index order, so equal x keeps edge order
+            const int32_t x = helpers::poly_edge_x(a, b, ys16);
+            int at = count;
+            while (at > 0 && cx[at - 1] > x) {
+                cx[at] = cx[at - 1];
+                cdir[at] = cdir[at - 1];
+                --at;
+            }
+            cx[at] = x;
+            cdir[at] = int8_t(a_above ? 1 : -1);
+            ++count;
+        }
+        if (fits) {
+            for (int c = 0; c < count; ++c) {
+                const gfx_result r = cross(cx[c], cdir[c]);
+                if (r != gfx_result::success) return r;
+            }
+            continue;
+        }
+        int32_t last_x = INT32_MIN;
+        int last_edge = -1;
+        for (;;) {
+            int32_t x = 0;
+            int edge = 0, dir = 0;
+            if (!helpers::poly_next_crossing(pts, n, ys16, last_x, last_edge, &x, &edge, &dir)) break;
+            last_x = x;
+            last_edge = edge;
+            const gfx_result r = cross(x, dir);
+            if (r != gfx_result::success) return r;
         }
     }
     return gfx_result::success;

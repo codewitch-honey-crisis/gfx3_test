@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <type_traits>
+
 #include "bmp_out.hpp"
 #include "test_harness.hpp"
 
@@ -347,7 +349,15 @@ TEST(fast_alpha_blends_once) {
     CHECK(draw::fast_rectangle(b, srect16(4, 4, 40, 30), half) == gfx_result::success);
     CHECK(draw::fast_ellipse(b, srect16(10, 10, 60, 45), half) == gfx_result::success);
     CHECK(draw::fast_filled_rounded_rectangle(b, srect16(44, 2, 62, 20), int16_t(5), half) == gfx_result::success);
-    const rgb_pixel<16> once = convert<rgb_pixel<16>>(half, rgb_pixel<16>(0, 0, 0));
+    // one blend of the color over black, by the same code
+    static_bitmap<rgb_pixel<16>, 2, 2> one;
+    one.fill(color<rgb_pixel<16>>::black);
+    CHECK(draw::fast_point(one, spoint16(0, 0), half) == gfx_result::success);
+    const rgb_pixel<16> once = one.point(point16(0, 0));
+    // the 565 fast path blends with 5-bit alpha: within a step of the exact composite
+    const rgb_pixel<16> exact = convert<rgb_pixel<16>>(half, rgb_pixel<16>(0, 0, 0));
+    CHECK(abs(int(once.channel<0>()) - int(exact.channel<0>())) <= 1 && abs(int(once.channel<1>()) - int(exact.channel<1>())) <= 2 &&
+          abs(int(once.channel<2>()) - int(exact.channel<2>())) <= 1);
     CHECK(b.point(point16(4, 4)) == once);    // rectangle corner
     CHECK(b.point(point16(20, 20)) == rgb_pixel<16>(0, 0, 0));  // inside the outlines: untouched
     CHECK(b.point(point16(53, 11)) == once);
@@ -575,4 +585,144 @@ TEST(images_fast_draws) {
     draw::fast_filled_ellipse(b, srect16(110, 70, 170, 130), rgba_pixel<32>(255, 255, 255, 96));  // translucent, clipped
     draw::fast_rectangle(b, srect16(0, 0, 159, 119), color<p>::gray);
     CHECK(dump("out/phase3_fast_draws.bmp", b));
+}
+
+namespace {
+// blend_row on one pixel format: random backgrounds, coverage and alpha,
+// compared with the exact Q16 composite. tol is per channel, in 8-bit units.
+template <typename P, typename Target>
+bool blend_row_matches(Target& t, int tol) {
+    rng r{2024};
+    const P px = convert<P>(rgba_pixel<32>(200, 90, 30, 255));
+    uint8_t cov[40];
+    for (int n = 0; n < 50; ++n) {
+        // a background with runs (to exercise the cache) and changes
+        P bg[40];
+        for (int i = 0; i < 40; ++i) {
+            if (i % 7 == 0) bg[i] = convert<P>(rgba_pixel<32>(uint8_t(r.next(0, 255)), uint8_t(r.next(0, 255)), uint8_t(r.next(0, 255)), uint8_t(P::has_alpha ? r.next(0, 255) : 255)));
+            else bg[i] = bg[i - 1];
+            t.point(point16(uint16_t(i), 1), bg[i]);
+            cov[i] = uint8_t(n % 5 == 0 ? (i * 37) & 255 : (i % 3 == 0 ? 255 : r.next(0, 255)));
+        }
+        const uint8_t alpha = uint8_t(n % 4 == 0 ? 255 : r.next(1, 255));
+        if (helpers::blend_row(t, 0, 1, 40, px, (n % 6 == 5) ? nullptr : cov, alpha) != gfx_result::success) return false;
+        for (int i = 0; i < 40; ++i) {
+            const uint32_t a = (n % 6 == 5) ? alpha : helpers::div255(uint32_t(cov[i]) * alpha);
+            P got;
+            t.point(point16(uint16_t(i), 1), &got);
+            const P want = a == 0 ? bg[i] : convert(convert<rgba_pixel<32>>(px).opacity8(uint8_t(a)), bg[i]);
+            const uint32_t gv = convert<rgba_pixel<32>>(got).logical_value(), wv = convert<rgba_pixel<32>>(want).logical_value();
+            for (int c = 0; c < 4; ++c) {
+                const int g = int(gv >> (c * 8)) & 0xFF, w = int(wv >> (c * 8)) & 0xFF;
+                if (abs(g - w) > tol) {
+                    printf("    blend_row n=%d i=%d a=%u: got %llX want %llX\n", n, i, unsigned(a), (unsigned long long)got.logical_value(), (unsigned long long)want.logical_value());
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+}  // namespace
+
+TEST(fast_blend_row_formats) {
+    using be565 = pixel<endian::big, channel_traits<channel_name::R, 5>, channel_traits<channel_name::G, 6>, channel_traits<channel_name::B, 5>>;
+    using be888 = pixel<endian::big, channel_traits<channel_name::R, 8>, channel_traits<channel_name::G, 8>, channel_traits<channel_name::B, 8>>;
+    static_assert(std::is_same<helpers::blend_tag<bitmap<rgb_pixel<16>>>::type, helpers::blend_rgb565>::value);
+    static_assert(std::is_same<helpers::blend_tag<bitmap<be565>>::type, helpers::blend_rgb565>::value);
+    static_assert(std::is_same<helpers::blend_tag<bitmap<rgb_pixel<24>>>::type, helpers::blend_rgb888>::value);
+    static_assert(std::is_same<helpers::blend_tag<bitmap<rgba_pixel<32>>>::type, helpers::blend_rgba8888>::value);
+    static_assert(std::is_same<helpers::blend_tag<bitmap<gsc_pixel<8>>>::type, helpers::blend_gray8>::value);
+    static_assert(std::is_same<helpers::blend_tag<bitmap<gsc_pixel<4>>>::type, helpers::blend_generic>::value);
+    static_assert(std::is_same<helpers::blend_tag<surface<bitmap<rgb_pixel<16>>>>::type, helpers::blend_rgb565>::value);
+    // 565 blends with 5-bit alpha (as 2.x): within about one 565 step per channel
+    static_bitmap<rgb_pixel<16>, 40, 3> b565;
+    CHECK(blend_row_matches<rgb_pixel<16>>(b565, 12));
+    static_bitmap<be565, 40, 3> bbe565;
+    CHECK(blend_row_matches<be565>(bbe565, 12));
+    static_bitmap<rgb_pixel<24>, 40, 3> b888;
+    CHECK(blend_row_matches<rgb_pixel<24>>(b888, 1));
+    static_bitmap<be888, 40, 3> bbe888;
+    CHECK(blend_row_matches<be888>(bbe888, 1));
+    static_bitmap<rgba_pixel<32>, 40, 3> b8888;
+    CHECK(blend_row_matches<rgba_pixel<32>>(b8888, 2));
+    static_bitmap<gsc_pixel<8>, 40, 3> bg8;
+    CHECK(blend_row_matches<gsc_pixel<8>>(bg8, 1));
+    static_bitmap<gsc_pixel<4>, 40, 3> bg4;  // generic path
+    CHECK(blend_row_matches<gsc_pixel<4>>(bg4, 17));  // one 4-bit step
+    // through a surface: spans end at the surface edge
+    static_bitmap<rgb_pixel<16>, 50, 5> big;
+    surface<decltype(big)> sv(big, srect16(5, 1, 44, 3));
+    CHECK(blend_row_matches<rgb_pixel<16>>(sv, 12));
+    // indexed: coverage 0 leaves the pixel, 255 writes the color's entry
+    using pal_t = ega_palette<rgb_pixel<24>>;
+    pal_t pal;
+    static_bitmap<pal_t::pixel_type, 8, 1, pal_t> e(&pal);
+    e.fill(pal_t::pixel_type(uint8_t(1)));
+    const uint8_t ecov[8] = {0, 255, 128, 128, 0, 255, 64, 200};
+    const pal_t::pixel_type red(uint8_t(4));
+    CHECK(helpers::blend_row(e, 0, 0, 8, red, ecov, 255) == gfx_result::success);
+    CHECK(e.point(point16(0, 0)) == pal_t::pixel_type(uint8_t(1)) && e.point(point16(1, 0)) == red && e.point(point16(5, 0)) == red);
+    CHECK(e.point(point16(2, 0)) == e.point(point16(3, 0)));  // same inputs, same (cached) answer
+}
+
+namespace {
+// the zero-storage walk fast_filled_polygon used before its row buffer: the
+// reference the buffered rows must match exactly
+template <typename Target>
+void reference_filled_polygon(Target& t, const spoint16* pts, size_t n, fill_rule rule) {
+    srect16 pr = const_spath16(n, pts).bounds().crop(srect16(0, 0, 63, 47));
+    for (int py = pr.y1; py <= pr.y2; ++py) {
+        const int32_t ys16 = py * 65536 + 32768;
+        int32_t last_x = INT32_MIN, xs = 0;
+        int last_edge = -1, winding = 0, parity = 0;
+        for (;;) {
+            int32_t x = 0;
+            int edge = 0, dir = 0;
+            if (!helpers::poly_next_crossing(pts, n, ys16, last_x, last_edge, &x, &edge, &dir)) break;
+            last_x = x;
+            last_edge = edge;
+            const bool was_in = rule == fill_rule::even_odd ? parity != 0 : winding != 0;
+            parity ^= 1;
+            winding += dir;
+            const bool now_in = rule == fill_rule::even_odd ? parity != 0 : winding != 0;
+            if (!was_in && now_in) xs = x;
+            if (was_in && !now_in) {
+                const int px0 = int((xs - 128 + 255) >> 8), px1 = int((x - 128 - 1) >> 8);
+                for (int px = px0; px <= px1; ++px)
+                    if (px >= 0 && px < 64) t.point(point16(uint16_t(px), uint16_t(py)), ink);
+            }
+        }
+    }
+}
+}  // namespace
+
+TEST(fast_filled_polygon_row_buffer) {
+    rng r{31337};
+    for (int i = 0; i < 300; ++i) {
+        spoint16 pts[9];
+        const int n = r.next(3, 9);
+        for (int k = 0; k < n; ++k) pts[k] = spoint16(int16_t(r.next(-10, 73)), int16_t(r.next(-10, 57)));
+        const fill_rule rule = (i & 1) ? fill_rule::even_odd : fill_rule::non_zero;
+        ct got, want;
+        CHECK(draw::fast_filled_polygon(got, const_spath16(size_t(n), pts), ink, rule) == gfx_result::success);
+        reference_filled_polygon(want, pts, size_t(n), rule);
+        CHECK(got.same_pixels(want));
+    }
+    // a comb: 40 teeth, 80 crossings a row, past the 16-entry buffer
+    spoint16 comb[82];
+    for (int k = 0; k < 40; ++k) {
+        comb[2 * k] = spoint16(int16_t(1 + k * 3 / 2), int16_t(k & 1 ? 40 : 2));
+        comb[2 * k + 1] = spoint16(int16_t(2 + k * 3 / 2), int16_t(k & 1 ? 2 : 40));
+    }
+    comb[80] = spoint16(62, 46);
+    comb[81] = spoint16(0, 46);
+    const fill_rule rules[] = {fill_rule::even_odd, fill_rule::non_zero};
+    for (fill_rule rule : rules) {
+        ct got, want;
+        CHECK(draw::fast_filled_polygon(got, const_spath16(82, comb), ink, rule) == gfx_result::success);
+        reference_filled_polygon(want, comb, 82, rule);
+        CHECK(got.same_pixels(want));
+        CHECK(got.count() > 0);
+    }
 }
