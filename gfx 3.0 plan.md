@@ -394,7 +394,7 @@ Yes: stb\_truetype can be cut down to a TTF/OTF decoder. Both callers already us
 ### The TrueType plan
 
 1. Strip stb’s rasterizer, SDF and packing code from the local copy (`stbtt__rasterize`, `MakeGlyphBitmap*`, `GetGlyphSDF`, `PackFont*`), and drop `stb_rect_pack.h`. What remains is the table parser, cmap, glyph outlines (TrueType quads and CFF cubics), metrics and kerning.
-2. Wrap it in one internal `ttf_decoder` that both the font code and any later SVG `<text>` support go through, so there is a single copy.
+2. Wrap it in one internal `ttf_decoder` that both the font code and any later SVG `<text>` support go through, so there is a single copy. I don't want stb_truetype to exist anymore in this lib, since it collides with an existing offering which it won't be compatible with after this change. move everything into gfx, and rename/rafactor as appropriate
 3. Route its allocation through gfx3’s allocator. `GetGlyphShape` is the only allocating call, and stb already passes a user pointer to `STBTT_malloc(size, userdata)`. That pointer becomes an `allocator*`, normally an `arena_allocator` that is reset after each glyph. Today the macro ignores the pointer and calls `malloc`.
 4. Glyph vertices are integer font units. They are scaled straight into 24.8 fixed point by the font scale (held as 16.16), flattened in fixed point, and passed to the common rasterizer. No float is involved per glyph.
 5. An optional glyph coverage cache (an alpha bitmap per glyph) sits on a `fixed_pool_allocator`. It is off by default.
@@ -412,6 +412,8 @@ Yes: stb\_truetype can be cut down to a TTF/OTF decoder. Both callers already us
 | `plutovg-canvas.cpp`, `plutovg-rasterize.cpp`, `plutovg-font.cpp`, `gfx_canvas*.cpp` | Removed |
 
 SVG and TVG rendering (`gfx_svg.cpp`, `gfx_tvg.cpp`) are rewritten later as clients of `path_builder` and the float draw overloads, and they bring back the htcw\_data and htcw\_ml dependencies.
+
+There shouldn't be anything left of plutovg in 3. All of the functionality will have been subsumed by the new engine
 
 ## Phases and milestones
 
@@ -458,6 +460,6 @@ The test program in `gfx3_test` holds no 2.x code and no timings. Comparisons ag
 - [x] The only target hook for copies is the destination-side `copy_from()`, for drivers and 2D hardware. Bitmaps no longer have `copy_to`.
 - [x] Scaling is a texture-paint feature (3b) with a choice of sampler: nearest, bilinear, bicubic. `draw::stretch(dst, dst_rect, src, src_rect, sampling)` will be a thin convenience over it, with a nearest-neighbor fast path for axis-aligned scale-only cases.
 - [x] Narrowing a full-range channel (888 to 565) keeps the top bits, as 2.x does: one shift per channel.
-- [ ] Coordinates stay 16-bit (`size16`, `srect16`). Is any target bigger than 32767 px on a side?
-- [ ] Library name and versioning: does `htcw_gfx` 3.0 replace 2.x in the same repo on a branch, or go in a new repo?
-- [ ] Classic ESP32 (Core2) is measured. Run `gfx_bench` on S3, C3/C6 and P4 later, to set the per-target thresholds.
+- [ ] Coordinates stay 16-bit (`size16`, `srect16`). Is any target bigger than 32767 px on a side? - not on any embedded targets i've encountered, nor on the PC. LVGL uses 32 bit and that's why i don't want to rule it out. I think they may have had a good reason/
+- [ ] Library name and versioning: does `htcw_gfx` 3.0 replace 2.x in the same repo on a branch, or go in a new repo? - it's the same repo, but I'm not pushing it for awhile until after it's solid
+- [ ] Classic ESP32 (Core2) is measured. Run `gfx_bench` on S3, C3/C6 and P4 later, to set the per-target thresholds. I'll get to it when we're more or less feature complete and doing the final optimization passes.
