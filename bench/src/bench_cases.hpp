@@ -2,6 +2,9 @@
 // ESP32 runner (esp32/src/main.cpp, gfx2-* envs).
 //
 // Groups (the collate key is group + case + variant):
+//   sram  : the same kinds of draw into a 320x48 rgb565 strip (30 KiB): the
+//           size of a uix back buffer, which on a classic ESP32 lives in
+//           internal RAM, where PSRAM bandwidth doesn't cap it
 //   draw  : the aliased draws, head to head with gfx3's fast_*: the same kind of
 //           shape at the same size, same names, same 320x240 rgb565
 //           destination (gfx3/src/bench_cases.hpp). Like for like, not pixel
@@ -28,6 +31,9 @@ static constexpr float k_pi = 3.14159265358979f;
 static const size16 k_dim(320, 240);
 // one block serves every bitmap in the run: the 320x240 rgb565 one is the largest
 inline size_t buffer_bytes() { return bmp_t::sizeof_buffer(k_dim); }
+// the sram group's strip: 320x48 rgb565, 30720 bytes (internal RAM on a device)
+static const size16 k_sram_dim(320, 48);
+inline size_t sram_buffer_bytes() { return bmp_t::sizeof_buffer(k_sram_dim); }
 
 static const px_t k_ink = color<px_t>::royal_blue;
 static const vector_pixel k_vink = color<vector_pixel>::royal_blue;
@@ -38,6 +44,28 @@ static spoint16 g_zig[32];
 static pointf g_zigf[32];
 static spoint16 g_star[10];
 static pointf g_starf[10];
+static spoint16 g_star_s[10];  // the star, small enough for the 48-row strip
+// copy sources: 64x40 sprites in three formats (static: internal RAM on a device)
+static const size16 k_sprite_dim(64, 40);
+static uint8_t g_spr565_buf[64 * 40 * 2];
+static uint8_t g_spr888_buf[64 * 40 * 3];
+static uint8_t g_spr8888_buf[64 * 40 * 4];
+static inline void init_sprites() {
+    bitmap<rgb_pixel<16>> s565(k_sprite_dim, g_spr565_buf);
+    bitmap<rgb_pixel<24>> s888(k_sprite_dim, g_spr888_buf);
+    bitmap<rgba_pixel<32>> s8888(k_sprite_dim, g_spr8888_buf);
+    for (uint16_t y = 0; y < 40; ++y) {
+        for (uint16_t x = 0; x < 64; ++x) {
+            const uint8_t r = uint8_t(x * 4), g = uint8_t(y * 6), b = uint8_t((x + y) * 2);
+            // alpha: transparent border, opaque core, a ramp between
+            const int edge = (x < y ? x : y) < (63 - x < 39 - y ? 63 - x : 39 - y) ? (x < y ? x : y) : (63 - x < 39 - y ? 63 - x : 39 - y);
+            const uint8_t a = uint8_t(edge < 2 ? 0 : edge > 12 ? 255 : edge * 20);
+            s565.point(point16(x, y), rgb_pixel<16>(uint8_t(r >> 3), uint8_t(g >> 2), uint8_t(b >> 3)));
+            s888.point(point16(x, y), rgb_pixel<24>(r, g, b));
+            s8888.point(point16(x, y), rgba_pixel<32>(r, g, b, a));
+        }
+    }
+}
 static inline void init_geometry() {
     for (int i = 0; i < 32; ++i) {
         g_zigf[i] = pointf(10.f + i * 9.5f, (i & 1) ? 60.f : 180.f);
@@ -48,6 +76,8 @@ static inline void init_geometry() {
         const float a = -k_pi / 2 + i * k_pi / 5;
         g_starf[i] = pointf(160.f + r * cosf(a), 120.f + r * sinf(a));
         g_star[i] = spoint16((int16_t)lroundf(g_starf[i].x), (int16_t)lroundf(g_starf[i].y));
+        const float rs = (i & 1) ? 9.f : 22.f;
+        g_star_s[i] = spoint16((int16_t)lroundf(160.f + rs * cosf(a)), (int16_t)lroundf(24.f + rs * sinf(a)));
     }
 }
 
@@ -81,6 +111,28 @@ static const draw_case k_draw_cases[] = {
     {"filled arc quarter 100x75", [](bmp_t& b) { draw::filled_arc(b, srect16(60, 45, 159, 119), k_ink); }},
     {"polygon star 10pt", [](bmp_t& b) { draw::polygon(b, spath16(10, g_star), k_ink); }},
     {"filled polygon star 10pt evenodd", [](bmp_t& b) { draw::filled_polygon(b, spath16(10, g_star), k_ink, fill_rule::even_odd); }},
+};
+
+// ---- sram: the same kinds of draw into a 320x48 strip ------------------------
+// 2.x rounded corners: ratio .1 of 200x40 is 20x4. A 2.x arc is a quarter
+// ellipse: a 60x20 quarter of a 120x40 ellipse.
+static const draw_case k_sram_cases[] = {
+    {"bitmap fill 320x48", [](bmp_t& b) { b.fill(b.bounds(), k_ink); }},
+    {"point x1000", [](bmp_t& b) { for (int i = 0; i < 1000; ++i) draw::point(b, spoint16(int16_t((i * 7) % 320), int16_t((i * 13) % 48)), k_ink); }},
+    {"line vertical 40", [](bmp_t& b) { draw::line(b, srect16(160, 4, 160, 43), k_ink); }},
+    {"line diagonal 300x40", [](bmp_t& b) { draw::line(b, srect16(10, 4, 309, 43), k_ink); }},
+    {"rectangle 200x40", [](bmp_t& b) { draw::rectangle(b, srect16(60, 4, 259, 43), k_ink); }},
+    {"filled rectangle 200x40", [](bmp_t& b) { draw::filled_rectangle(b, srect16(60, 4, 259, 43), k_ink); }},
+    {"filled rectangle 200x40 alpha", [](bmp_t& b) { draw::filled_rectangle(b, srect16(60, 4, 259, 43), k_half_ink); }},
+    {"ellipse 120x40", [](bmp_t& b) { draw::ellipse(b, srect16(100, 4, 219, 43), k_ink); }},
+    {"filled ellipse 120x40", [](bmp_t& b) { draw::filled_ellipse(b, srect16(100, 4, 219, 43), k_ink); }},
+    {"filled ellipse 120x40 alpha", [](bmp_t& b) { draw::filled_ellipse(b, srect16(100, 4, 219, 43), k_half_ink); }},
+    {"rounded rectangle 200x40 r20x4", [](bmp_t& b) { draw::rounded_rectangle(b, srect16(60, 4, 259, 43), .1f, k_ink); }},
+    {"filled rounded rect 200x40 r20x4", [](bmp_t& b) { draw::filled_rounded_rectangle(b, srect16(60, 4, 259, 43), .1f, k_ink); }},
+    {"arc quarter 60x20", [](bmp_t& b) { draw::arc(b, srect16(100, 4, 159, 23), k_ink); }},
+    {"filled arc quarter 60x20", [](bmp_t& b) { draw::filled_arc(b, srect16(100, 4, 159, 23), k_ink); }},
+    {"polygon star 10pt small", [](bmp_t& b) { draw::polygon(b, spath16(10, g_star_s), k_ink); }},
+    {"filled polygon star 10pt small evenodd", [](bmp_t& b) { draw::filled_polygon(b, spath16(10, g_star_s), k_ink, fill_rule::even_odd); }},
 };
 
 // ---- aa: 2.x aa_ vs canvas --------------------------------------------------
@@ -145,15 +197,58 @@ static const aa_case k_aa_cases[] = {
      [](canvas& v) { cv_stroke(v, 4, line_cap::butt, line_join::miter); v.arc({160, 120}, 58, 0, 1.5f * k_pi, false); v.render(); }},
 };
 
-// Runs every case. mem holds buffer_bytes(). After each case drawn into the
-// rgb565 bitmap, on_image(name, variant, bmp) gets a fresh single draw of it
-// (the desktop runner saves it; the device passes a no-op). Returns false if
-// setup failed.
+// Runs every case. mem holds buffer_bytes() (null runs the sram group only);
+// sram_mem holds sram_buffer_bytes() (null skips the sram group). After each case drawn into
+// an rgb565 bitmap, on_image(name, variant, bmp) gets a fresh single draw of
+// it (the desktop runner saves it; the device passes a no-op). Returns false
+// if setup failed.
 template <typename Ctx, typename OnImage>
-bool run_all(void* mem, Ctx& ctx, OnImage on_image) {
+bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
     init_geometry();
-    bmp_t bmp(k_dim, mem);
+    init_sprites();
     const px_t white = color<px_t>::white;
+
+    // sram: the strip, first
+    if (sram_mem != nullptr) {
+        bmp_t strip(k_sram_dim, sram_mem);
+        for (const draw_case& dc : k_sram_cases) {
+            strip.fill(strip.bounds(), white);
+            ctx.run("sram", dc.name, "", [&] { dc.fn(strip); });
+            strip.fill(strip.bounds(), white);
+            dc.fn(strip);
+            on_image(dc.name, "sram", strip);
+        }
+        // the per-pixel fallback: indexed (4-bit EGA, a nearest-color search per
+        // call) and 1-bit strips, in the same internal memory
+        using pal_t = ega_palette<rgb_pixel<24>>;
+        static pal_t pal;
+        bitmap<pal_t::pixel_type, pal_t> e(k_sram_dim, sram_mem, &pal);
+        e.fill(e.bounds(), pal_t::pixel_type());
+        const rgb_pixel<24> red = color<rgb_pixel<24>>::red;
+        ctx.run("sram", "ega 4bpp point x1000", "", [&] { for (int i = 0; i < 1000; ++i) draw::point(e, spoint16(int16_t((i * 7) % 320), int16_t((i * 13) % 48)), red); });
+        ctx.run("sram", "ega 4bpp ellipse 120x40", "", [&] { draw::ellipse(e, srect16(100, 4, 219, 43), red); });
+        ctx.run("sram", "ega 4bpp filled ellipse 120x40", "", [&] { draw::filled_ellipse(e, srect16(100, 4, 219, 43), red); });
+        bitmap<gsc_pixel<1>> m(k_sram_dim, sram_mem);
+        m.fill(m.bounds(), gsc_pixel<1>(0));
+        ctx.run("sram", "1bpp point x1000", "", [&] { for (int i = 0; i < 1000; ++i) draw::point(m, spoint16(int16_t((i * 7) % 320), int16_t((i * 13) % 48)), gsc_pixel<1>(1)); });
+        bitmap<rgb_pixel<16>> spr565(k_sprite_dim, g_spr565_buf);
+        bitmap<rgb_pixel<24>> spr888(k_sprite_dim, g_spr888_buf);
+        bitmap<rgba_pixel<32>> spr8888(k_sprite_dim, g_spr8888_buf);
+        // draw::copy (2.x: draw::bitmap, crop): same type, converted, blended, and a scroll within the strip
+        bmp_t strip2(k_sram_dim, sram_mem);
+        {
+            bmp_t& strip = strip2;
+            strip.fill(strip.bounds(), white);
+            ctx.run("sram", "copy 565 to 565 64x40", "", [&] { draw::bitmap(strip, srect16(spoint16(128, 4), ssize16(64, 40)), spr565, spr565.bounds()); });
+            ctx.run("sram", "copy 888 to 565 64x40", "", [&] { draw::bitmap(strip, srect16(spoint16(128, 4), ssize16(64, 40)), spr888, spr888.bounds()); });
+            ctx.run("sram", "copy rgba8888 to 565 64x40 alpha", "", [&] { strip.fill(rect16(128, 4, 191, 43), white); draw::bitmap(strip, srect16(spoint16(128, 4), ssize16(64, 40)), spr8888, spr8888.bounds()); });
+            strip.fill(strip.bounds(), white);
+            ctx.run("sram", "copy scroll 300x40 within", "", [&] { draw::bitmap(strip, srect16(spoint16(2, 1), ssize16(300, 40)), strip, rect16(0, 0, 299, 39)); });
+        }
+    }
+
+    if (mem == nullptr) return true;  // no room for the 320x240 bitmap: the sram group only
+    bmp_t bmp(k_dim, mem);
     auto image = [&](const char* name, const char* variant, auto draw_once) {
         bmp.fill(bmp.bounds(), white);
         draw_once();
@@ -165,6 +260,18 @@ bool run_all(void* mem, Ctx& ctx, OnImage on_image) {
         bmp.fill(bmp.bounds(), white);
         ctx.run("draw", dc.name, "", [&] { dc.fn(bmp); });
         image(dc.name, "", [&] { dc.fn(bmp); });
+    }
+
+    // copies onto the 320x240 bitmap
+    {
+        bitmap<rgb_pixel<16>> spr565(k_sprite_dim, g_spr565_buf);
+        bitmap<rgb_pixel<24>> spr888(k_sprite_dim, g_spr888_buf);
+        bitmap<rgba_pixel<32>> spr8888(k_sprite_dim, g_spr8888_buf);
+        bmp.fill(bmp.bounds(), white);
+        ctx.run("draw", "copy 565 to 565 64x40", "", [&] { draw::bitmap(bmp, srect16(spoint16(128, 100), ssize16(64, 40)), spr565, spr565.bounds()); });
+        ctx.run("draw", "copy 888 to 565 64x40", "", [&] { draw::bitmap(bmp, srect16(spoint16(128, 100), ssize16(64, 40)), spr888, spr888.bounds()); });
+        ctx.run("draw", "copy rgba8888 to 565 64x40 alpha", "", [&] { bmp.fill(rect16(128, 100, 191, 139), white); draw::bitmap(bmp, srect16(spoint16(128, 100), ssize16(64, 40)), spr8888, spr8888.bounds()); });
+        ctx.run("draw", "copy scroll 300x200 within", "", [&] { draw::bitmap(bmp, srect16(spoint16(2, 1), ssize16(300, 200)), bmp, rect16(0, 0, 299, 199)); });
     }
 
     // pixel: conversion and fill

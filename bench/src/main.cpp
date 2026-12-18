@@ -17,14 +17,15 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories("out", ec);
 
     void* mem = malloc(bench::buffer_bytes());
-    if (!mem) {
+    void* sram_mem = malloc(bench::sram_buffer_bytes());
+    if (!mem || !sram_mem) {
         puts("out of memory");
         return 1;
     }
     bench::reporter rep(bench::k_lib, bench::desktop_target());
     rep.begin(bench::k_description);
     auto ctx = bench::make_context(rep, bench::desktop_now_ns, (int64_t)(ms * 1e6), [] {}, argc > 2 ? argv[2] : nullptr);
-    const bool ok = bench::run_all(mem, ctx, [](const char* name, const char* variant, const bench::bmp_t& bmp) {
+    const bool ok = bench::run_all(mem, sram_mem, ctx, [](const char* name, const char* variant, const bench::bmp_t& bmp) {
         std::string path = std::string("out/") + bench::k_lib + "_" + bench::slug(name);
         if (*variant) path += "_" + bench::slug(variant);
         bench::write_bmp(path + ".bmp", bmp.dimensions().width, bmp.dimensions().height, [&](int x, int y) {
@@ -34,6 +35,7 @@ int main(int argc, char** argv) {
         });
     });
     free(mem);
+    free(sram_mem);
     if (!ok) return 1;
     const std::string csv = bench::write_csv(rep);
     printf("\nwrote %s\n", csv.empty() ? "(could not write the csv)" : csv.c_str());

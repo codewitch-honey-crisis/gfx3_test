@@ -102,7 +102,7 @@ TEST(bitmap_fill_clear_all_depths) {
 }
 
 TEST(bitmap_point_and_iterators) {
-    static_bitmap<rgb_pixel<16>, 7, 5> b;
+    static_bitmap<rgb_pixel<16>,7, 5> b;
     CHECK(b.point(point16(3, 2), color<rgb_pixel<16>>::red) == gfx_result::success);
     CHECK(b.point(point16(3, 2)) == color<rgb_pixel<16>>::red);
     CHECK(b.point(point16(100, 2), color<rgb_pixel<16>>::red) == gfx_result::success);  // clipped, ignored
@@ -159,10 +159,10 @@ TEST(surfaces) {
     CHECK(off.point(point16(3, 2)) == color<p888>::red);
     CHECK(off.span(point16(3, 2)).length == 3u * 3u);
     CHECK(!off.span(point16(0, 0)));
-    // copy_to from a surface that hangs off: only the part on the target copies,
+    // copying from a surface that hangs off: only the part on the target copies,
     // and it lands where it would have
     static_bitmap<p888, 8, 8> dst;
-    CHECK(off.copy_to(off.bounds(), dst, point16(1, 1)) == gfx_result::success);
+    CHECK(draw::copy(dst, spoint16(1, 1), off) == gfx_result::success);
     CHECK(dst.point(point16(4, 3)) == color<p888>::red);   // surface (3,2) -> dst (1+3, 1+2)
     CHECK(dst.point(point16(3, 3)) == p888::from_logical(0));
     // and one hanging off the bottom right
@@ -237,7 +237,7 @@ TEST(bitmap_create_with_allocator) {
     ::free(m.buffer().data);
 }
 
-TEST(bitmap_copy_to) {
+TEST(bitmap_draw_copy) {
     using p565 = rgb_pixel<16>;
     using p888 = rgb_pixel<24>;
     static_bitmap<p565, 8, 8> a;
@@ -246,36 +246,36 @@ TEST(bitmap_copy_to) {
     // same type: row copy, cropped at the destination edge
     static_bitmap<p565, 8, 8> b;
     b.clear();
-    CHECK(a.copy_to(rect16(0, 0, 7, 7), b, point16(4, 4)) == gfx_result::success);
+    CHECK(draw::copy(b, spoint16(4, 4), a, rect16(0, 0, 7, 7)) == gfx_result::success);
     CHECK(b.point(point16(4, 4)) == color<p565>::green);
     CHECK(b.point(point16(7, 7)) == color<p565>::green);
     CHECK(b.point(point16(3, 3)) == p565::from_logical(0));
     // overlapping copy within one bitmap (moves down and right)
-    CHECK(a.copy_to(rect16(0, 0, 5, 5), a, point16(2, 2)) == gfx_result::success);
+    CHECK(draw::copy(a, spoint16(2, 2), a, rect16(0, 0, 5, 5)) == gfx_result::success);
     CHECK(a.point(point16(2, 2)) == color<p565>::green);
     CHECK(a.point(point16(5, 5)) == color<p565>::green);
     CHECK(a.point(point16(7, 7)) == color<p565>::red);
     // different type: converts
     static_bitmap<p888, 8, 8> c;
-    CHECK(a.copy_to(a.bounds(), c, point16(0, 0)) == gfx_result::success);
+    CHECK(draw::copy(c, spoint16(0, 0), a) == gfx_result::success);
     CHECK(c.point(point16(0, 0)) == convert<p888>(color<p565>::green));
     // alpha source composites over the destination
     static_bitmap<rgba_pixel<32>, 2, 1> s;
     s.fill(rgba_pixel<32>(255, 255, 255, 0));
     s.point(point16(1, 0), rgba_pixel<32>(255, 255, 255, 255));
     c.fill(color<p888>::black);
-    CHECK(s.copy_to(s.bounds(), c, point16(0, 0)) == gfx_result::success);
+    CHECK(draw::copy(c, spoint16(0, 0), s) == gfx_result::success);
     CHECK(c.point(point16(0, 0)) == color<p888>::black);  // transparent: unchanged
     CHECK(c.point(point16(1, 0)) == color<p888>::white);
     // to an indexed bitmap through its palette
     using pal_t = ega_palette<p888>;
     pal_t pal;
     static_bitmap<pal_t::pixel_type, 8, 8, pal_t> ib(&pal);
-    CHECK(c.copy_to(c.bounds(), ib, point16(0, 0)) == gfx_result::success);
+    CHECK(draw::copy(ib, spoint16(0, 0), c) == gfx_result::success);
     CHECK(ib.point(point16(1, 0)) == pal_t::white);
     // and from a const_bitmap
     const_bitmap<p565> ca = a;
-    CHECK(ca.copy_to(rect16(2, 2, 2, 2), b, point16(0, 0)) == gfx_result::success);
+    CHECK(draw::copy(b, spoint16(0, 0), ca, rect16(2, 2, 2, 2)) == gfx_result::success);
     CHECK(b.point(point16(0, 0)) == color<p565>::green);
 }
 
@@ -337,7 +337,7 @@ TEST(images_phase1) {
             bg.fill(rect16(x, y, uint16_t(x + 7), uint16_t(y + 7)), ((x + y) / 8) % 2 ? color<rgb_pixel<24>>::white : color<rgb_pixel<24>>::gray);
     static_bitmap<rgba_pixel<32>, 64, 16> ramp;
     for (uint16_t x = 0; x < 64; ++x) ramp.fill(rect16(x, 0, x, 15), rgba_pixel<32>(255, 0, 0, uint8_t(x * 4)));
-    CHECK(ramp.copy_to(ramp.bounds(), bg, point16(0, 8)) == gfx_result::success);
+    CHECK(draw::copy(bg, spoint16(0, 8), ramp) == gfx_result::success);
     CHECK(dump("out/phase1_alpha_over.bmp", bg));
 }
 

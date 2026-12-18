@@ -1,0 +1,431 @@
+#ifndef GFX_DRAW_COPY_HPP
+#define GFX_DRAW_COPY_HPP
+/// @file gfx_draw_copy.hpp
+/// draw::copy: copies a rectangle of any draw source to any draw destination,
+/// 1:1, converting and blending as needed. Scaled copies come with the
+/// texture paint (phase 3b).
+///
+/// The path is chosen at compile time where it can be, so a copy only pulls in
+/// the code it can use:
+///  * A destination with copy_from() (a display driver's DMA blit, a 2D
+///    engine) gets the copy first whenever nothing needs blending; it can
+///    return not_supported to hand it back.
+///  * Same pixel type and palette, nothing to blend: rows are moved with
+///    memmove when both sides expose row memory (span()/cspan()); sub-byte
+///    bitmaps are copied a row of bits at a time; else pixel by pixel.
+///  * Different pixel types: converted row by row (through palettes when
+///    indexed), with the last conversion cached for runs of one color.
+///  * A source with alpha over a readable destination, in blend mode: each
+///    pixel composited by its own alpha, in place in row memory for rgb565,
+///    rgb888, rgba8888 and 8-bit gray destinations; indexed destinations blend
+///    in rgba and map back; anything else composites through point().
+///
+/// Source and destination may be the same bitmap, or surfaces over one bitmap,
+/// with overlapping rectangles: the copy runs in whichever direction doesn't
+/// overwrite source pixels it hasn't read yet.
+#include "gfx_draw_common.hpp"
+
+namespace gfx {
+/// How draw::copy treats source pixels that have alpha.
+enum struct copy_mode {
+    /// Composite each source pixel over the destination by its alpha, when the
+    /// destination can be read (otherwise the source is written opaque).
+    blend = 0,
+    /// Write source pixels as they are, alpha included (converted if the
+    /// types differ). For example, restoring a saved region of an RGBA layer
+    /// (under a cursor or a tooltip) exactly, or copying a source whose alpha
+    /// byte isn't really alpha (XRGB data from a decoder or a 32-bit BMP).
+    replace
+};
+
+namespace helpers {
+// a target whose memory can be addressed to the bit: bit_offset() and its
+// buffer (bitmaps; draw::copy's sub-byte row copies)
+template <typename T, typename = void>
+struct has_bits_r_impl { static constexpr bool value = false; };
+template <typename T>
+struct has_bits_r_impl<T, void_t<decltype(declval_helper<const T&>().bit_offset(point16())), decltype(declval_helper<const T&>().cbuffer())>> {
+    static constexpr bool value = is_same_v<decltype(declval_helper<const T&>().cbuffer()), gfx_cspan>;
+};
+template <typename T, typename = void>
+struct has_bits_w_impl { static constexpr bool value = false; };
+template <typename T>
+struct has_bits_w_impl<T, void_t<decltype(declval_helper<const T&>().bit_offset(point16())), decltype(declval_helper<const T&>().buffer())>> {
+    static constexpr bool value = is_same_v<decltype(declval_helper<const T&>().buffer()), gfx_span>;
+};
+
+// a target that can be partly unreachable (a surface hanging off its
+// target's edges) says which part is real
+template <typename T, typename = void>
+struct has_visible_bounds_impl { static constexpr bool value = false; };
+template <typename T>
+struct has_visible_bounds_impl<T, void_t<decltype(declval_helper<const T&>().visible_bounds())>> { static constexpr bool value = true; };
+template <typename T>
+rect16 reachable_bounds(const T& t) {
+    if constexpr (has_visible_bounds_impl<T>::value) {
+        return t.visible_bounds();
+    } else {
+        return t.bounds();
+    }
+}
+
+// pixel access along one row of a target: through row memory when it has
+// it, else point(). begin(y) is called once per row.
+template <typename Target, bool Mem>
+struct row_reader;
+template <typename Target>
+struct row_reader<Target, true> {
+    using P = typename Target::pixel_type;
+    const Target& t;
+    const uint8_t* row;
+    bool begin(int x, int y) {
+        const gfx_cspan s = t.cspan(point16(uint16_t(x), uint16_t(y)));
+        row = s.cdata;
+        return row != nullptr;
+    }
+    GFX_FORCE_INLINE P get(int, int, int i) const { return pixel_store<P>::load(row + size_t(i) * P::packed_size); }
+};
+template <typename Target>
+struct row_reader<Target, false> {
+    using P = typename Target::pixel_type;
+    const Target& t;
+    const uint8_t* row;
+    bool begin(int, int) { return true; }
+    GFX_FORCE_INLINE P get(int x, int y, int) const {
+        P px;
+        (void)t.point(point16(uint16_t(x), uint16_t(y)), &px);  // in bounds: can't fail
+        return px;
+    }
+};
+template <typename Target, bool Mem>
+struct row_writer;
+template <typename Target>
+struct row_writer<Target, true> {
+    using P = typename Target::pixel_type;
+    Target& t;
+    uint8_t* row;
+    bool begin(int x, int y) {
+        const gfx_span s = t.span(point16(uint16_t(x), uint16_t(y)));
+        row = s.data;
+        return row != nullptr;
+    }
+    GFX_FORCE_INLINE P get(int, int, int i) const { return pixel_store<P>::load(row + size_t(i) * P::packed_size); }
+    GFX_FORCE_INLINE gfx_result put(int, int, int i, P px) {
+        pixel_store<P>::store(row + size_t(i) * P::packed_size, px);
+        return gfx_result::success;
+    }
+};
+template <typename Target>
+struct row_writer<Target, false> {
+    using P = typename Target::pixel_type;
+    Target& t;
+    uint8_t* row;
+    bool begin(int, int) { return true; }
+    GFX_FORCE_INLINE P get(int x, int y, int) const {
+        P px;
+        if constexpr (is_draw_source_v<Target>) {
+            (void)t.point(point16(uint16_t(x), uint16_t(y)), &px);  // in bounds: can't fail
+        } else {
+            (void)x;
+            (void)y;
+        }
+        return px;
+    }
+    GFX_FORCE_INLINE gfx_result put(int x, int y, int, P px) { return t.point(point16(uint16_t(x), uint16_t(y)), px); }
+};
+
+// blends fg (opaque, in the destination's type) over bg by a (1..254), for
+// the destination's blend tag. Generic destinations use blend8 or, with their
+// own alpha, the Q16 "over" composite.
+template <typename P>
+GFX_FORCE_INLINE P blend_px(blend_rgb565, P fg, P bg, uint32_t a) {
+    return P::from_logical(typename P::int_type(blend_rgb565_px(uint32_t(fg.logical_value()), uint32_t(bg.logical_value()), a)));
+}
+template <typename P>
+GFX_FORCE_INLINE P blend_px(blend_rgb888, P fg, P bg, uint32_t a) {
+    return P::from_logical(typename P::int_type(blend_rgb888_px(uint32_t(fg.logical_value()), uint32_t(bg.logical_value()), a)));
+}
+template <typename P>
+GFX_FORCE_INLINE P blend_px(blend_rgba8888, P fg, P bg, uint32_t a) {
+    return P::from_logical(typename P::int_type(blend_rgba8888_px(uint32_t(fg.logical_value()), uint32_t(bg.logical_value()), a)));
+}
+template <typename P>
+GFX_FORCE_INLINE P blend_px(blend_gray8, P fg, P bg, uint32_t a) {
+    return P::from_logical(typename P::int_type(blend_gray8_px(uint32_t(fg.logical_value()), uint32_t(bg.logical_value()), a)));
+}
+template <typename P>
+GFX_FORCE_INLINE P blend_px(blend_generic, P fg, P bg, uint32_t a) {
+    if constexpr (P::has_alpha) {
+        return convert(fg.opacity8(uint8_t(a)), bg);
+    } else {
+        return fg.blend8(bg, uint8_t(a));
+    }
+}
+
+// one pixel to the destination's type: a direct (inlinable) convert when
+// neither side is indexed, else through the palettes
+template <typename Destination, typename Source>
+GFX_FORCE_INLINE gfx_result copy_convert(const Destination& dst, const Source& src, typename Source::pixel_type s, typename Destination::pixel_type* out) {
+    using S = typename Source::pixel_type;
+    using D = typename Destination::pixel_type;
+    if constexpr (!S::is_indexed && !D::is_indexed) {
+        (void)dst;
+        (void)src;
+        *out = convert<D>(s);
+        return gfx_result::success;
+    } else {
+        return convert_palette(dst, src, s, out);
+    }
+}
+
+// the copy itself: dr and sr are the same size, cropped to their targets and
+// the clip
+template <typename Destination, typename Source>
+gfx_result copy_impl(Destination& dst, const rect16& dr, const Source& src, const rect16& sr, copy_mode mode) {
+    using S = typename Source::pixel_type;
+    using D = typename Destination::pixel_type;
+    constexpr bool s_mem = S::byte_aligned && has_cspan_v<Source>;
+    constexpr bool d_mem = D::byte_aligned && has_span_v<Destination>;
+    constexpr bool same = is_same_v<S, D> && is_same_v<typename Source::palette_type, typename Destination::palette_type>;
+    constexpr bool can_blend = S::has_alpha && is_draw_source_v<Destination>;
+    const bool blend = can_blend && mode == copy_mode::blend;
+    const int w = int(sr.width()), h = int(sr.height());
+
+    // overlap: run backward (bottom up, right to left) when the destination
+    // comes after the source in memory (or, without memory, is the same
+    // object placed further on). Harmless when they're unrelated.
+    bool back = false;  // a compile-time false unless the types match
+    if constexpr (!same) {
+        // different types can't share memory
+    } else if constexpr (has_cspan_v<Source> && has_span_v<Destination>) {
+        // byte addresses (sub-byte pixels too: the byte holding the pixel);
+        // within one byte, by position
+        const gfx_cspan s0 = src.cspan(sr.point1());
+        const gfx_span d0 = dst.span(dr.point1());
+        back = uintptr_t(d0.data) > uintptr_t(s0.cdata) || (d0.data == s0.cdata && (dr.y1 > sr.y1 || (dr.y1 == sr.y1 && dr.x1 > sr.x1)));
+    } else {
+        back = (const void*)&src == (const void*)&dst && (dr.y1 > sr.y1 || (dr.y1 == sr.y1 && dr.x1 > sr.x1));
+    }
+
+    // the destination's own copy (a driver's DMA, a 2D engine), when there's
+    // nothing to blend; not_supported hands it back
+    if constexpr (has_copy_from_v<Destination, Source>) {
+        if (!blend) {
+            const gfx_result r = dst.copy_from(sr, src, dr.point1());
+            if (r != gfx_result::not_supported) return r;
+        }
+    }
+
+    // same type, nothing to blend: raw copies
+    if constexpr (same) {
+        bool same_palette = true;
+        if constexpr (S::is_indexed) {
+            if constexpr (Source::palette_type::writable) same_palette = src.palette() == dst.palette();
+        }
+        if (!blend && same_palette) {
+            if constexpr (s_mem && d_mem) {
+                const size_t bytes = size_t(w) * S::packed_size;
+                // row strides from the first two rows, then step pointers
+                const gfx_cspan s0 = src.cspan(sr.point1());
+                const gfx_span d0 = dst.span(dr.point1());
+                if (s0.cdata == nullptr || d0.data == nullptr) return gfx_result::invalid_state;
+                ptrdiff_t ss = 0, ds = 0;
+                if (h > 1) {
+                    const gfx_cspan s1 = src.cspan(point16(sr.x1, uint16_t(sr.y1 + 1)));
+                    const gfx_span d1 = dst.span(point16(dr.x1, uint16_t(dr.y1 + 1)));
+                    if (s1.cdata == nullptr || d1.data == nullptr) return gfx_result::invalid_state;
+                    ss = s1.cdata - s0.cdata;
+                    ds = d1.data - d0.data;
+                }
+                const uint8_t* sp = s0.cdata;
+                uint8_t* dp = d0.data;
+                if (back) {
+                    sp += ss * (h - 1);
+                    dp += ds * (h - 1);
+                    ss = -ss;
+                    ds = -ds;
+                }
+                for (int i = 0; i < h; ++i, sp += ss, dp += ds) memmove(dp, sp, bytes);
+                return gfx_result::success;
+            } else if constexpr (!S::byte_aligned && has_bits_r_impl<Source>::value && has_bits_w_impl<Destination>::value) {
+                // sub-byte bitmaps: a row of bits at a time, unless source and
+                // destination memory overlap (then pixel by pixel, below)
+                const gfx_cspan sb = src.cbuffer();
+                const gfx_span db = dst.buffer();
+                const bool overlap = sb.cdata != nullptr && db.data != nullptr && uintptr_t(db.data) < uintptr_t(sb.cdata) + sb.length &&
+                                     uintptr_t(sb.cdata) < uintptr_t(db.data) + db.length;
+                if (!overlap && sb.cdata != nullptr && db.data != nullptr) {
+                    const size_t bits = size_t(w) * S::bit_depth;
+                    for (int y = 0; y < h; ++y) {
+                        const size_t sp = src.bit_offset(point16(sr.x1, uint16_t(sr.y1 + y)));
+                        const size_t dp = dst.bit_offset(point16(dr.x1, uint16_t(dr.y1 + y)));
+                        copy_bits(db.data + (dp >> 3), unsigned(dp & 7), sb.cdata + (sp >> 3), unsigned(sp & 7), bits);
+                    }
+                    return gfx_result::success;
+                }
+            }
+            if constexpr (!(s_mem && d_mem)) {
+                for (int i = 0; i < h; ++i) {
+                    const int y = back ? h - 1 - i : i;
+                    for (int j = 0; j < w; ++j) {
+                        const int x = back ? w - 1 - j : j;
+                        S px;
+                        gfx_result r = src.point(point16(uint16_t(sr.x1 + x), uint16_t(sr.y1 + y)), &px);
+                        if (r == gfx_result::success) r = dst.point(point16(uint16_t(dr.x1 + x), uint16_t(dr.y1 + y)), px);
+                        if (r != gfx_result::success) return r;
+                    }
+                }
+                return gfx_result::success;
+            }
+        }
+    }
+
+    row_reader<Source, s_mem> rd{src, nullptr};
+    row_writer<Destination, d_mem> wr{dst, nullptr};
+
+    if (!blend) {
+        // convert (or copy across palettes), one row at a time. With a palette
+        // on either side (a nearest-color search), the last conversion is
+        // cached for runs of one color; direct conversions are cheaper than
+        // the cache's compare.
+        constexpr bool cached = S::is_indexed || D::is_indexed;
+        S last_s = S();
+        D last_d = D();
+        bool have_last = false;
+        for (int i = 0; i < h; ++i) {
+            const int y = back ? h - 1 - i : i;
+            const int sy = sr.y1 + y, dy = dr.y1 + y;
+            if (!rd.begin(sr.x1, sy) || !wr.begin(dr.x1, dy)) return gfx_result::invalid_state;
+            for (int j = 0; j < w; ++j) {
+                const int x = back ? w - 1 - j : j;
+                const S s = rd.get(sr.x1 + x, sy, x);
+                if (!cached || !have_last || !(s == last_s)) {
+                    D out;
+                    if constexpr (S::has_alpha && !D::has_alpha) {
+                        // replace (or an unreadable destination): opaque
+                        const gfx_result r = copy_convert(dst, src, s.opacity8(255), &out);
+                        if (r != gfx_result::success) return r;
+                    } else {
+                        const gfx_result r = copy_convert(dst, src, s, &out);
+                        if (r != gfx_result::success) return r;
+                    }
+                    last_s = s;
+                    last_d = out;
+                    have_last = true;
+                }
+                const gfx_result r = wr.put(dr.x1 + x, dy, x, last_d);
+                if (r != gfx_result::success) return r;
+            }
+        }
+        return gfx_result::success;
+    } else if constexpr (can_blend) {
+        // composite each pixel over the destination by its own alpha
+        using tag = typename blend_tag<Destination>::type;
+        for (int i = 0; i < h; ++i) {
+            const int y = back ? h - 1 - i : i;
+            const int sy = sr.y1 + y, dy = dr.y1 + y;
+            if (!rd.begin(sr.x1, sy) || !wr.begin(dr.x1, dy)) return gfx_result::invalid_state;
+            for (int j = 0; j < w; ++j) {
+                const int x = back ? w - 1 - j : j;
+                const S s = rd.get(sr.x1 + x, sy, x);
+                const uint32_t a = s.opacity8();
+                if (a == 0) continue;
+                D out;
+                if constexpr (is_same_v<tag, blend_indexed>) {
+                    // blend in rgba, then back to the nearest palette entry
+                    rgba_pixel<32> fgc;
+                    gfx_result r = convert_palette_to(src, s, &fgc);
+                    if (r != gfx_result::success) return r;
+                    if (a < 255) {
+                        rgba_pixel<32> bgc;
+                        r = convert_palette_to(dst, wr.get(dr.x1 + x, dy, x), &bgc);
+                        if (r != gfx_result::success) return r;
+                        fgc = fgc.opacity8(255).blend8(bgc, uint8_t(a));
+                    }
+                    r = convert_palette_from(dst, fgc.opacity8(255), &out);
+                    if (r != gfx_result::success) return r;
+                } else {
+                    // the color without its alpha: a destination without alpha
+                    // drops it in conversion, and the 8888 blend makes it opaque
+                    D fg;
+                    gfx_result r;
+                    if constexpr (D::has_alpha && !is_same_v<tag, blend_rgba8888>) {
+                        r = copy_convert(dst, src, s.opacity8(255), &fg);
+                    } else {
+                        r = copy_convert(dst, src, s, &fg);
+                    }
+                    if (r != gfx_result::success) return r;
+                    out = a >= 255 ? fg : blend_px(tag{}, fg, wr.get(dr.x1 + x, dy, x), a);
+                }
+                const gfx_result r = wr.put(dr.x1 + x, dy, x, out);
+                if (r != gfx_result::success) return r;
+            }
+        }
+        return gfx_result::success;
+    }
+    return gfx_result::success;
+}
+}  // namespace helpers
+
+namespace draw {
+/// Copies a rectangle of a source to a destination, 1:1. Pixels are converted
+/// when the types differ (through palettes when indexed), and a source with
+/// alpha is composited over the destination in blend mode. Source and
+/// destination may overlap (the same bitmap, or surfaces over one).
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands; may be partly
+///   or wholly outside the destination
+/// @param source the draw source (a bitmap, a surface, ...)
+/// @param source_rect the part of the source to copy (corners in any order;
+///   cropped to the source)
+/// @param clip optional clipping rectangle, in destination coordinates
+/// @param mode blend (the default) or replace; see copy_mode
+template <typename Destination, typename Source>
+gfx_result copy(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, const srect16* clip = nullptr,
+                copy_mode mode = copy_mode::blend) {
+    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
+    static_assert(is_draw_source_v<Source>, "source must be a draw source (see gfx_target.hpp)");
+    srect16 c;
+    if (!helpers::draw_clip(destination, clip, &c)) return gfx_result::success;
+    // only the part of the destination that exists (a surface may hang off its target)
+    const rect16 dv = helpers::reachable_bounds(destination);
+    if (dv.x1 > dv.x2 || dv.y1 > dv.y2) return gfx_result::success;
+    if (c.x1 < int32_t(dv.x1)) c.x1 = int16_t(dv.x1);
+    if (c.y1 < int32_t(dv.y1)) c.y1 = int16_t(dv.y1);
+    if (c.x2 > int32_t(dv.x2)) c.x2 = int16_t(dv.x2);
+    if (c.y2 > int32_t(dv.y2)) c.y2 = int16_t(dv.y2);
+    if (c.x1 > c.x2 || c.y1 > c.y2) return gfx_result::success;
+    // and of the source
+    const rect16 sv = helpers::reachable_bounds(source);
+    if (sv.x1 > sv.x2 || sv.y1 > sv.y2) return gfx_result::success;
+    const rect16 asked = source_rect.normalize();
+    if (!asked.intersects(sv)) return gfx_result::success;
+    const rect16 sr0 = asked.crop(sv);
+    // where the cropped source lands, in 32-bit (location may be far out)
+    int32_t dx1 = int32_t(location.x) + (sr0.x1 - asked.x1), dy1 = int32_t(location.y) + (sr0.y1 - asked.y1);
+    int32_t dx2 = dx1 + sr0.width() - 1, dy2 = dy1 + sr0.height() - 1;
+    int32_t sx1 = sr0.x1, sy1 = sr0.y1;
+    if (dx1 < c.x1) {
+        sx1 += c.x1 - dx1;
+        dx1 = c.x1;
+    }
+    if (dy1 < c.y1) {
+        sy1 += c.y1 - dy1;
+        dy1 = c.y1;
+    }
+    if (dx2 > c.x2) dx2 = c.x2;
+    if (dy2 > c.y2) dy2 = c.y2;
+    if (dx1 > dx2 || dy1 > dy2) return gfx_result::success;
+    const rect16 dr{uint16_t(dx1), uint16_t(dy1), uint16_t(dx2), uint16_t(dy2)};
+    const rect16 sr(point16(uint16_t(sx1), uint16_t(sy1)), dr.dimensions());
+    return helpers::copy_impl(destination, dr, source, sr, mode);
+}
+/// Copies all of a source to a destination, 1:1. See the overload with a
+/// source rectangle.
+template <typename Destination, typename Source>
+gfx_result copy(Destination& destination, spoint16 location, const Source& source, const srect16* clip = nullptr, copy_mode mode = copy_mode::blend) {
+    return copy(destination, location, source, source.bounds(), clip, mode);
+}
+}  // namespace draw
+}  // namespace gfx
+#endif

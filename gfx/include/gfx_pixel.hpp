@@ -256,11 +256,49 @@ constexpr uint32_t fp16_hue2rgb(int64_t p, int64_t q, int64_t t) {
     if (t < t3) return fp16_clampu(p + math::fx_mul<16, int64_t>(q - p, (t3 - t) * 6));
     return fp16_clampu(p);
 }
+// the number of bits in v (v > 0)
+constexpr int bits_for(uint32_t v) {
+    int n = 0;
+    while (v) {
+        ++n;
+        v >>= 1;
+    }
+    return n;
+}
+// every non-padding channel of P runs from 0 to its mask, with that as its scale
+template <typename P>
+constexpr bool plain_channels() {
+    bool ok = true;
+    P::for_each_channel([&](auto ch) {
+        using c = decltype(ch);
+        if constexpr (!is_nop_v<typename c::name_type>) {
+            ok = ok && c::min == 0 && c::max == c::value_mask && c::scale == c::max;
+        }
+    });
+    return ok;
+}
 // rescales a value between two channels' ranges
 template <typename ChannelLhs, typename ChannelRhs>
 constexpr typename ChannelRhs::int_type convert_channel_depth(uint64_t v) {
     if constexpr (ChannelLhs::bit_depth == ChannelRhs::bit_depth && ChannelLhs::scale == ChannelRhs::scale) {
         return (typename ChannelRhs::int_type)v;
+    } else if constexpr (ChannelLhs::bit_depth <= 16 && ChannelRhs::bit_depth <= 16 && uint64_t(ChannelLhs::scale) > 0 &&
+                         uint64_t(ChannelLhs::scale) <= 0xFFFFu && uint64_t(ChannelRhs::scale) <= 0xFFFFu) {
+        // one rounded rescale in 32 bits; the divisor is a constant, so it
+        // compiles to a multiply (no Q16 round trip, no 64-bit math)
+        constexpr uint32_t from = uint32_t(ChannelLhs::scale), to = uint32_t(ChannelRhs::scale);
+        constexpr bool full_from = (from & (from + 1)) == 0, full_to = (to & (to + 1)) == 0;
+        if constexpr (full_from && full_to && to < from) {
+            // narrowing a full-range channel (8 bits to 5 or 6, say): keep the
+            // top bits, one shift, as 2.x and most embedded libraries do. Never
+            // more than a step off, exact at 0 and full scale, monotonic.
+            constexpr int a = helpers::bits_for(from), b = helpers::bits_for(to);  // 2^a - 1, 2^b - 1
+            return (typename ChannelRhs::int_type)(uint32_t(v) >> (a - b));
+        }
+        uint32_t r = (uint32_t(v) * to + from / 2) / from;
+        if (r < uint32_t(ChannelRhs::min)) r = uint32_t(ChannelRhs::min);
+        if (r > uint32_t(ChannelRhs::max)) r = uint32_t(ChannelRhs::max);
+        return (typename ChannelRhs::int_type)r;
     } else {
         return fp16_to_channel<ChannelRhs>(channel_to_fp16_t<ChannelLhs>(v));
     }
@@ -446,6 +484,9 @@ struct pixel {
     template <size_t Index>
     constexpr uint8_t channel8() const {
         using ch = channel_by_index<Index>;
+        if constexpr (ch::bit_depth == 8 && ch::min == 0 && ch::scale == 255) {
+            return uint8_t(channel<Index>());  // already 0-255
+        }
         using U = math::uint_for_bits<ch::bit_depth + 9>;
         return uint8_t((U(channel<Index>()) * 255u + U(ch::scale) / 2) / U(ch::scale));
     }
@@ -1140,7 +1181,28 @@ constexpr Dst convert(Src source) {
         return source;
     } else {
         static_assert(!Src::is_indexed && !Dst::is_indexed, "Indexed pixels convert through a palette");
-        if constexpr (helpers::same_color_model<Src, Dst>::value) {
+        if constexpr (helpers::same_color_model<Src, Dst>::value && helpers::plain_channels<Src>() && helpers::plain_channels<Dst>()) {
+            // every channel runs 0..max with scale == max: a rescaled value
+            // can't be out of range, so build the logical value with shifts
+            // and ORs, no per-channel clamping
+            typename Dst::int_type l = 0;
+            Dst::for_each_channel([&](auto dch) {
+                using dc = decltype(dch);
+                using name = typename dc::name_type;
+                if constexpr (dc::color_channel) {
+                    using sc = typename Src::template channel_by_name<name>;
+                    l = typename Dst::int_type(l | (typename Dst::int_type(helpers::convert_channel_depth<sc, dc>(source.template channel<sc::index>())) << dc::shift));
+                } else if constexpr (helpers::is_same_v<name, channel_name::A>) {
+                    if constexpr (Src::has_alpha) {
+                        using sa = typename Src::template channel_by_name<channel_name::A>;
+                        l = typename Dst::int_type(l | (typename Dst::int_type(helpers::convert_channel_depth<sa, dc>(source.template channel<sa::index>())) << dc::shift));
+                    } else {
+                        l = typename Dst::int_type(l | (typename Dst::int_type(dc::max) << dc::shift));
+                    }
+                }
+            });
+            return Dst::from_logical(l);
+        } else if constexpr (helpers::same_color_model<Src, Dst>::value) {
             Dst result = Dst::from_logical(0);
             Dst::for_each_channel([&](auto dch) {
                 using dc = decltype(dch);

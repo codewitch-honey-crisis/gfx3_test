@@ -36,10 +36,22 @@ namespace helpers {
 // ellipse inscribed in its corner box.
 struct round_shape {
     int W, H, cw, ch;
+    // fraction bits for the corner math: 8, or fewer for corners over 255
+    // pixels, so that cw^2 << (2 * frac) stays under 2^32 and every step of
+    // inset() is 32-bit (no 64-bit multiplies: they're library calls on
+    // Xtensa and Cortex-M). Corners up to 255 wide are exact to 1/256 px;
+    // up to 4095, to 1/16.
+    int frac;
+    round_shape(int w, int h, int cw_, int ch_) : W(w), H(h), cw(cw_), ch(ch_), frac(8) {
+        int bits = 0;
+        for (uint32_t v = uint32_t(cw_); v; v >>= 1) ++bits;
+        if (16 - bits < frac) frac = 16 - bits;
+        if (frac < 0) frac = 0;
+    }
     // left inset of row y (0 <= y < H); the row spans [inset, W-1-inset].
     // hint carries the previous corner row's half-width between calls (start
     // it at -1): neighboring rows differ by a few pixels, so stepping from it
-    // replaces a square root per row (amortized O(1), no divides).
+    // replaces a square root per row (amortized O(1)).
     int inset(int y, int* hint) const {
         int ry;
         const int half = ch / 2;
@@ -53,20 +65,20 @@ struct round_shape {
         // the middle row(s) span the full width, so the shape always touches its box
         if (ry == ch / 2 || ((ch & 1) == 0 && ry == ch / 2 - 1)) return 0;
         // corner row ry: pixel x is inside when (2x+1-cw)^2/cw^2 + t^2/ch^2 <= 1,
-        // t = 2ry+1-ch. With 8 fraction bits: d^2 * 65536 <= cw^2 * 65536 - s^2
+        // t = 2ry+1-ch. With F fraction bits: d^2 << 2F <= (cw^2 << 2F) - s^2
         const int t = 2 * ry + 1 - ch;
-        const uint64_t at = uint64_t(t < 0 ? -t : t);
-        const uint64_t s = math::trunc_div<uint64_t>(at * uint64_t(cw) * 256u, uint64_t(ch));
-        const uint64_t lim = uint64_t(cw) * uint64_t(cw) * 65536u;
-        // d = floor(sqrt(X) / 256) = the largest d with d^2 * 65536 <= X
-        const uint64_t X = lim > s * s ? lim - s * s : 0;
+        const uint32_t at = uint32_t(t < 0 ? -t : t);  // < ch
+        const uint32_t s = ((at * uint32_t(cw)) << frac) / uint32_t(ch);
+        const uint32_t lim = (uint32_t(cw) * uint32_t(cw)) << (2 * frac);
+        // d = floor(sqrt(X) >> F) = the largest d with d^2 <= X >> 2F
+        const uint32_t xs = (lim > s * s ? lim - s * s : 0) >> (2 * frac);
         int d;
         if (*hint < 0) {
-            d = int(math::isqrt(X >> 16));
+            d = int(math::isqrt(xs));
         } else {
             d = *hint;
-            while ((uint64_t(d + 1) * uint64_t(d + 1)) << 16 <= X) ++d;
-            while (d > 0 && (uint64_t(d) * uint64_t(d)) << 16 > X) --d;
+            while (d < cw && uint32_t(d + 1) * uint32_t(d + 1) <= xs) ++d;
+            while (d > 0 && uint32_t(d) * uint32_t(d) > xs) --d;
         }
         *hint = d;
         if (d > cw - 1) d = cw - 1;
@@ -79,7 +91,7 @@ struct round_shape {
 // inside with a 4-neighbor outside). Every pixel is written once.
 template <typename Writer>
 gfx_result draw_round_shape(Writer& w, const srect16& r, int cw, int ch, bool filled) {
-    const round_shape sh{r.x2 - r.x1 + 1, r.y2 - r.y1 + 1, cw, ch};
+    const round_shape sh(r.x2 - r.x1 + 1, r.y2 - r.y1 + 1, cw, ch);
     const srect16& c = w.clip();
     int y0 = c.y1 - r.y1, y1 = c.y2 - r.y1;
     if (y0 < 0) y0 = 0;
@@ -269,30 +281,64 @@ inline bool poly_next_crossing(const spoint16* pts, size_t n, int32_t ys16, int3
 // split 360 degrees between them tile the ellipse with no gaps or overlaps.
 struct ellipse_sector {
     int x0, y0, W, H;
-    int32_t sx, sy, ex, ey;  // unit start/end directions, Q15
+    int32_t sx, sy, ex, ey;  // start/end directions: Q15, or fewer bits when narrow
     bool reflex;             // sweep > 180
+    // 32-bit math: pixel centers in the box map to |p| < W*H, so with the
+    // directions cut to 30 - bits(W*H) bits every product fits in 32 bits.
+    // Xtensa has no 64-bit multiply. The cut divides toward zero, so a
+    // direction and its opposite stay exact negatives and arcs still tile.
+    bool narrow;
+    // start and sweep on multiples of 90 degrees (quarter, half and
+    // three-quarter arcs, as 2.x drew): the angle class of a pixel is just the
+    // signs of its offsets from the center, so rows need no multiplies
+    bool quad;
+    int qs, qw;  // start and sweep in half-quadrant steps (0..7, 2/4/6)
 
+    static int32_t cut(int32_t v, int32_t div) { return v / div; }
     ellipse_sector(int box_x, int box_y, int w, int h, int start, int32_t sweep)
         : x0(box_x), y0(box_y), W(w), H(h), sx(math::cos_deg(start)), sy(math::sin_deg(start)),
-          ex(math::cos_deg(int((start + sweep) % 360))), ey(math::sin_deg(int((start + sweep) % 360))), reflex(sweep > 180) {}
+          ex(math::cos_deg(int((start + sweep) % 360))), ey(math::sin_deg(int((start + sweep) % 360))), reflex(sweep > 180), narrow(false),
+          quad(start % 90 == 0 && sweep % 90 == 0), qs(start / 90 * 2), qw(int(sweep / 90 * 2)) {
+        uint64_t m = uint64_t(uint32_t(w)) * uint32_t(h);
+        int bits = 0;
+        while (m) {
+            ++bits;
+            m >>= 1;
+        }
+        const int dirbits = 30 - bits;
+        if (dirbits >= 8) {
+            narrow = true;
+            if (dirbits < 15) {
+                const int32_t div = int32_t(1) << (15 - dirbits);
+                sx = cut(sx, div);
+                sy = cut(sy, div);
+                ex = cut(ex, div);
+                ey = cut(ey, div);
+            }
+        }
+    }
 
     // the circle-space position of pixel (x,y)'s center
-    void map(int x, int y, int64_t* px, int64_t* py) const {
-        *px = int64_t(2 * (x - x0) + 1 - W) * H;
-        *py = int64_t(2 * (y - y0) + 1 - H) * W;
+    template <typename T>
+    void map(int x, int y, T* px, T* py) const {
+        *px = T(2 * (x - x0) + 1 - W) * T(H);
+        *py = T(2 * (y - y0) + 1 - H) * T(W);
         if (*px == 0 && *py == 0) *px = 1;  // the center counts as east
     }
     // P on or clockwise of ray A (within 180 degrees), start ray included
-    static bool after(int32_t ax, int32_t ay, int64_t px, int64_t py) {
-        const int64_t c = ax * py - ay * px;
-        return c > 0 || (c == 0 && ax * px + ay * py > 0);
+    template <typename T>
+    static bool after(int32_t ax, int32_t ay, T px, T py) {
+        const T c = T(ax) * py - T(ay) * px;
+        return c > 0 || (c == 0 && T(ax) * px + T(ay) * py > 0);
     }
     // P counterclockwise of ray B (within 180 degrees), the ray itself excluded,
     // its opposite included
-    static bool before(int32_t bx, int32_t by, int64_t px, int64_t py) {
-        const int64_t c = bx * py - by * px;
-        return c < 0 || (c == 0 && bx * px + by * py < 0);
+    template <typename T>
+    static bool before(int32_t bx, int32_t by, T px, T py) {
+        const T c = T(bx) * py - T(by) * px;
+        return c < 0 || (c == 0 && T(bx) * px + T(by) * py < 0);
     }
+    // any pixel, inside the box or not (64-bit, for checks)
     bool inside(int x, int y) const {
         int64_t px, py;
         map(x, y, &px, &py);
@@ -301,9 +347,15 @@ struct ellipse_sector {
     }
     // the pixels of [lo,hi] on row y that pass a test that is monotone along a
     // row (true on one end, false on the other). out = [a,b], empty if a > b.
+    // lo..hi and y are inside the box.
     template <bool After>
     void half_line(int32_t dx, int32_t dy, int lo, int hi, int y, int* a, int* b) const {
         auto test = [&](int x) {
+            if (narrow) {
+                int32_t px, py;
+                map(x, y, &px, &py);
+                return After ? after(dx, dy, px, py) : before(dx, dy, px, py);
+            }
             int64_t px, py;
             map(x, y, &px, &py);
             return After ? after(dx, dy, px, py) : before(dx, dy, px, py);
@@ -314,23 +366,97 @@ struct ellipse_sector {
             *b = tl ? hi : 0;
             return;
         }
-        // find the last x whose result matches the low end's
-        int l = lo, h = hi;
-        while (h - l > 1) {
-            const int m = l + (h - l) / 2;
-            (test(m) == tl ? l : h) = m;
+        // find the last x whose result matches the low end's. The test's
+        // cross product dx*py - dy*px is linear in x, so solve where it
+        // crosses zero (one 32-bit divide), then settle the exact pixel with
+        // the test itself: neighbors of the estimate, not a binary search.
+        int l = lo;
+        bool solved = false;
+        if (narrow && dy != 0) {
+            int32_t px0, py;
+            map(lo, y, &px0, &py);
+            (void)px0;
+            // px(x) = (2(x - x0) + 1 - W) * H is zero at x' = dx*py / (dy*H)
+            const int32_t den = dy * H;
+            const int32_t q = (dx * py) / den;  // |dx*py| < 2^30, |den| < 2^30
+            int xb = x0 + int(math::floor_div<int32_t>(q + W - 1, 2));
+            if (xb < lo) xb = lo;
+            if (xb > hi - 1) xb = hi - 1;
+            // the estimate is within a pixel or two; step to the exact edge
+            int guard = 8;
+            while (xb < hi && test(xb + 1) == tl && --guard) ++xb;
+            while (xb > lo && test(xb) != tl && --guard) --xb;
+            if (guard > 0 && test(xb) == tl && (xb == hi || test(xb + 1) != tl)) {
+                l = xb;
+                solved = true;
+            }
+        }
+        if (!solved) {
+            int h = hi;
+            l = lo;
+            while (h - l > 1) {
+                const int m = l + (h - l) / 2;
+                (test(m) == tl ? l : h) = m;
+            }
         }
         if (tl) {
             *a = lo;
             *b = l;
         } else {
-            *a = h;
+            *a = l + 1;
             *b = hi;
         }
+    }
+    // quad sectors: the runs of row y within [lo,hi], from sign zones. Exactly
+    // the general test's answer with axis-aligned directions: the angle class
+    // (0 = east, 1 = between east and south, 2 = south, ... 7) is fixed per
+    // zone, and the center pixel counts as east.
+    int quad_spans(int lo, int hi, int y, int* out) const {
+        const int ys = 2 * (y - y0) + 1 - H;  // sign of py
+        const int xc2 = 2 * x0 + W - 1;       // twice the center column
+        // zones: x < center (px < 0), x == center (px == 0, odd W), x > center
+        const int neg_hi = (xc2 - 1) >> 1;     // last x with 2x < xc2
+        const int pos_lo = (xc2 >> 1) + 1;     // first x with 2x > xc2
+        auto cls = [&](int pxs) {
+            if (ys > 0) return pxs > 0 ? 1 : (pxs == 0 ? 2 : 3);
+            if (ys == 0) return pxs < 0 ? 4 : 0;  // the center (0,0) is east
+            return pxs < 0 ? 5 : (pxs == 0 ? 6 : 7);
+        };
+        auto in = [&](int k) { return ((k - qs) & 7) < qw; };
+        int n = 0;
+        int run_a = 0, run_b = -1;  // the open run
+        auto zone = [&](int a, int b, bool inside) {
+            if (a < lo) a = lo;
+            if (b > hi) b = hi;
+            if (a > b) return;
+            if (inside) {
+                if (run_b >= run_a && run_b + 1 == a) {
+                    run_b = b;
+                } else {
+                    if (run_b >= run_a) {
+                        out[2 * n] = run_a;
+                        out[2 * n + 1] = run_b;
+                        ++n;
+                    }
+                    run_a = a;
+                    run_b = b;
+                }
+            }
+        };
+        zone(lo, neg_hi, in(cls(-1)));
+        if ((xc2 & 1) == 0) zone(xc2 >> 1, xc2 >> 1, in(cls(0)));
+        zone(pos_lo, hi, in(cls(1)));
+        if (run_b >= run_a) {
+            out[2 * n] = run_a;
+            out[2 * n + 1] = run_b;
+            ++n;
+        }
+        return n;
     }
     // the runs of row y within [lo,hi] (lo <= hi) that are inside: up to two,
     // as x pairs in out. returns how many.
     int spans(int lo, int hi, int y, int* out) const {
+        if (quad) return quad_spans(lo, hi, y, out);
         int a1, b1, a2, b2;
         if (!reflex) {
             half_line<true>(sx, sy, lo, hi, y, &a1, &b1);
@@ -481,8 +607,26 @@ namespace draw {
 template <typename Destination, typename PixelType>
 gfx_result fast_point(Destination& destination, spoint16 location, PixelType color, const srect16* clip = nullptr) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
-    return w.pixel(location.x, location.y);
+    const uint8_t alpha = color.opacity8();
+    if (alpha == 0) return gfx_result::success;
+    if constexpr (PixelType::has_alpha && is_draw_source_v<Destination>) {
+        if (alpha < 255) {
+            // translucent: the writer blends
+            helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
+            return w.pixel(location.x, location.y);
+        }
+    }
+    // opaque: one bounds test and the destination's own point(), with no
+    // writer to set up (this is the per-pixel path many fallbacks take)
+    const size16 d = destination.dimensions();
+    if (location.x < 0 || location.y < 0 || location.x >= int(d.width) || location.y >= int(d.height)) return gfx_result::success;
+    if (clip != nullptr) {
+        const srect16 c = clip->normalize();
+        if (location.x < c.x1 || location.x > c.x2 || location.y < c.y1 || location.y > c.y2) return gfx_result::success;
+    }
+    typename Destination::pixel_type px;
+    if (convert_palette_from(destination, color.opacity8(255), &px) != gfx_result::success) return gfx_result::success;  // no palette: nothing drawn
+    return destination.point(point16(uint16_t(location.x), uint16_t(location.y)), px);
 }
 
 /// Draws a one-pixel line from (x1,y1) to (x2,y2), both ends included.

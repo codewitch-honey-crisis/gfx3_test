@@ -155,15 +155,15 @@ The concept is unchanged. A palette points at a caller table, which may be const
 
 ### Bitmap (`gfx_bitmap.hpp`)
 
-Bitmaps keep their 2.x role and features. They stay non-owning views, support any bit depth, and keep palettes, `point`/`fill`/`clear`/`copy_to`, pixel iterators and proxies, blt spans, `sizeof_buffer` and `create_bitmap`. Bitmaps stay thin, because `draw::` does the real work through the source and destination concept. These eight improvements are accepted for phase 1:
+Bitmaps keep their 2.x role and features. They stay non-owning views, support any bit depth, and keep palettes, `point`/`fill`/`clear`, pixel iterators and proxies, blt spans, `sizeof_buffer` and `create_bitmap`. Bitmaps stay thin, because `draw::` does the real work through the source and destination concept. These eight improvements are accepted for phase 1:
 
 1. **Row alignment in the type.** `bitmap<P, Pal, RowAlignment>` fixes the memory layout at compile time, so the type still tells you the footprint. `RowAlignment` 0 (the default) packs rows end to end, as in 2.x. N starts every row on an N-byte boundary, for GDI DIBs (4) or DMA-aligned rows. `sizeof_buffer(size)` is `constexpr`, so it sizes static and dynamic buffers alike. Bitmaps have no runtime stride.
-2. **Surfaces instead of sub-views.** `surface<Target>` (in `gfx_surface.hpp`) is a rectangle of any draw target, used as a draw target itself, modeled on uix’s `control_surface`. It translates and clips, and the rectangle may hang off the target’s edges, for a control scrolled partly off screen. It passes `fill`, `clear`, `copy_to` and `span`/`cspan` through to the target, so the target’s fast paths survive. It works at every bit depth, and surfaces nest. A surface is read-only over a const target, readable and writable otherwise. It is a template, not virtual, and it must not outlive its target.
+2. **Surfaces instead of sub-views.** `surface<Target>` (in `gfx_surface.hpp`) is a rectangle of any draw target, used as a draw target itself, modeled on uix’s `control_surface`. It translates and clips, and the rectangle may hang off the target’s edges, for a control scrolled partly off screen. It passes `fill`, `clear`, `copy_from` and `span`/`cspan` through to the target, so the target’s fast paths survive, and `visible_bounds()` gives the part that lies on the target. It works at every bit depth, and surfaces nest. A surface is read-only over a const target, readable and writable otherwise. It is a template, not virtual, and it must not outlive its target.
 3. **Fixed storage helper.** `static_bitmap<P, W, H>` owns a correctly sized array, which works as a global or on the stack, with no heap.
 4. **Allocator-aware creation, still a helper.** `create_bitmap(size, allocator&)` and `create_bitmap(size, malloc_fn)` allocate and nothing more. As in 2.x, the bitmap never owns or frees its memory. Its rows are packed, so `bmp.buffer().data` is the allocated pointer for the caller to free. `create_bitmap_from(source, size, ...)` clones an empty, writable bitmap of a source, palette included. For padded rows, allocate `sizeof_buffer(size, stride)` yourself.
 5. **Raw access through spans.** `begin()`, `end()` and `row()` are gone. `span(pt)` / `cspan(pt)` return a `gfx_span` / `gfx_cspan` from a pixel to the end of its row (or a surface’s edge), for byte-aligned pixel types. `buffer()` / `cbuffer()` return the bitmap’s whole block, row padding included.
 6. **Faster fills.** `fill`/`clear` use the memory sample directly: a pattern store for 8-, 16- and 32-bit pixels, and a 3-byte pattern for 24-bit.
-7. **Draw targets are checked, caps are gone.** `is_draw_source_v<T>` (readable) and `is_draw_destination_v<T>` (writable) give readable `static_assert` errors in place of deep template failures. `gfx_caps` is removed from the contract. Draw code asks the type directly: `has_fill_v`, `has_clear_v`, `has_span_v`, `has_cspan_v` and `has_copy_to_v<Src, Dst>`.
+7. **Draw targets are checked, caps are gone.** `is_draw_source_v<T>` (readable) and `is_draw_destination_v<T>` (writable) give readable `static_assert` errors in place of deep template failures. `gfx_caps` is removed from the contract. Draw code asks the type directly: `has_fill_v`, `has_clear_v`, `has_span_v`, `has_cspan_v` and `has_copy_from_v<Dst, Src>`.
 8. **`[[nodiscard]]` where failure is realistic.** Calls that allocate or do I/O (`create_bitmap`, and later image and font loading) warn when their result is ignored. Defining `GFX_STRICT` extends that to every `gfx_result`.
 
 ### Phase 1 tests
@@ -422,7 +422,13 @@ Each phase ends with green tests in `gfx3_test` on your Windows machine and on L
    - On an ellipse the angles are parametric, as in SVG and canvas.
    - A pixel belongs to an arc when its center is in [start, end), so arcs that split 360° tile the ellipse exactly.
    - `fast_filled_arc` is a pie wedge. A ring segment waits for the AA stroke.
-   - Still to come: bitmap blits and copy.
+   - **`draw::copy(dst, location, src, src_rect, clip, mode)`** (`gfx_draw_copy.hpp`) is the one copy API. It copies 1:1 between any draw targets and picks its path at compile time:
+     - a destination's `copy_from()` hook (driver DMA, 2D engines) when nothing needs blending;
+     - row `memmove` for the same type with row memory, or bit-level rows for sub-byte bitmaps;
+     - row-by-row conversion (through palettes when indexed);
+     - per-pixel blending through the shared row-blend math;
+     - else `point()`.
+   - Overlap within one bitmap, or between surfaces over one, is handled. Bitmaps' `copy_to` and `helpers::copy_pixels` are gone. Scaled copies wait for the texture paint (3b).
 4. **Common rasterizer and solid paint.** The extracted 24.8 raster, span output, the compositor with fast paths, and banding under a deliberately tiny cache. *Exit:* `filled_polygon` with non-zero and even-odd fill, holes, and identical output from a 512-byte cache and a large one.
 5. Anti-aliased integer overloads on the common pipeline. Exit: reference-image tests in gfx3\_test, with each routine’s coverage source chosen from gfx\_bench timings.
 6. `path_builder`, flattening, the stroker and the float overloads. Includes dashes, joins, caps and the matrix.
@@ -445,6 +451,10 @@ The test program in `gfx3_test` holds no 2.x code and no timings. Comparisons ag
 - [x] Float APIs, `channelr` included, stay on by default. `GFX_NO_FLOATING_POINT` removes them.
 - [x] Arcs take start and end angles in whole degrees, with the 2.x `aa_arc` convention: 0 is east, they sweep clockwise, and the bounding rectangle is any size (an ellipse). There are no 2.x flipped-corner quarter arcs.
 - [x] Fixed-point and integer math lives in `gfx_math.hpp`, as free `fx_` functions plus a `fixed<T, Frac>` type. Flash size and avoiding 64-bit divides come before exact rounding.
+- [x] Copying is one call, `draw::copy`, that converts and blends as needed. Sources with alpha blend by default; `copy_mode::replace` writes them as they are, for restoring a saved region of an RGBA layer or a source whose alpha byte isn't alpha. The 2.x transparent color key is dropped.
+- [x] The only target hook for copies is the destination-side `copy_from()`, for drivers and 2D hardware. Bitmaps no longer have `copy_to`.
+- [x] Scaling is a texture-paint feature (3b) with a choice of sampler: nearest, bilinear, bicubic. `draw::stretch(dst, dst_rect, src, src_rect, sampling)` will be a thin convenience over it, with a nearest-neighbor fast path for axis-aligned scale-only cases.
+- [x] Narrowing a full-range channel (888 to 565) keeps the top bits, as 2.x does: one shift per channel.
 - [ ] Coordinates stay 16-bit (`size16`, `srect16`). Is any target bigger than 32767 px on a side?
 - [ ] Library name and versioning: does `htcw_gfx` 3.0 replace 2.x in the same repo on a branch, or go in a new repo?
 - [ ] Classic ESP32 (Core2) is measured. Run `gfx_bench` on S3, C3/C6 and P4 later, to set the per-target thresholds.

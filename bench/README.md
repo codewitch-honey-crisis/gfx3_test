@@ -32,6 +32,7 @@ on group + case + variant.
 
 | group | what | in |
 | --- | --- | --- |
+| `sram` | The same kinds of draw into a 320x48 RGB565 strip (30 KiB, a uix back buffer's size), plus the per-pixel fallback: points and ellipses on a 4-bit EGA indexed strip (a palette search per point) and points on a 1-bit strip. On ESP32 the strip is always in internal RAM, so it shows draw speed where the big bitmap's results are capped by PSRAM bandwidth. Runs first. | both |
 | `draw` | 2.x's aliased draws against gfx3's `fast_*`: points, lines, rectangles, ellipses, rounded rectangles, quarter arcs and polygons, opaque, translucent and clipped. | both |
 | `fmt` | The same draws into 1-bit and 24-bit bitmaps. | both |
 | `pixel` | Pixel conversion (plain, and composited over a background) and bitmap fill and clear. | both |
@@ -79,7 +80,8 @@ python ../collate.py gfx2-s3.log gfx3-s3.log
 - **gfx3 from the working tree:** gfx3 is linked in with `symlink://../../gfx`, using `gfx/library.json`.
 - **Output:** the table, then the CSV rows between `--- csv` markers. `collate.py` reads the `bench,` lines straight out of a saved monitor log.
 - **Target names:** the target name includes the chip, the clock, and `-psram` when the bitmap had to go in PSRAM, so only runs measured the same way are joined.
-- **Memory:** the 320x240 bitmap needs 150 KiB contiguous. A classic ESP32 without PSRAM can't provide that, and the bench says so.
+- **Memory:** the 320x240 bitmap needs 150 KiB contiguous. A classic ESP32 without PSRAM can't provide that. The bench says so, then runs the `sram` group only.
+- **The `sram` group:** its strip (30 KiB) is allocated in internal RAM first, before the big bitmap. On a classic ESP32 with PSRAM (Core2, WROVER), that's the group that shows draw speed, since the big bitmap's results top out at PSRAM bandwidth.
 - **Stack use:** builds use `-fstack-usage`, so each function's frame size is in a `.su` file under `.pio/build/<env>/`, next to its object file.
 - **USB-CDC S3 boards:** add `-DARDUINO_USB_CDC_ON_BOOT=1` to the board's `board_flags`.
 

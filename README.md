@@ -26,8 +26,10 @@ src/
   main.cpp              runner + phase 0 tests
   test_positioning.cpp  phase 1
   test_pixel.cpp        phase 1 (pinned layouts, conversions, palettes)
-  test_bitmap.cpp       phase 1 (fill/clear/point at every depth, row alignment, surfaces, copy_to, images)
+  test_bitmap.cpp       phase 1 (fill/clear/point at every depth, row alignment, surfaces, copies, images)
   test_draw_fast.cpp    phase 3a (each pixel written once, clip equivalence, outline = edge of fill, alpha, targets)
+  test_draw_copy.cpp    phase 3a draw::copy (every path against a pixel-by-pixel reference, overlap, copy_from hook, surfaces)
+  test_math.cpp         gfx_math (division, isqrt, fixed point, trig)
   test_harness.hpp      tiny TEST/CHECK runner, no heap
   bmp_out.hpp           gfx-independent .bmp writer for eyeballing output
 ```

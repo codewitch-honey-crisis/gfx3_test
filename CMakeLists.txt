@@ -17,6 +17,7 @@ add_executable(gfx3_test
     src/test_bitmap.cpp
     src/test_draw_fast.cpp
     src/test_math.cpp
+    src/test_draw_copy.cpp
 )
 
 if(MSVC)

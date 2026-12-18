@@ -13,4 +13,5 @@
 #include "gfx_surface.hpp"
 #include "gfx_draw_common.hpp"
 #include "gfx_draw_fast.hpp"
+#include "gfx_draw_copy.hpp"
 #endif

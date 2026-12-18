@@ -64,6 +64,21 @@ GFX_FORCE_INLINE uint32_t rgba32_over(uint32_t fg, uint32_t bg, uint32_t a) {
     return out;
 }
 
+// one pixel's blend in each fast layout, on logical values. fg is opaque; a
+// is its alpha, 1..254. Shared by blend_row (one color) and draw::copy (a
+// color per pixel).
+GFX_FORCE_INLINE uint32_t blend_rgb565_px(uint32_t fg, uint32_t bg, uint32_t a) {
+    uint32_t a5 = (a + 4) >> 3;  // 32 levels: one multiply per pixel
+    if (a5 > 31) a5 = 31;
+    const uint32_t fg_s = (fg & 0xF81Fu) | ((fg & 0x07E0u) << 16);
+    const uint32_t bg_s = (bg & 0xF81Fu) | ((bg & 0x07E0u) << 16);
+    const uint32_t bl = (bg_s + (((fg_s - bg_s) * a5) >> 5)) & 0x07E0F81Fu;
+    return (bl & 0xFFFFu) | (bl >> 16);
+}
+GFX_FORCE_INLINE uint32_t blend_rgb888_px(uint32_t fg, uint32_t bg, uint32_t a) { return byte_mul32(bg, 255u - a) + byte_mul32(fg, a); }
+GFX_FORCE_INLINE uint32_t blend_rgba8888_px(uint32_t fg, uint32_t bg, uint32_t a) { return rgba32_over(fg | 0xFFu, bg, a); }
+GFX_FORCE_INLINE uint32_t blend_gray8_px(uint32_t fg, uint32_t bg, uint32_t a) { return div255(fg * a + bg * (255u - a)); }
+
 // pixel layouts the compositor has fast paths for (logical layout, either
 // byte order in memory)
 struct blend_rgb565 {};
@@ -131,7 +146,6 @@ gfx_result blend_row_impl(blend_rgb565, Destination& dst, int x, int y, int widt
     using P = typename Destination::pixel_type;
     using store = pixel_store<P>;
     const uint32_t fl = uint32_t(px.logical_value());
-    const uint32_t fg_s = (fl & 0xF81Fu) | ((fl & 0x07E0u) << 16);
     // run cache: (background, 5-bit alpha) -> result
     uint32_t cache_bg = 0, cache_a5 = 0xFFFFFFFFu;
     P cache_out = px;
@@ -142,14 +156,12 @@ gfx_result blend_row_impl(blend_rgb565, Destination& dst, int x, int y, int widt
             store::store(d, px);
             return;
         }
-        uint32_t a5 = (a + 4) >> 3;  // 32 levels: one multiply per pixel
+        uint32_t a5 = (a + 4) >> 3;  // the cache keys on the quantized alpha
         if (a5 > 31) a5 = 31;
         if (a5 == 0) return;
         const uint32_t bg = uint32_t(store::load(d).logical_value());
         if (bg != cache_bg || a5 != cache_a5) {
-            const uint32_t bg_s = (bg & 0xF81Fu) | ((bg & 0x07E0u) << 16);
-            const uint32_t bl = (bg_s + (((fg_s - bg_s) * a5) >> 5)) & 0x07E0F81Fu;
-            cache_out = P::from_logical(typename P::int_type((bl & 0xFFFFu) | (bl >> 16)));
+            cache_out = P::from_logical(typename P::int_type(blend_rgb565_px(fl, bg, a)));
             cache_bg = bg;
             cache_a5 = a5;
         }
@@ -172,7 +184,7 @@ gfx_result blend_row_impl(blend_rgb888, Destination& dst, int x, int y, int widt
         }
         const uint32_t bg = uint32_t(store::load(d).logical_value());
         if (bg != cache_bg || a != cache_a) {
-            cache_out = P::from_logical(typename P::int_type(byte_mul32(bg, 255u - a) + byte_mul32(fg, a)));
+            cache_out = P::from_logical(typename P::int_type(blend_rgb888_px(fg, bg, a)));
             cache_bg = bg;
             cache_a = a;
         }
@@ -195,7 +207,7 @@ gfx_result blend_row_impl(blend_rgba8888, Destination& dst, int x, int y, int wi
         }
         const uint32_t bg = uint32_t(store::load(d).logical_value());
         if (bg != cache_bg || a != cache_a) {
-            cache_out = P::from_logical(typename P::int_type(rgba32_over(fg, bg, a)));
+            cache_out = P::from_logical(typename P::int_type(blend_rgba8888_px(fg, bg, a)));
             cache_bg = bg;
             cache_a = a;
         }
@@ -208,7 +220,7 @@ gfx_result blend_row_impl(blend_gray8, Destination& dst, int x, int y, int width
     return for_each_pixel_mem(dst, x, y, width, [&](uint8_t* d, int i) {
         const uint32_t a = blend_alpha(cov, i, alpha);
         if (a == 0) return;
-        *d = uint8_t(a >= 255 ? fg : div255(fg * a + uint32_t(*d) * (255u - a)));
+        *d = uint8_t(a >= 255 ? fg : blend_gray8_px(fg, uint32_t(*d), a));
     });
 }
 // indexed: blend in rgba and map back to the nearest palette entry. The cache

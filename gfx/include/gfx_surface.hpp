@@ -11,7 +11,7 @@
 ///
 /// A surface is readable when its target is a draw source and writable when
 /// its target is a draw destination; a surface of a const target is read-only.
-/// It passes fill(), clear(), copy_to() and span()/cspan() through to the
+/// It passes fill(), clear(), copy_from() and span()/cspan() through to the
 /// target when the target has them, so drawing through a surface keeps the
 /// target's fast paths. It works at every bit depth, since it only translates
 /// coordinates.
@@ -88,6 +88,15 @@ class surface final {
     size16 dimensions() const { return size16(uint16_t(m_rect.width()), uint16_t(m_rect.height())); }
     /// The rectangle (0,0) to (width-1,height-1).
     rect16 bounds() const { return dimensions().bounds(); }
+    /// The part of the surface that lies on the target, in surface
+    /// coordinates: what can actually be read or written when the surface
+    /// hangs off the target's edges. Empty (x1 > x2) when none of it does.
+    rect16 visible_bounds() const {
+        rect16 tr;
+        point16 skip;
+        if (!to_target(bounds(), &tr, &skip)) return rect16(1, 1, 0, 0);
+        return rect16(skip, tr.dimensions());
+    }
     /// The target's palette, or null.
     const palette_type* palette() const { return m_target->palette(); }
 
@@ -147,28 +156,29 @@ class surface final {
         return clear(bounds());
     }
 
-    /// Copies a rectangle of the surface to a draw destination, clipped to the
-    /// surface, the target and the destination. Uses the target's copy_to()
-    /// when it has one.
-    template <typename Destination>
-    gfx_result copy_to(const rect16& src_rect, Destination& dst, point16 location) const {
-        static_assert(is_draw_destination_v<Destination>, "dst must be a draw destination (see gfx_target.hpp)");
-        rect16 tr;
-        point16 skip;
-        if (!to_target(src_rect, &tr, &skip)) return gfx_result::success;
-        const rect16 a = src_rect.normalize();
-        const int32_t lx = int32_t(location.x) + (skip.x - a.x1), ly = int32_t(location.y) + (skip.y - a.y1);
-        if (lx > 65535 || ly > 65535) return gfx_result::success;
-        const point16 loc{uint16_t(lx), uint16_t(ly)};
-        if constexpr (has_copy_to_v<mutable_target, Destination>) {
-            return m_target->copy_to(tr, dst, loc);
-        } else {
-            const rect16 dst_full(loc, tr.dimensions());
-            if (!dst_full.intersects(dst.bounds())) return gfx_result::success;
-            const rect16 dr = dst_full.crop(dst.bounds());
-            const rect16 sr(point16(uint16_t(tr.x1 + (dr.x1 - dst_full.x1)), uint16_t(tr.y1 + (dr.y1 - dst_full.y1))), dr.dimensions());
-            return helpers::copy_pixels(*m_target, sr, dst, dr);
+    /// Passes draw::copy()'s copy_from() hook through to the target, when the
+    /// target has one (a display driver's DMA blit, say): location is in
+    /// surface coordinates, and the part of the copy off the target is cropped.
+    template <typename Source, typename T = Target, typename = helpers::enable_if_t<!helpers::is_const_v<T> && has_copy_from_v<T, Source>>>
+    gfx_result copy_from(const rect16& src_rect, const Source& source, point16 location) {
+        const rect16 sr = src_rect.normalize();
+        int32_t x1 = int32_t(m_rect.x1) + location.x, y1 = int32_t(m_rect.y1) + location.y;
+        int32_t x2 = x1 + sr.width() - 1, y2 = y1 + sr.height() - 1;
+        int32_t sx = sr.x1, sy = sr.y1;
+        const rect16 tb = m_target->bounds();
+        if (x1 < int32_t(tb.x1)) {
+            sx += int32_t(tb.x1) - x1;
+            x1 = tb.x1;
         }
+        if (y1 < int32_t(tb.y1)) {
+            sy += int32_t(tb.y1) - y1;
+            y1 = tb.y1;
+        }
+        if (x2 > int32_t(tb.x2)) x2 = tb.x2;
+        if (y2 > int32_t(tb.y2)) y2 = tb.y2;
+        if (x1 > x2 || y1 > y2) return gfx_result::success;
+        return m_target->copy_from(rect16(point16(uint16_t(sx), uint16_t(sy)), size16(uint16_t(x2 - x1 + 1), uint16_t(y2 - y1 + 1))), source,
+                                   point16(uint16_t(x1), uint16_t(y1)));
     }
 
     /// The target's read-only row memory from location to the edge of the

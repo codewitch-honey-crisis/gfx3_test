@@ -125,6 +125,17 @@ inline void copy_bits(uint8_t* dst, unsigned dso, const uint8_t* src, unsigned s
     if (nbits) bits_put_msb(dst, dso, (unsigned)nbits, bits_get_msb(src, so, (unsigned)nbits));
 }
 
+// 16- and 32-bit words that may alias pixel bytes: aligned word access to
+// pixel memory without breaking strict aliasing on gcc and clang (MSVC doesn't
+// assume strict aliasing)
+#if defined(__GNUC__) || defined(__clang__)
+typedef uint16_t __attribute__((__may_alias__)) alias_u16;
+typedef uint32_t __attribute__((__may_alias__)) alias_u32;
+#else
+typedef uint16_t alias_u16;
+typedef uint32_t alias_u32;
+#endif
+
 // reads and writes one pixel at a bit position (bit 0 = MSB of base[0])
 template <typename PixelType>
 struct pixel_store final {
@@ -135,18 +146,64 @@ struct pixel_store final {
     // where the low packed_size bytes of an int_type start, in memory
     static constexpr size_t value_byte_offset = (endian::native == endian::little) ? 0 : sizeof(int_type) - packed_size;
 
-    // byte aligned pixels: the memory sample's bytes, as they sit in the value
+    // byte aligned pixels: the memory sample's bytes, as they sit in the value.
+    // 2- and 4-byte pixels at an aligned address are one word access: memcpy
+    // of unknown alignment becomes byte accesses on MCUs, which costs double
+    // (and more in PSRAM, where every store may carry a barrier).
     GFX_FORCE_INLINE static pixel_type load(const uint8_t* p) {
+        if constexpr (packed_size == 2 && sizeof(int_type) == 2) {
+            if ((((uintptr_t)p) & 1) == 0) return pixel_type::from_value(int_type(*(const alias_u16*)p));
+        } else if constexpr (packed_size == 4 && sizeof(int_type) == 4) {
+            if ((((uintptr_t)p) & 3) == 0) return pixel_type::from_value(int_type(*(const alias_u32*)p));
+        }
+        if constexpr (packed_size == 3 && sizeof(int_type) == 4) {
+            // 3 bytes put together with shifts: a memcpy into the value goes
+            // through memory, and the mismatched store and load widths stall
+            if constexpr (endian::native == endian::little) {
+                return pixel_type::from_value(int_type(uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16)));
+            } else {
+                return pixel_type::from_value(int_type(uint32_t(p[2]) | (uint32_t(p[1]) << 8) | (uint32_t(p[0]) << 16)));
+            }
+        }
         int_type v = 0;
         memcpy(((uint8_t*)&v) + value_byte_offset, p, packed_size);
         return pixel_type::from_value(v);
     }
     GFX_FORCE_INLINE static void store(uint8_t* p, pixel_type px) {
+        if constexpr (packed_size == 2 && sizeof(int_type) == 2) {
+            if ((((uintptr_t)p) & 1) == 0) {
+                *(alias_u16*)p = uint16_t(px.value);
+                return;
+            }
+        } else if constexpr (packed_size == 4 && sizeof(int_type) == 4) {
+            if ((((uintptr_t)p) & 3) == 0) {
+                *(alias_u32*)p = uint32_t(px.value);
+                return;
+            }
+        }
+        if constexpr (packed_size == 3 && sizeof(int_type) == 4) {
+            const uint32_t v = uint32_t(px.value);
+            if constexpr (endian::native == endian::little) {
+                p[0] = uint8_t(v);
+                p[1] = uint8_t(v >> 8);
+                p[2] = uint8_t(v >> 16);
+            } else {
+                p[2] = uint8_t(v);
+                p[1] = uint8_t(v >> 8);
+                p[0] = uint8_t(v >> 16);
+            }
+            return;
+        }
         memcpy(p, ((const uint8_t*)&px.value) + value_byte_offset, packed_size);
     }
     static pixel_type read(const uint8_t* base, size_t bitpos) {
         if constexpr (PixelType::byte_aligned) {
             return load(base + (bitpos >> 3));
+        } else if constexpr (bit_depth == 1 || bit_depth == 2 || bit_depth == 4) {
+            // a 1, 2 or 4 bit pixel never crosses a byte: one shift and mask
+            // (indexed and mono bitmaps, where point() is the common path)
+            const unsigned shift = unsigned(8 - bit_depth - (bitpos & 7));
+            return pixel_type::from_value(int_type((base[bitpos >> 3] >> shift) & ((1u << bit_depth) - 1u)));
         } else if constexpr (bit_depth <= 32) {
             return pixel_type::from_value(int_type(bits_get_msb(base + (bitpos >> 3), (unsigned)(bitpos & 7), (unsigned)bit_depth)));
         } else {
@@ -162,6 +219,12 @@ struct pixel_store final {
     static void write(uint8_t* base, size_t bitpos, pixel_type px) {
         if constexpr (PixelType::byte_aligned) {
             store(base + (bitpos >> 3), px);
+        } else if constexpr (bit_depth == 1 || bit_depth == 2 || bit_depth == 4) {
+            // one read-modify-write of one byte
+            const unsigned shift = unsigned(8 - bit_depth - (bitpos & 7));
+            const unsigned mask = ((1u << bit_depth) - 1u) << shift;
+            uint8_t* b = base + (bitpos >> 3);
+            *b = uint8_t((*b & ~mask) | ((unsigned(px.value) << shift) & mask));
         } else if constexpr (bit_depth <= 32) {
             bits_put_msb(base + (bitpos >> 3), (unsigned)(bitpos & 7), (unsigned)bit_depth, (uint32_t)px.value);
         } else {
@@ -195,14 +258,14 @@ GFX_FORCE_INLINE void fill_packed(uint8_t* p, size_t count, PixelType pixel) {
             return;
         }
         if (((uintptr_t)p) & 2) {
-            *(uint16_t*)p = v;
+            *(alias_u16*)p = v;
             p += 2;
             --count;
         }
         const uint32_t v2 = uint32_t(v) | (uint32_t(v) << 16);
-        uint32_t* pw = (uint32_t*)p;
+        alias_u32* pw = (alias_u32*)p;
         for (size_t i = count >> 1; i; --i) *pw++ = v2;
-        if (count & 1) *(uint16_t*)pw = v;
+        if (count & 1) *(alias_u16*)pw = v;
     } else if constexpr (ps == 3) {
         // four pixels are three words: write pixels up to a word boundary,
         // then the three-word pattern
@@ -218,7 +281,7 @@ GFX_FORCE_INLINE void fill_packed(uint8_t* p, size_t count, PixelType pixel) {
         memcpy(&w0, pat, 4);
         memcpy(&w1, pat + 4, 4);
         memcpy(&w2, pat + 8, 4);
-        uint32_t* pw = (uint32_t*)p;
+        alias_u32* pw = (alias_u32*)p;
         for (; count >= 4; count -= 4) {
             pw[0] = w0;
             pw[1] = w1;
@@ -233,7 +296,7 @@ GFX_FORCE_INLINE void fill_packed(uint8_t* p, size_t count, PixelType pixel) {
             for (; count; --count, p += 4) memcpy(p, &v, 4);
             return;
         }
-        uint32_t* pw = (uint32_t*)p;
+        alias_u32* pw = (alias_u32*)p;
         for (; count; --count) *pw++ = v;
     } else {
         helpers::pixel_store<pixel_type>::store(p, pixel);
@@ -416,6 +479,11 @@ class bitmap_core {
         const size_t sb = stride_bits_for(m_dimensions.width);
         return (sb & 7) ? 0 : sb / 8;
     }
+    /// Where a pixel starts, in bits from the start of the bitmap's memory
+    /// (bit 0 is the most significant bit of the first byte). For pixels
+    /// smaller than a byte, where span() can't say: draw::copy uses it for
+    /// bit-level row copies. Not bounds checked.
+    constexpr size_t bit_offset(point16 location) const { return bit_pos(location.x, location.y); }
     /// The number of pixels (width * height).
     constexpr size_t size_pixels() const { return size_t(m_dimensions.width) * m_dimensions.height; }
     /// The number of bytes of memory the bitmap uses: sizeof_buffer(dimensions()).
@@ -459,30 +527,6 @@ class bitmap_core {
         return basic_pixel_range<pixel_type, const uint8_t>(m_begin, layout(), size_pixels());
     }
 
-    /// Copies a rectangle of this bitmap to a draw destination. Parts outside
-    /// either target are cropped. Pixels convert through palettes as needed,
-    /// and a source with alpha is composited over the destination. Copying
-    /// between bitmaps of the same pixel and palette type copies whole rows
-    /// (and handles overlap within one bitmap).
-    /// @param src_rect the area of this bitmap to copy
-    /// @param dst the destination
-    /// @param location where the area's top left lands in the destination
-    template <typename Destination>
-    gfx_result copy_to(const rect16& src_rect, Destination& dst, point16 location) const {
-        static_assert(is_draw_destination_v<Destination>, "dst must be a draw destination (see gfx_target.hpp)");
-        if (m_begin == nullptr) return gfx_result::invalid_state;
-        if (!src_rect.intersects(bounds())) return gfx_result::success;
-        rect16 srcr = src_rect.crop(bounds()).normalize();
-        const rect16 dst_full(location, srcr.dimensions());
-        if (!dst_full.intersects(dst.bounds())) return gfx_result::success;
-        const rect16 dstr = dst_full.crop(dst.bounds());
-        srcr = rect16(point16(uint16_t(srcr.x1 + (dstr.x1 - dst_full.x1)), uint16_t(srcr.y1 + (dstr.y1 - dst_full.y1))), dstr.dimensions());
-        if constexpr (!pixel_type::has_alpha && helpers::is_bitmap_of<Destination, pixel_type, palette_type>::value) {
-            return copy_rows(srcr, dst, dstr, dst);
-        } else {
-            return helpers::copy_pixels(*this, srcr, dst, dstr);
-        }
-    }
 
     /// The bytes needed for a bitmap of this type and size.
     static constexpr size_t sizeof_buffer(size16 size) {
@@ -495,24 +539,6 @@ class bitmap_core {
     }
     /// The bytes needed for a bitmap of this type and size.
     static constexpr size_t sizeof_buffer(uint16_t width, uint16_t height) { return sizeof_buffer(size16(width, height)); }
-
-   private:
-    template <size_t A, typename Destination>
-    gfx_result copy_rows(const rect16& srcr, const bitmap_core<PixelType, PaletteType, A, uint8_t>& d, const rect16& dstr, Destination&) const {
-        const size_t row_bits = size_t(srcr.width()) * pixel_type::bit_depth;
-        const bool backward = d.m_begin == (const uint8_t*)m_begin && dstr.y1 > srcr.y1;
-        for (size_t i = 0; i < srcr.height(); ++i) {
-            const size_t dy = backward ? srcr.height() - 1 - i : i;
-            const size_t sp = bit_pos(srcr.x1, srcr.y1 + dy);
-            const size_t dp = d.bit_pos(dstr.x1, dstr.y1 + dy);
-            if constexpr (pixel_type::byte_aligned) {
-                memmove(d.m_begin + (dp >> 3), m_begin + (sp >> 3), row_bits >> 3);
-            } else {
-                helpers::copy_bits(d.m_begin + (dp >> 3), (unsigned)(dp & 7), m_begin + (sp >> 3), (unsigned)(sp & 7), row_bits);
-            }
-        }
-        return gfx_result::success;
-    }
 };
 }  // namespace helpers
 

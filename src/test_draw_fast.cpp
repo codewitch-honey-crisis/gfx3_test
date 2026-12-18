@@ -726,3 +726,38 @@ TEST(fast_filled_polygon_row_buffer) {
         CHECK(got.count() > 0);
     }
 }
+
+TEST(fast_arc_quadrants) {
+    // starts and sweeps on multiples of 90 take the sign-zone path; it must
+    // match the general test pixel for pixel, odd and even boxes, clipped too
+    rng r{9090};
+    for (int i = 0; i < 120; ++i) {
+        const int w = r.next(1, 60), h = r.next(1, 44);
+        const int x1 = r.next(-6, 30), y1 = r.next(-6, 20);
+        const srect16 b(int16_t(x1), int16_t(y1), int16_t(x1 + w - 1), int16_t(y1 + h - 1));
+        const int s = 90 * r.next(-4, 4), sw = 90 * r.next(1, 3);
+        ct f, o, ef, eo;
+        CHECK(draw::fast_filled_arc(f, b, int16_t(s), int16_t(s + sw), ink) == gfx_result::success);
+        CHECK(draw::fast_arc(o, b, int16_t(s), int16_t(s + sw), ink) == gfx_result::success);
+        CHECK(draw::fast_filled_ellipse(ef, b, ink) == gfx_result::success);
+        CHECK(draw::fast_ellipse(eo, b, ink) == gfx_result::success);
+        int sn = s % 360;
+        if (sn < 0) sn += 360;
+        helpers::ellipse_sector sec(b.x1, b.y1, w, h, sn, sw);
+        sec.quad = false;  // the reference: the general test
+        bool ok = true;
+        for (int y = 0; y < 48; ++y) {
+            for (int x = 0; x < 64; ++x) {
+                const bool in = sec.inside(x, y);
+                ok &= f.on(x, y) == (ef.on(x, y) && in);
+                ok &= o.on(x, y) == (eo.on(x, y) && in);
+            }
+        }
+        if (!ok) printf("    quad arc %dx%d at %d,%d from %d sweep %d\n", w, h, x1, y1, s, sw);
+        CHECK(ok);
+        CHECK(f.max_writes() <= 1 && o.max_writes() <= 1);
+        const srect16 clip(int16_t(r.next(-5, 30)), int16_t(r.next(-5, 20)), int16_t(r.next(10, 70)), int16_t(r.next(10, 52)));
+        CHECK(clip_matches([&](ct& d, const srect16* k) { return draw::fast_filled_arc(d, b, int16_t(s), int16_t(s + sw), ink, k); }, clip));
+        CHECK(clip_matches([&](ct& d, const srect16* k) { return draw::fast_arc(d, b, int16_t(s), int16_t(s + sw), ink, k); }, clip));
+    }
+}
