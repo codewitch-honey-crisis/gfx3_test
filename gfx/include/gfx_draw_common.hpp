@@ -250,10 +250,77 @@ gfx_result blend_run_impl(Tag tag, Destination& dst, int x, int y, int width, ty
 
 // with a coverage array (or none, through the template above): the
 // anti-aliased edges
+// 565 with coverage: Opaque when alpha is 255, so a pixel's alpha is its
+// coverage (div255(c * 255) is c). Aligned spans step a word pointer.
+template <bool Opaque, typename Destination>
+GFX_FORCE_INLINE gfx_result blend_row_565(Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
+    using P = typename Destination::pixel_type;
+    using I = typename P::int_type;
+    using store = pixel_store<P>;
+    const uint32_t fl = uint32_t(px.logical_value());
+    const I pv = px.value;
+    // run cache: (stored background, 5-bit alpha) -> stored result
+    I cache_bg = 0;
+    uint32_t cache_a5 = 0xFFFFFFFFu;
+    I cache_out = pv;
+    // the stored result for stored background s at alpha a (1..254); false
+    // when a rounds to no change
+    auto blend = [&](I s, uint32_t a, I* out) -> bool {
+        uint32_t a5 = (a + 4) >> 3;  // the cache keys on the quantized alpha
+        if (a5 > 31) a5 = 31;
+        if (a5 == 0) return false;
+        if (s != cache_bg || a5 != cache_a5) {
+            cache_out = P::from_logical(I(blend_rgb565_px(fl, uint32_t(P::from_value(s).logical_value()), a))).value;
+            cache_bg = s;
+            cache_a5 = a5;
+        }
+        *out = cache_out;
+        return true;
+    };
+    int i = 0;
+    while (i < width) {
+        const gfx_span sp = dst.span(point16(uint16_t(x + i), uint16_t(y)));
+        int n = int(sp.length / 2u);
+        if (sp.data == nullptr || n == 0) return gfx_result::invalid_argument;  // outside the destination
+        if (n > width - i) n = width - i;
+        const uint8_t* c = cov + i;
+        i += n;
+        if ((uintptr_t(sp.data) & 1) == 0) {
+            alias_u16* w = (alias_u16*)sp.data;
+            for (const uint8_t* const e = c + n; c != e; ++c, ++w) {
+                const uint32_t a = Opaque ? uint32_t(*c) : div255(uint32_t(*c) * alpha);
+                if (a == 0) continue;
+                if (a >= 255) {
+                    *w = uint16_t(pv);
+                    continue;
+                }
+                I o;
+                if (blend(I(*w), a, &o)) *w = uint16_t(o);
+            }
+        } else {
+            uint8_t* d = sp.data;
+            for (const uint8_t* const e = c + n; c != e; ++c, d += 2) {
+                const uint32_t a = Opaque ? uint32_t(*c) : div255(uint32_t(*c) * alpha);
+                if (a == 0) continue;
+                if (a >= 255) {
+                    store::store(d, px);
+                    continue;
+                }
+                I o;
+                if (blend(store::load(d).value, a, &o)) store::store(d, P::from_value(o));
+            }
+        }
+    }
+    return gfx_result::success;
+}
 template <typename Destination>
 gfx_result blend_row_impl(blend_rgb565, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
     using P = typename Destination::pixel_type;
     using store = pixel_store<P>;
+    if (cov != nullptr && P::packed_size == 2 && sizeof(typename P::int_type) == 2) {
+        if (alpha == 255) return blend_row_565<true>(dst, x, y, width, px, cov, alpha);
+        return blend_row_565<false>(dst, x, y, width, px, cov, alpha);
+    }
     const uint32_t fl = uint32_t(px.logical_value());
     // run cache: (background, 5-bit alpha) -> result
     uint32_t cache_bg = 0, cache_a5 = 0xFFFFFFFFu;

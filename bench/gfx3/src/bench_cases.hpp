@@ -40,6 +40,7 @@ static const rgba_pixel<32> k_half_ink(65, 105, 225, 128);
 
 // zigzag polyline, 32 points, and a 10 point star: the same points as 2.x's
 static spoint16 g_zig[32];
+static spoint16 g_graph[101];  // espmon's graph (see init_geometry)
 static spoint16 g_star[10];
 static spoint16 g_star_s[10];  // the star, small enough for the 48-row strip
 static spoint16 g_zig_s[32];   // the zigzag, in the strip
@@ -79,6 +80,19 @@ static inline bitmap<rgba_pixel<32>> sprite8888() {
     return s;
 }
 static inline void init_geometry() {
+    {
+        // espmon's graph: 101 samples of a random walk, 3 px apart, in a
+        // 303x100 control at (8, 70) (area inset by 1)
+        uint32_t seed = 12345;
+        int v = 128;
+        for (int j = 0; j < 101; ++j) {
+            seed = seed * 1103515245u + 12345u;
+            v += int((seed >> 16) % 61) - 30;
+            if (v < 0) v = 0;
+            if (v > 255) v = 255;
+            g_graph[j] = spoint16((int16_t)(9 + 3 * j), (int16_t)(71 + ((255 - v) * 97 + 254) / 255));
+        }
+    }
     for (int i = 0; i < 32; ++i) {
         g_zig[i] = spoint16((int16_t)(10.f + i * 9.5f), (int16_t)((i & 1) ? 60.f : 180.f));
         g_zig_s[i] = spoint16((int16_t)(10.f + i * 9.5f), (int16_t)((i & 1) ? 6.f : 42.f));
@@ -346,6 +360,17 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             {"line w3 short 20x6", [](bmp_t& b, draw_cache* c) { return draw::line(b, srect16(50, 50, 70, 56), k_ink, 3, line_cap::round, c); }},
             {"polyline 32pt w3 round",
              [](bmp_t& b, draw_cache* c) { return draw::polyline(b, const_spath16(32, g_zig), k_ink, 3, line_cap::round, line_join::round, 4, c); }},
+            // espmon's graph control: a full rebuild, and the tail it redraws per sample
+            {"graph 101pt w4 bevel alpha",
+             [](bmp_t& b, draw_cache* c) {
+                 const srect16 clip(8, 70, 310, 169);
+                 return draw::polyline(b, const_spath16(101, g_graph), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, &clip);
+             }},
+            {"graph tail 5pt clipped",
+             [](bmp_t& b, draw_cache* c) {
+                 const srect16 clip(304, 70, 310, 169);
+                 return draw::polyline(b, const_spath16(5, g_graph + 96), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, &clip);
+             }},
             {"polygon star w2 miter", [](bmp_t& b, draw_cache* c) { return draw::polygon(b, const_spath16(10, g_star), k_ink, 2, line_join::miter, 4, c); }},
             {"rrect stroke 200x150 r24 w3", [](bmp_t& b, draw_cache* c) { return draw::rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, int16_t(24), 3, c); }},
             {"arc 270deg r60 w4", [](bmp_t& b, draw_cache* c) { return draw::arc(b, srect16(100, 60, 219, 179), k_ink, 0, 270, 4, line_cap::butt, c); }},

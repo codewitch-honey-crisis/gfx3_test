@@ -41,6 +41,8 @@ static const rgba_pixel<32> k_half_ink(65, 105, 225, 128);
 
 // zigzag polyline, 32 points, and a 10 point star
 static spoint16 g_zig[32];
+static spoint16 g_graph[101];  // espmon's graph (see init_geometry)
+static pointf g_graphf[101];
 static pointf g_zigf[32];
 static spoint16 g_star[10];
 static pointf g_starf[10];
@@ -82,6 +84,20 @@ static inline bitmap<rgba_pixel<32>> sprite8888() {
     return s;
 }
 static inline void init_geometry() {
+    {
+        // espmon's graph: 101 samples of a random walk, 3 px apart, in a
+        // 303x100 control at (8, 70) (area inset by 1)
+        uint32_t seed = 12345;
+        int v = 128;
+        for (int j = 0; j < 101; ++j) {
+            seed = seed * 1103515245u + 12345u;
+            v += int((seed >> 16) % 61) - 30;
+            if (v < 0) v = 0;
+            if (v > 255) v = 255;
+            g_graph[j] = spoint16((int16_t)(9 + 3 * j), (int16_t)(71 + ((255 - v) * 97 + 254) / 255));
+            g_graphf[j] = pointf(g_graph[j].x, g_graph[j].y);
+        }
+    }
     for (int i = 0; i < 32; ++i) {
         g_zigf[i] = pointf(10.f + i * 9.5f, (i & 1) ? 60.f : 180.f);
         g_zig[i] = spoint16((int16_t)g_zigf[i].x, (int16_t)g_zigf[i].y);
@@ -208,6 +224,19 @@ static const aa_case k_aa_cases[] = {
     {"polyline 32pt w3 round",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_polyline(b, spath16(32, g_zig), k_ink, 3, line_cap::round, line_join::round, 4, c); },
      [](canvas& v) { cv_stroke(v, 3, line_cap::round, line_join::round); v.move_to(g_zigf[0]); for (int i = 1; i < 32; ++i) v.line_to(g_zigf[i]); v.render(); }},
+    // espmon's graph control: a full rebuild, and the tail it redraws per sample
+    {"graph 101pt w4 bevel alpha",
+     [](bmp_t& b, mask_draw_cache* c) {
+         const srect16 clip(8, 70, 310, 169);
+         draw::aa_polyline(b, spath16(101, g_graph), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, &clip);
+     },
+     [](canvas& v) { cv_stroke(v, 4, line_cap::butt, line_join::bevel); v.move_to(g_graphf[0]); for (int i = 1; i < 101; ++i) v.line_to(g_graphf[i]); v.render(); }},
+    {"graph tail 5pt clipped",
+     [](bmp_t& b, mask_draw_cache* c) {
+         const srect16 clip(304, 70, 310, 169);
+         draw::aa_polyline(b, spath16(5, g_graph + 96), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, &clip);
+     },
+     [](canvas& v) { cv_stroke(v, 4, line_cap::butt, line_join::bevel); v.move_to(g_graphf[96]); for (int i = 97; i < 101; ++i) v.line_to(g_graphf[i]); v.render(); }},
     {"polygon star w2 miter",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_polygon(b, spath16(10, g_star), k_ink, 2, line_join::miter, 4, c); },
      [](canvas& v) { cv_stroke(v, 2, line_cap::butt, line_join::miter); v.move_to(g_starf[0]); for (int i = 1; i < 10; ++i) v.line_to(g_starf[i]); v.close_path(); v.render(); }},

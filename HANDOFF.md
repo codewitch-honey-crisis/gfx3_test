@@ -1,4 +1,4 @@
-# gfx 3.0 handoff (2026-12-19, sessions 2-9)
+# gfx 3.0 handoff (2026-12-19, sessions 2-11)
 
 ## Repositories
 
@@ -40,6 +40,7 @@ What the cloud workspace allowed in session 5:
 | 5 AA strokes | Done (session 9): `gfx_draw_stroke.hpp`. `line`, `polyline`, `polygon`, `rectangle`, `ellipse`, `arc`, `rounded_rectangle`, `path` (a geometry), with caps, joins, miter limits and dashes, plus `filled_path` and `draw::stroke()`. See Session 9. |
 | 6 Geometry | Done: fills (session 8) and strokes (session 9). The float overloads of the named shapes are still to come. |
 | 7+ Paints, fonts, images | Not started. |
+| Rasterizer perf (session 11) | Thin strokes reach 2.x `aa_` with a cache (the polyline 1.3-1.5x, Espmon's graph 1.2-4.3x); no-cache wide strokes and tiny shapes still lose. See Session 11. |
 | Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop, ESP32 and ESP8266 (ESP-01, sram group only), with collatable CSV. The user considers perf good for now (end of session 5). |
 
 Session 7 fixed the two open items from session 6 (MSVC C4324, the ESP32/S3 translucent fill regression); the devices confirmed the fill fix. Session 7b sped up quarter arcs and convert-over-565 and landed the shape generators. See Session 7 and 7b.
@@ -598,9 +599,7 @@ The user: "not reaching parity with aa_ is fine, but let's try for it. implement
 
 The big-bitmap (`aa` group) zigzag polyline with a heap cache: 202 to 140 us (aa_ 129). The other draws are unchanged within noise. Pixels are identical to session 9 everywhere (strip hash 46E17630, all tests).
 
-- Try the stroke rasterizer with polyline
-
-- Also rename draw::rasterize() with draw::fill() to complement stroke()
+(The user's notes here, "try the stroke rasterizer with polyline" and "rename `draw::rasterize()` to `draw::fill()`", were taken up in session 11: see there.)
 
 
 - **B, a thin-stroke coverage path** (float distance to capsules, max-union per row, the aa_ approach): 76 us on the polyline against A2's 60, 1.22 us against 1.16 on the short line. Not exact either: up to 26/63 green off at joins against the exact coverage. Dropped.
@@ -626,20 +625,61 @@ The big-bitmap (`aa` group) zigzag polyline with a heap cache: 202 to 140 us (aa
 - **Checked:** desktop (134 tests), PROGMEM emulate (135), `GFX_NO_FLOATING_POINT` (132), forced `GFX_RASTER_MERGED_ACC`, ASan/UBSan, `-m32`, strict, gcc and clang conversion warnings (none from gfx headers), the four AVR programs, and the Cortex-M0 probe (64-bit helpers only in `raster_jump`'s fallback, as before).
 - **Memory, for the cache work later:** the dense row costs 4 bytes per column plus the mask, so a 320-wide row is about 1.3 KB; the 512-byte stack buffer can't hold one and stays on cell bands for anything wider than about 110 px. The user: that's for the cache facilities to solve, not a bigger stack buffer.
 
+## Session 11: the thin polyline, and Espmon
+
+**The user's decisions:**
+- **No rename.** `draw::rasterize()` already draws strokes too (`draw::rasterize(dst, draw::stroke(g, style), color, rule, ...)`), so it keeps its name; `fill()` would have suggested fills only. (`draw::fill` was free: only `bitmap::fill`/`surface::fill` members and `helpers::fill_rect`/`fill_packed` exist.)
+- **The polyline must reach 2.x `aa_`**, with a separate internal path only as a last resort. It wasn't needed: the shared pipeline got there.
+- **Why it matters:** Espmon (`common/espmon.hpp` in github.com/codewitch-honey-crisis/espmon) draws its graphs and bars with `aa_polyline`: up to 101 points, width height/30 (about 4 px), butt caps, bevel joins, color at alpha 192, always with a `mask_draw_cache`, and a clip. Its steady state redraws only the tail: about 5 points clipped to a strip N*S + pad wide (6-7 px). gfx3 + the new UIX has to be faster overall than gfx2 there.
+
+**Where `draw::polyline` goes:** the stroke emitter (`stroke_path_source`) into `raster_rasterize_core`, the same pipeline as every AA draw. All the changes below are in that pipeline, so they help every AA shape. Output is pixel-identical to session 10 everywhere (test hashes, AVR desktop hashes, the strip hash `F7831D7B`).
+
+**What changed (`gfx_draw_raster.hpp`, `gfx_draw_common.hpp`):**
+- **`raster_split_piece`**: `raster_split_row()` with the one- and two-column pieces inline (one add; or one divide and two adds), the same values. 73% of the zigzag's row pieces are one column, most of the rest two. `raster_split_line` and the edge list each have one call site for it (the end-of-edge piece is selected, not a second call), so it's inlined in four places.
+- **Edge list:** active records are 16 bytes (were 24): an edge's slot holds `raster_edge_step` (end, height, whole step) once it's active, and its first row is drawn when it starts, so edges within one row never take a slot. The 8 KiB strip cache now holds the zigzag's 316 edges and 96 actives in one pass (it used to overflow to dense bands of 6 rows, re-walking the stroke 7 times).
+- **Edge list first.** `raster_rasterize_core` tries the edge list before the one-dense-band mode: the band clears h x w ints (49 KB for the strip polyline: tens of microseconds on an ESP32), the edge list one row. Faster on every case measured except the r8 circle (+6% instructions; still faster than session 10).
+- **Counting sort** of the edges by first row (in place, American flag, O(n + h)) in the active list's memory, Shell sort when that doesn't fit.
+- **Dense rows:** w + 1 accumulators (the last takes the spill past the right edge, unread), and mask bit i means columns i and i + 1, so a cell is two adds and one OR, no bounds test. The sweep widens each word (`raw | raw << 1 | carry`), finds runs with `x & (x + low)`, sums runs straight into the span buffer, and continues through holes of up to 4 columns (they hold 0, so the alphas are gap()'s; a zero is a no-op pixel). Alpha is `|sum| >> 9` (the same as `|sum / 512|`), templated on the fill rule.
+- **565 coverage blend** (`blend_row_565`): a word-pointer loop, with an opaque color's alpha taken straight from the coverage (`div255(c * 255)` is c). Every AA draw into 565 uses it.
+- **Flash switches:** `GFX_RASTER_SMALL` (on by default on AVR; `GFX_RASTER_NO_SMALL` turns it off) drops the inline pieces and the counting sort; `GFX_RASTER_ONE_SWEEP` (AVR default) keeps one sweep for both fill rules. Without them the first AVR program overflowed by 26 KB. With them it's 130,842 of 131,072 bytes (was 130,016): little room left. Cortex-M0 probe (polylines, fills, a line): 26,884 bytes before, 29,360 now, 26,894 with `GFX_RASTER_SMALL`. 64-bit calls still only in `raster_jump`'s fallback.
+- Tried and reverted: assigning on a column's first add instead of clearing the row (the mask test per add cost more than the memset saved).
+
+**Instructions per draw (callgrind, the strip polyline, 8 KiB cache):** session 10 1.28M (1.0M with 128 KiB), now 0.68M; 2.x `aa_` 0.75M.
+
+**Bench (desktop VM, gcc -O3, 2.x time over gfx3's, best of two runs):**
+
+| case | session 10 | now |
+| --- | --- | --- |
+| sram polyline 32pt w3 round, aa+cache (8 KiB) | 0.52-0.78x | 1.31x |
+| aa polyline 32pt w3 round, aa+cache | 0.67x | 1.51x |
+| aa graph 101pt w4 bevel alpha, aa+cache (new, Espmon) | | 4.32x |
+| aa graph tail 5pt clipped, aa+cache / aa (new, Espmon) | | 1.21x / 1.18x |
+| sram rrect stroke 200x40, aa+cache | 8.1x | 6.0x (noise; fewer instructions now) |
+| aa rrect stroke 200x150, aa+cache | 6.6x | 7.1x |
+| sram line w1 300x40, aa+cache | 2.5x | 3.3x |
+
+The other `aa` cases are unchanged or a little faster. New bench cases in both programs (`aa` group): `graph 101pt w4 bevel alpha` (a 303x100 graph at (8, 70), 101 samples of a fixed random walk, the full rebuild) and `graph tail 5pt clipped` (the last 5 points, clipped to 7 columns: Espmon's per-sample redraw). 2.x's canvas draws the same path opaque.
+
+**Still behind 2.x:**
+- **No cache (the 512-byte stack buffer):** polyline 0.17-0.21x, graph full rebuild 0.40x, arc 0.38-0.51x. A 300-wide dense row is 1.2 KB and the edge list 5 KB, so these fall back to cell bands and re-walk the stroke per band and tile. Espmon always passes a cache, so this doesn't touch it. The user said earlier that memory is the cache's job, not the stack buffer's. Closing it without memory means a per-pixel thin-stroke path (session 10's B: slower and inexact then). Ask before building one.
+- **Small shapes:** the short line 0.61x, the r8 circle 0.65x, the 24x24 filled rrect 0.88x. Per-call setup (emitter, gather, sort, per-row blend calls), spread thin; no single hot spot.
+
+**Checked:** desktop (134 tests), PROGMEM emulate (135), `GFX_NO_FLOATING_POINT` (132), forced `GFX_RASTER_SMALL` + `GFX_RASTER_MERGED_ACC` + `GFX_RASTER_ONE_SWEEP` on desktop (134), ASan/UBSan, `-m32`, `GFX_STRICT`, clang `-Wpedantic -Wconversion -Wsign-conversion` and gcc `-Wconversion -Wsign-conversion` over every test source (no header warnings), the four AVR programs (25/10/5/12), the Cortex-M0 probe, the gfx3 bench under `GFX_NO_FLOATING_POINT`. Not built with MSVC or xtensa.
+
 ## Next steps
 
-1. **Device runs of sessions 9 and 10:** the `sram` group's `aa` cases on the Core2 and S3 with the 2.x columns, and the `aa` group's strokes and fills (compare fills against session 8). Watch whether A2's ratios hold on Xtensa, where the dense row's 32-bit adds should be cheap but the edge sort and the 16-bit-index actives are new code.
-2. **The thin strokes, if devices still show them behind:** what's left is per-draw fixed cost (the short line) and the cache size (the polyline reaches parity at 10 KB). B (the aa_-style coverage path) was slower and approximate; I wouldn't revisit it.
-3. **Then** paints (fixed-point matrix placement, gradients, textures) per the plan's phase list. Ask before big design changes; the user wants to talk through the texture and gradient APIs (adapted from 2.x's vector code, no required floats).
-4. **Possible rasterizer perf work, if devices show it:** the per-row divides in `row()` (two `udivmod` per row an edge crosses cells in; M0 has no divide instruction), and the estimate pre-pass for tiny shapes.
-
-Review the performance docs. particularly polyline still needs work.
+1. **Device runs of sessions 9-11:** the `sram` and `aa` groups on the Core2 and S3 with the 2.x columns, especially the new `graph` cases and the polylines. Watch whether the gains hold on Xtensa (the counting sort and the inline pieces are new code there).
+2. **Espmon on gfx3 + new UIX:** port the graph and bar controls (`aa_polyline` becomes `draw::polyline` with `line_cap::butt, line_join::bevel`, and a `draw_cache` over an allocator in place of `mask_draw_cache`), then measure the whole frame on a device.
+3. **If no-cache draws matter:** decide with the user between a per-pixel thin-stroke path and leaving it to caches.
+4. **Then** paints (fixed-point matrix placement, gradients, textures) per the plan's phase list. Ask before big design changes; the user wants to talk through the texture and gradient APIs (adapted from 2.x's vector code, no required floats).
+5. **Possible rasterizer perf work:** small shapes' per-call setup (short line, r8 circle); the per-row divides in `row()` on M0.
 
 When convenient, not blocking:
 - **Device runs of session 8:** the `aa` group's `filled path` cases on the Core2 and S3, with and without a cache.
 - **Geometry follow-ups, if wanted:** SVG's "auto" rect radius is the parser's today; getting flattened points out into arrays isn't built.
 - **Device runs:** `gfx2-esp01_1m` / `gfx3-esp01_1m` (never collated yet), and the S3 with PSRAM enabled (`board_build.arduino.memory_type = qio_opi`, `-DBOARD_HAS_PSRAM`) to confirm the scroll fix. Rerun the Core2 if its "new" run predates session 4.
-- **Perf leftovers:** the ellipse outline and the 100x75 quarter arc (0.85x on desktop: `solid_writer`'s per-run overhead and the row loop; a midpoint-style outline would be the next step), small AA shapes (r8 circle), and the Core2's `aa+cache` being slower than `aa` for the star (5.18 vs 4.09 ms in session 7: the heap cache is probably in PSRAM there).
+- **Perf leftovers:** the ellipse outline and the 100x75 quarter arc (0.85x on desktop: `solid_writer`'s per-run overhead and the row loop; a midpoint-style outline would be the next step), and the Core2's `aa+cache` being slower than `aa` for the star (5.18 vs 4.09 ms in session 7: the heap cache is probably in PSRAM there).
+- **AVR flash:** the first AVR program has 230 bytes left. New features go in new AVR programs, as sessions 7c-9 did.
 - **gfx 2.x:** `gfx2_ega_progmem_fix.patch` was handed to the user. If a fixed 2.x (2.11.10) is published, bump `[gfx2] lib_deps` in `bench/esp32/platformio.ini` and drop the EGA skip in `bench/src/bench_cases.hpp`. The plutovg stroker's out-of-memory bug was not patched, since gfx3 drops plutovg.
 - **htcw_io, when it's open for changes:** see the plan's "Notes for htcw_io" (64 KB limits in `const_buffer_stream`, move `progmem_stream` there, move text encoding there when fonts land).
 - **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC. const_buffer_stream bug is still in there. need to fix it on revision. otherwise some bugfixes and text_encoding was moved there for 2.0.0. htcw_ml has been updated as well.
