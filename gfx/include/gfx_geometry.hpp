@@ -548,6 +548,8 @@ class basic_geometry_view final {
     size_t m_count;
     srect16 m_bounds;
     bool m_empty;
+    int32_t m_rx1, m_ry1, m_rx2, m_ry2;  // every point's extent, 24.8 (strokes)
+    bool m_any;
     int32_t m_tolerance;  // 24.8
     uint32_t m_scale;     // 16.16, at least 1
 
@@ -570,17 +572,42 @@ class basic_geometry_view final {
             y = ny;
             return ok;
         }
+        // a curve wholly outside the band: a fill needs nothing of it
+        GFX_FORCE_INLINE bool skip(int32_t nx, int32_t ny) {
+            x = nx;
+            y = ny;
+            return true;
+        }
     };
-    template <typename Sink>
-    bool quad(pen<Sink>& p, int32_t x1, int32_t y1, int32_t x2, int32_t y2) const {
+    // a contour pen's wrapper for the curve flatteners (strokes): points go to
+    // pen.to(), the first of each command as a corner, the rest as smooth
+    // points inside a curve; a curve outside the band becomes its chord
+    template <typename Pen>
+    struct stroke_pen final {
+        const Pen& pen;
+        int32_t x, y;
+        int32_t top, bottom;
+        bool smooth;
+        GFX_FORCE_INLINE bool outside(int32_t y0, int32_t y1) const { return (y0 <= top && y1 <= top) || (y0 >= bottom && y1 >= bottom); }
+        GFX_FORCE_INLINE bool to(int32_t nx, int32_t ny) {
+            if (nx == x && ny == y) return true;
+            x = nx;
+            y = ny;
+            const bool s = smooth;
+            smooth = true;
+            return pen.to(nx, ny, s);
+        }
+        GFX_FORCE_INLINE bool skip(int32_t nx, int32_t ny) {
+            smooth = false;
+            return to(nx, ny);
+        }
+    };
+    template <typename P>
+    bool quad(P& p, int32_t x1, int32_t y1, int32_t x2, int32_t y2) const {
         const int32_t x0 = p.x, y0 = p.y;
         // wholly above or below the band (the controls bound the curve): no lines
         const int32_t lo01 = y0 < y1 ? y0 : y1, hi01 = y0 < y1 ? y1 : y0;
-        if (p.outside(lo01 < y2 ? lo01 : y2, hi01 > y2 ? hi01 : y2)) {
-            p.x = x2;
-            p.y = y2;
-            return true;
-        }
+        if (p.outside(lo01 < y2 ? lo01 : y2, hi01 > y2 ? hi01 : y2)) return p.skip(x2, y2);
         const int n = helpers::geometry_steps(helpers::geometry_dd(x0, x1, x2) + helpers::geometry_dd(y0, y1, y2), 1u, m_tolerance, m_scale);
         // the polynomial, for Horner's rule: (a t + b) t + p0
         const int32_t ax = x0 - 2 * x1 + x2, ay = y0 - 2 * y1 + y2, bx = 2 * (x1 - x0), by = 2 * (y1 - y0);
@@ -599,8 +626,8 @@ class basic_geometry_view final {
         }
         return p.to(x2, y2);
     }
-    template <typename Sink>
-    bool cubic(pen<Sink>& p, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t x3, int32_t y3) const {
+    template <typename P>
+    bool cubic(P& p, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t x3, int32_t y3) const {
         const int32_t x0 = p.x, y0 = p.y;
         {
             // wholly above or below the band (the controls bound the curve): no lines
@@ -610,11 +637,7 @@ class basic_geometry_view final {
                 if (ys[i] < lo) lo = ys[i];
                 if (ys[i] > hi) hi = ys[i];
             }
-            if (p.outside(lo, hi)) {
-                p.x = x3;
-                p.y = y3;
-                return true;
-            }
+            if (p.outside(lo, hi)) return p.skip(x3, y3);
         }
         const uint32_t d1 = helpers::geometry_dd(x0, x1, x2) + helpers::geometry_dd(y0, y1, y2);
         const uint32_t d2 = helpers::geometry_dd(x1, x2, x3) + helpers::geometry_dd(y1, y2, y3);
@@ -641,10 +664,45 @@ class basic_geometry_view final {
 
    public:
     /// A view of nothing.
-    basic_geometry_view() : m_data(nullptr), m_count(0), m_bounds(0, 0, 0, 0), m_empty(true), m_tolerance(32), m_scale(65536) {}
+    basic_geometry_view()
+        : m_data(nullptr), m_count(0), m_bounds(0, 0, 0, 0), m_empty(true), m_rx1(0), m_ry1(0), m_rx2(0), m_ry2(0), m_any(false), m_tolerance(32), m_scale(65536) {}
     /// A view over a geometry's commands (see basic_geometry::view()).
     basic_geometry_view(const store_type* data, size_t count, const srect16& bounds, bool empty, int32_t tolerance)
-        : m_data(data), m_count(count), m_bounds(bounds), m_empty(empty), m_tolerance(tolerance < 1 ? 1 : tolerance), m_scale(65536) {}
+        : m_data(data),
+          m_count(count),
+          m_bounds(bounds),
+          m_empty(empty),
+          m_rx1(int32_t(bounds.x1) * helpers::raster_one),
+          m_ry1(int32_t(bounds.y1) * helpers::raster_one),
+          m_rx2((int32_t(bounds.x2) + 1) * helpers::raster_one),
+          m_ry2((int32_t(bounds.y2) + 1) * helpers::raster_one),
+          m_any(!empty),
+          m_tolerance(tolerance < 1 ? 1 : tolerance),
+          m_scale(65536) {}
+    /// A view over a geometry's commands with the extent of its points (24.8),
+    /// which strokes use: a straight line has no area, but its stroke does.
+    basic_geometry_view(const store_type* data, size_t count, const srect16& bounds, bool empty, int32_t tolerance, int32_t x1, int32_t y1, int32_t x2,
+                        int32_t y2, bool any)
+        : m_data(data),
+          m_count(count),
+          m_bounds(bounds),
+          m_empty(empty),
+          m_rx1(x1),
+          m_ry1(y1),
+          m_rx2(x2),
+          m_ry2(y2),
+          m_any(any),
+          m_tolerance(tolerance < 1 ? 1 : tolerance),
+          m_scale(65536) {}
+    /// The extent of every point (curve controls and shapes' boxes included),
+    /// 24.8; false when nothing is recorded. Strokes grow it by their width.
+    bool raw_bounds(int32_t* x1, int32_t* y1, int32_t* x2, int32_t* y2) const {
+        *x1 = m_rx1;
+        *y1 = m_ry1;
+        *x2 = m_rx2;
+        *y2 = m_ry2;
+        return m_any;
+    }
     /// The pixels the shape can touch; false when it has no area.
     bool bounds(srect16* out) const {
         *out = m_bounds;
@@ -725,6 +783,72 @@ class basic_geometry_view final {
         }
         if (open) add(helpers::geometry_cells(cx, cy, sx, sy));
         return est;
+    }
+    /// Walks the subpaths for a stroke (see gfx_draw_stroke.hpp): pen.begin(x,
+    /// y), pen.to(x, y, smooth) for each point (smooth inside a curve), and
+    /// pen.end(closed) for each subpath; ellipses and rounded rectangles go to
+    /// pen.ellipse(cx, cy, rx, ry) and pen.rrect(x1, y1, x2, y2, rx, ry). A
+    /// curve whose controls lie wholly above top or below bottom (24.8) is
+    /// passed as its chord. Stops when a pen call returns false.
+    template <typename Pen>
+    void contours(const Pen& pen, int32_t top, int32_t bottom) const {
+        const store_type* p = m_data;
+        const store_type* const end = m_data + m_count;
+        stroke_pen<Pen> pn{pen, 0, 0, top, bottom, false};
+        bool open = false;
+        while (p < end) {
+            switch (int(p[0])) {
+                case helpers::geometry_move:
+                    if (open && !pen.end(false)) return;
+                    pn.x = r(p[1]);
+                    pn.y = r(p[2]);
+                    if (!pen.begin(pn.x, pn.y)) return;
+                    open = true;
+                    p += 3;
+                    break;
+                case helpers::geometry_line:
+                    pn.smooth = false;
+                    if (!pn.to(r(p[1]), r(p[2]))) return;
+                    p += 3;
+                    break;
+                case helpers::geometry_quad:
+                    pn.smooth = false;
+                    if (!quad(pn, r(p[1]), r(p[2]), r(p[3]), r(p[4]))) return;
+                    p += 5;
+                    break;
+                case helpers::geometry_cubic:
+                    pn.smooth = false;
+                    if (!cubic(pn, r(p[1]), r(p[2]), r(p[3]), r(p[4]), r(p[5]), r(p[6]))) return;
+                    p += 7;
+                    break;
+                case helpers::geometry_close:
+                    if (open && !pen.end(true)) return;
+                    open = false;
+                    p += 1;
+                    break;
+                case helpers::geometry_ellipse: {
+                    if (open && !pen.end(false)) return;
+                    open = false;
+                    const int32_t cx = r(p[1]), cy = r(p[2]), rx = r(p[3]), ry = r(p[4]);
+                    if (!pn.outside(cy - ry, cy + ry) && !pen.ellipse(cx, cy, rx, ry)) return;
+                    p += 5;
+                    break;
+                }
+                default: {  // rounded rectangle
+                    if (open && !pen.end(false)) return;
+                    open = false;
+                    const int32_t x1 = r(p[1]), y1 = r(p[2]), x2 = r(p[3]), y2 = r(p[4]);
+                    int32_t rx = r(p[5]), ry = r(p[6]);
+                    if (rx > (x2 - x1) / 2) rx = (x2 - x1) / 2;
+                    if (ry > (y2 - y1) / 2) ry = (y2 - y1) / 2;
+                    if (rx <= 0 || ry <= 0) rx = ry = 0;
+                    if (!pn.outside(y1, y2) && !pen.rrect(x1, y1, x2, y2, rx, ry)) return;
+                    p += 7;
+                    break;
+                }
+            }
+        }
+        if (open) (void)pen.end(false);
     }
     /// Calls sink.line(x0, y0, x1, y1) (24.8) for each edge, in order. Open
     /// subpaths are closed with a straight edge, as a fill closes them.
@@ -1212,7 +1336,7 @@ class basic_geometry final {
             b = srect16(px(m_x1 >> helpers::raster_shift), px(m_y1 >> helpers::raster_shift), px((m_x2 - 1) >> helpers::raster_shift),
                         px((m_y2 - 1) >> helpers::raster_shift));
         }
-        return view_type(m_data, m_count, b, empty, m_tolerance);
+        return view_type(m_data, m_count, b, empty, m_tolerance, m_x1, m_y1, m_x2, m_y2, m_any);
     }
     /// The pixels the shape can touch; false when it has no area.
     bool bounds(srect16* out) const { return view().bounds(out); }

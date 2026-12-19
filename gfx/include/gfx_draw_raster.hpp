@@ -67,6 +67,7 @@ struct raster_cell {
 class raster_cells final {
     raster_cell* m_cells;
     uint16_t* m_heads;
+    uint16_t* m_hints;  // per row: the cell last added to or inserted (raster_none: none)
     uint16_t m_cap;
     uint16_t m_count;
     int16_t m_x1, m_x2;  // tile columns, inclusive
@@ -83,12 +84,26 @@ class raster_cells final {
     void flush() {
         m_cur = false;
         if (m_cur_cover == 0 && m_cur_area == 0) return;
-        uint16_t* link = &m_heads[m_cur_y - m_y0];
+        const int row = m_cur_y - m_y0;
+        // walk from the row's last touched cell when it lies left of this one:
+        // edges that move steadily across a row (a stroke's segments, one
+        // after another) then insert in constant time, not a walk of the row
+        uint16_t* link = &m_heads[row];
+        const uint16_t hint = m_hints[row];
+        if (hint != raster_none && m_cells[hint].x <= m_cur_x) {
+            if (m_cells[hint].x == m_cur_x) {
+                m_cells[hint].cover += m_cur_cover;
+                m_cells[hint].area += m_cur_area;
+                return;
+            }
+            link = &m_cells[hint].next;
+        }
         while (*link != raster_none && m_cells[*link].x < m_cur_x) link = &m_cells[*link].next;
         if (*link != raster_none && m_cells[*link].x == m_cur_x) {
             raster_cell& c = m_cells[*link];
             c.cover += m_cur_cover;
             c.area += m_cur_area;
+            m_hints[row] = *link;
             return;
         }
         if (m_count == m_cap) {
@@ -100,6 +115,7 @@ class raster_cells final {
         c.area = m_cur_area;
         c.x = m_cur_x;
         c.next = *link;
+        m_hints[row] = m_count;
         *link = m_count++;
     }
     GFX_FORCE_INLINE void add(int32_t x, int32_t y, int32_t cover, int32_t area) {
@@ -239,8 +255,8 @@ class raster_cells final {
     }
 
    public:
-    // bytes the heads of h rows take (kept a multiple of 4 so the cells align)
-    static size_t heads_size(int h) { return (size_t(h) * sizeof(uint16_t) + 3u) & ~size_t(3); }
+    // bytes the heads and hints of h rows take (kept a multiple of 4 so the cells align)
+    static size_t heads_size(int h) { return (size_t(h) * 2u * sizeof(uint16_t) + 3u) & ~size_t(3); }
     // bytes needed for h rows and n cells
     static uint32_t bytes_for(int32_t h, uint32_t n) { return uint32_t(heads_size(int(h))) + n * uint32_t(sizeof(raster_cell)); }
 
@@ -249,6 +265,7 @@ class raster_cells final {
         const size_t hs = heads_size(h);
         if (bytes < hs + sizeof(raster_cell)) return false;
         m_heads = (uint16_t*)mem;
+        m_hints = m_heads + h;
         m_cells = (raster_cell*)((uint8_t*)mem + hs);
         size_t cap = (bytes - hs) / sizeof(raster_cell);
         if (cap > 0xFFFEu) cap = 0xFFFEu;
@@ -262,7 +279,7 @@ class raster_cells final {
         m_right = (int32_t(x2) + 1) * raster_one;
         m_cur = false;
         m_overflow = false;
-        for (int i = 0; i < h; ++i) m_heads[i] = raster_none;
+        for (int i = 0; i < 2 * h; ++i) m_heads[i] = raster_none;  // and the hints
         return true;
     }
     // Ends the band. false if the cells overflowed.
@@ -476,7 +493,7 @@ gfx_result raster_sweep(const raster_cells& cells, int x1, int x2, int y0, int h
         auto gap = [&](int gx, int gx2, uint8_t a) -> gfx_result {
             if (gx > gx2 || a == 0) return gfx_result::success;
             const int len = gx2 - gx + 1;
-            if (a != 255 && len <= 4) {
+            if (len <= 4) {
                 for (int k = gx; k <= gx2; ++k) {
                     const gfx_result rr = push(k, a);
                     if (rr != gfx_result::success) return rr;
@@ -529,7 +546,7 @@ gfx_result raster_run(const Source& source, const srect16& area, fill_rule rule,
             // the estimate is an upper bound (real shapes share cells along
             // their edges), so plan on about half of it; an overflow halves the band
             const uint32_t per_row = (est_cells / 2u) / uint32_t(total_h) + 1u;
-            const uint32_t row_bytes = uint32_t(sizeof(uint16_t)) + per_row * uint32_t(sizeof(raster_cell));
+            const uint32_t row_bytes = 2u * uint32_t(sizeof(uint16_t)) + per_row * uint32_t(sizeof(raster_cell));
             uint32_t fit = uint32_t(bytes) / row_bytes;
             if (fit < 1) fit = 1;
             if (fit < uint32_t(h)) h = int(fit);
@@ -538,8 +555,15 @@ gfx_result raster_run(const Source& source, const srect16& area, fill_rule rule,
     int y = area.y1;
     while (y <= area.y2) {
         if (h > area.y2 - y + 1) h = area.y2 - y + 1;
-        // the whole width at once
-        if (!cells.begin(mem, bytes, area.x1, y, area.x2, h)) return gfx_result::out_of_memory;
+        // the whole width at once (a band grown too tall for even its row
+        // heads, after empty bands, is halved like one that overflowed)
+        if (!cells.begin(mem, bytes, area.x1, y, area.x2, h)) {
+            if (h > 1) {
+                h /= 2;
+                continue;
+            }
+            return gfx_result::out_of_memory;
+        }
         source.edges(cells);
         if (cells.end()) {
             const gfx_result r = raster_sweep(cells, area.x1, area.x2, y, h, even_odd, renderer);
@@ -775,8 +799,8 @@ gfx_result raster_run_clipped(const Source& source, fill_rule rule, uint32_t est
     int h = total_h;
     {
         const uint32_t pd = (est_d / 2u) / uint32_t(total_h) + 1u, pc = (est_c / 2u) / uint32_t(total_h) + 1u;
-        const uint32_t fd = uint32_t(dbytes) / (uint32_t(sizeof(uint16_t)) + pd * uint32_t(sizeof(raster_cell)));
-        const uint32_t fc = uint32_t(cbytes) / (uint32_t(sizeof(uint16_t)) + pc * uint32_t(sizeof(raster_cell)));
+        const uint32_t fd = uint32_t(dbytes) / (2u * uint32_t(sizeof(uint16_t)) + pd * uint32_t(sizeof(raster_cell)));
+        const uint32_t fc = uint32_t(cbytes) / (2u * uint32_t(sizeof(uint16_t)) + pc * uint32_t(sizeof(raster_cell)));
         uint32_t fit = fd < fc ? fd : fc;
         if (raster_cells::bytes_for(total_h, est_d) <= dbytes && raster_cells::bytes_for(total_h, est_c) <= cbytes) fit = uint32_t(total_h);
         if (fit < 1) fit = 1;
@@ -801,7 +825,7 @@ gfx_result raster_run_clipped(const Source& source, fill_rule rule, uint32_t est
         if (h > area.y2 - y + 1) h = area.y2 - y + 1;
         bool fits;
         gfx_result r = pass(area.x1, area.x2, y, h, &fits);
-        if (r != gfx_result::success) return r;
+        if (r != gfx_result::success && !(r == gfx_result::out_of_memory && h > 1)) return r;  // too tall for its heads: halved below
         if (fits) {
             y += h;
             if (cells.count() < cells.capacity() / 4u && clip.count() < clip.capacity() / 4u && h < 0x4000) h *= 2;

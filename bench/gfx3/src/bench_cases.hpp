@@ -292,6 +292,35 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             {"filled arc 270deg r60", [](bmp_t& b, draw_cache* c) { return draw::filled_arc(b, srect16(100, 60, 219, 179), k_ink, int16_t(0), int16_t(270), c); }},
             {"filled polygon star 10pt", [](bmp_t& b, draw_cache* c) { return draw::filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::non_zero, c); }},
             {"filled polygon star 10pt evenodd", [](bmp_t& b, draw_cache* c) { return draw::filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::even_odd, c); }},
+            // strokes (phase 5), under 2.x's names and boxes. 2.x's aa_ shapes
+            // stroke inward from their bounds; gfx3's center line runs through
+            // the edge pixels' centers, so the shapes are the same size within
+            // half the width
+            {"line w1 290x190", [](bmp_t& b, draw_cache* c) { return draw::line(b, srect16(10, 10, 300, 200), k_ink, 1, line_cap::butt, c); }},
+            {"line w5 290x190", [](bmp_t& b, draw_cache* c) { return draw::line(b, srect16(10, 10, 300, 200), k_ink, 5, line_cap::butt, c); }},
+            {"line w3 short 20x6", [](bmp_t& b, draw_cache* c) { return draw::line(b, srect16(50, 50, 70, 56), k_ink, 3, line_cap::round, c); }},
+            {"polyline 32pt w3 round",
+             [](bmp_t& b, draw_cache* c) { return draw::polyline(b, const_spath16(32, g_zig), k_ink, 3, line_cap::round, line_join::round, 4, c); }},
+            {"polygon star w2 miter", [](bmp_t& b, draw_cache* c) { return draw::polygon(b, const_spath16(10, g_star), k_ink, 2, line_join::miter, 4, c); }},
+            {"rrect stroke 200x150 r24 w3", [](bmp_t& b, draw_cache* c) { return draw::rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, int16_t(24), 3, c); }},
+            {"arc 270deg r60 w4", [](bmp_t& b, draw_cache* c) { return draw::arc(b, srect16(100, 60, 219, 179), k_ink, 0, 270, 4, line_cap::butt, c); }},
+            // gfx3 only
+            {"stroke circle r100 w3", [](bmp_t& b, draw_cache* c) { return draw::ellipse(b, srect16(60, 20, 259, 219), k_ink, 3, c); }},
+            {"stroke polyline 32pt w3 dashed 8 4",
+             [](bmp_t& b, draw_cache* c) {
+                 static const int16_t dash[] = {8, 4};
+                 return draw::polyline(b, const_spath16(32, g_zig), k_ink, stroke_style(3, line_cap::round, line_join::round).dashed(dash), c);
+             }},
+            {"stroke path heart 2 cubics w3",
+             [](bmp_t& b, draw_cache* c) {
+                 uint8_t buf[256];
+                 geometry g(buf, sizeof(buf));
+                 (void)g.move_to(160, 215);
+                 (void)g.cubic_to(40, 140, 60, 30, 160, 85);
+                 (void)g.cubic_to(260, 30, 280, 140, 160, 215);
+                 (void)g.close();
+                 return draw::path(b, g, k_ink, 3, line_cap::butt, line_join::round, 4, c);
+             }},
             // geometry, recorded on each call (2.x builds the same paths on its canvas)
             {"filled path heart 2 cubics",
              [](bmp_t& b, draw_cache* c) {

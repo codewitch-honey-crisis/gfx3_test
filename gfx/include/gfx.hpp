@@ -20,4 +20,5 @@
 #include "gfx_draw_raster.hpp"
 #include "gfx_draw_shapes.hpp"
 #include "gfx_geometry.hpp"
+#include "gfx_draw_stroke.hpp"
 #endif

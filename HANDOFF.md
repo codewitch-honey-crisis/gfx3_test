@@ -1,4 +1,4 @@
-# gfx 3.0 handoff (2026-12-19, sessions 2-8)
+# gfx 3.0 handoff (2026-12-19, sessions 2-9)
 
 ## Repositories
 
@@ -20,7 +20,7 @@ cmake -S . -B build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build build_pg
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr
 ```
 
-Expect 117 tests, 192,730 checks, 0 failures in both builds (115 tests with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.` and `5 passed, 0 failed.` from the AVR test (three programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 133 tests, 193,498 checks, 0 failures in the normal build (134 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 131 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.` and `12 passed, 0 failed.` from the AVR test (four programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -37,8 +37,9 @@ What the cloud workspace allowed in session 5:
 | 3a `draw::fast_*` | Done, including arcs and `draw::copy`. Scaled blits wait for the texture paint. |
 | PROGMEM | Done (session 5): flash-aware bitmaps, palettes, paths and `progmem_stream`; gfx's tables in flash; far flash and 32-bit offsets on 8-bit AVR. |
 | 4 Cell rasterizer, solid paint | Done (sessions 6 and 7b): `draw::rasterize` over edge sources and `draw::filled_polygon` (`gfx_draw_raster.hpp`); the ellipse, pie-wedge and rounded-rectangle generators and `draw::filled_ellipse`, `filled_arc`, `filled_rounded_rectangle` (`gfx_draw_shapes.hpp`). |
-| 5 AA strokes; paints, fonts, images | Not started. |
-| 6 Geometry (fills) | Done (session 8): `geometry`, `geometry16`, `geometryr` in `gfx_geometry.hpp`. Strokes of a geometry come with phase 5. |
+| 5 AA strokes | Done (session 9): `gfx_draw_stroke.hpp`. `line`, `polyline`, `polygon`, `rectangle`, `ellipse`, `arc`, `rounded_rectangle`, `path` (a geometry), with caps, joins, miter limits and dashes, plus `filled_path` and `draw::stroke()`. See Session 9. |
+| 6 Geometry | Done: fills (session 8) and strokes (session 9). The float overloads of the named shapes are still to come. |
+| 7+ Paints, fonts, images | Not started. |
 | Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop, ESP32 and ESP8266 (ESP-01, sram group only), with collatable CSV. The user considers perf good for now (end of session 5). |
 
 Session 7 fixed the two open items from session 6 (MSVC C4324, the ESP32/S3 translucent fill regression); the devices confirmed the fill fix. Session 7b sped up quarter arcs and convert-over-565 and landed the shape generators. See Session 7 and 7b.
@@ -442,13 +443,132 @@ A differential run against the previous headers was byte-identical: 4,000 random
 
 With no cache, gfx3 bands in its 512-byte stack buffer and re-walks the curves per band; the canvas keeps its cells on the heap. The heart's two cubics each span its whole height, so band skipping can't help it.
 
+## Session 9
+
+**The user's decisions:**
+- Scope: all of phase 5 in one go, meaning lines, shapes, geometry strokes and dashes.
+- Integer overloads put the center line through pixel centers (+0.5). Geometry and matrices take coordinates as given (SVG).
+- Ellipses and arcs are stroked as a two-ellipse ring.
+- Widths are 24.8 inside, with int and float APIs.
+- Mid-session the user asked for the fastest algorithm for round joins (2.x's aa_ beat its canvas there).
+
+**`gfx_draw_stroke.hpp` (new, in `gfx.hpp`):**
+- **Outline, not loose pieces.** A stroke is the sum of pieces (a rectangle per segment, an outer wedge per join, caps), all wound one way, under non-zero. Edges that neighboring pieces share cancel exactly, so they're never emitted. What's left per segment is its two sides. Per join it's two edges through the vertex on the inside, plus the outer miter, round or bevel. Per open end it's the cap. The coverage is identical to the pieces, with fewer edges and no seams.
+  - Piece orientation: the segment A to B with left normal n is the rectangle A+hn, B+hn, B-hn, A-hn. That is opposite to the fill generators' winding, so rings emit their outer curve reversed.
+  - Every round part runs down in angle.
+- **Round parts** (round joins, caps, and the joints inside curves, which are "smooth") are fans on the circle's chord grid: (pi/2)*sqrt(r) chords per quarter.
+  - The grid vertices between two normals come from `stroke_grid_index`, a log2(n) binary search of the grid by cross products, with no atan2.
+  - A turn whose bevel strays under 1/16 px is a single bevel edge whatever the join (`m_dot_min`, Q14). So curves cost one edge per side per chord.
+  - Miters use an isqrt for cos(a/2) and two 32-bit divides; past the limit they bevel.
+- **32-bit only.** Unit vectors are Q14 (`stroke_unit`: the vector is scaled to 15 bits, then an isqrt and one divide). Offsets go through `stroke_mul14`. The Cortex-M0 `-Os` probe (every stroke kind, dashes, geometry, matrix) shows `__aeabi_lmul`/`uldivmod` only in `raster_cells::line`'s old band-jump fallback.
+- **Pens and contour sources.**
+  - A contour source has `raw_bounds` (24.8 center-line extent), `contours(pen, top, bottom)`, and optionally `cells_estimate(params, scale)` and `scale_steps`.
+  - Pen calls: `begin`/`to(x, y, smooth)`/`end(closed, smooth_close)`, or `ellipse`/`arc`/`rrect` for shapes.
+  - Sources: `stroke_path_source<Path, Closed>` (RAM and PROGMEM paths), `stroke_line_source`, `stroke_rrect_source` (radius 0 is the rectangle), `stroke_ellipse_source`, `stroke_arc_source`, and `basic_geometry_view` (new `contours()` and `raw_bounds()`).
+  - The **emitter** (`stroke_emitter`) turns pens into edges and draws the shapes as rings. Ellipse: radii +-h. Rounded rectangle: exact. Arc: a ring segment with caps; round caps are centered on the center line's point. With a radius of 0, a rounded rectangle walks its corners with joins.
+  - The **dasher** (`stroke_dasher`) sits in front of the emitter when the style is dashed, and walks shapes along their center line (`stroke_walk_*`, SVG's start points).
+- **Flash.** The emitter takes a type-erased sink (`stroke_sink`) and sources take a type-erased pen (`stroke_pen_ref`), so the emitter, the dasher and each source's walk (a geometry's flatteners included) are one copy whatever the sink: cells, the counting pass, or a transform's mapper. Without that, the AVR stroke program was 31 KB over the ATmega1284's flash. Desktop speed is unchanged.
+- **Banding.** Pieces wholly outside the band (widened by `extent()`: h, h*miter limit, h*sqrt2 for square caps, plus a pixel) are skipped. A geometry's curves outside it are passed as chords, safe because everything a chord touches is also outside. Dashed strokes walk the whole center line every band (so the dashes land the same) and only skip emitting. Tested: identical pixels with caches from 16 bytes up and the stack, clipped too, over random geometries in every style.
+- **Dashes.** Each subpath restarts the pattern at the offset (taken mod the period; negative offsets wrap). Odd counts repeat. A negative length or a zero sum draws solid. Zero-length dashes are dots or squares along the path. On a closed contour, a dash running over the start joins the first one there: the first dash's start cap is held back (`begin(..., defer)`, `join_deferred`/`cap_deferred`, O(1) memory). Dash arrays are views: `int16_t` pixels, `fixed24_8` or `float`.
+- **`stroke_style`:** one type, not a separate float type. It has `fixed24_8` width and miter limit, with int, fixed, float and double constructors (the float ones are out under `GFX_NO_FLOATING_POINT`). Its dashes are `dashed(array, offset)` / `dashed_in_place` / `solid()`.
+- **Estimates.** Point paths, lines and the box shapes have `cells_estimate`, an upper bound (tested on 18,000 random shapes) that spares the rasterizer its counting walk. Dashed strokes and geometries are walked.
+
+**Draws (2.x signatures):**
+- `line(dst, srect16, color, width = 1, cap = butt, cache, clip)`
+- `polyline(dst, path, color, width, cap, join, miter_limit, cache, clip)`
+- `polygon(dst, path, color, width, join, miter_limit, cache, clip)`
+- `rectangle(dst, rect, color, width, join, miter_limit, cache, clip)`
+- `ellipse(dst, rect, color, width, cache, clip)`
+- `arc(dst, rect, color, start, end, width, cap, cache, clip)`
+- `rounded_rectangle(dst, rect, color, radii | radius, width, cache, clip)`
+- `path(dst, geometry, color, width, cap, join, miter_limit, cache, clip)`
+
+Each also has:
+- a `const stroke_style&` form in place of width/cap/join/limit;
+- a matrix form (after the stroke parameters, before the cache; the pen is transformed, so an uneven scale gives an elliptical pen);
+- a `rect16` form for the box shapes;
+- PROGMEM path forms.
+
+The last parameter is a template `Clip`, which takes `const srect16*`, null or a `shape_clip`, so each routine needs half the overloads (`helpers::is_draw_clip_v`). Also new: `filled_path(dst, geometry, color, rule, cache, clip)` (plus a matrix form), and `draw::stroke(geometry, style)`, a stroke as an edge source for `clip_to`/`transform`/`rasterize`.
+
+Box shapes' center lines are the fill's boundary inset half a pixel:
+- a 1 px `rectangle` covers exactly `fast_rectangle`'s pixels (tested);
+- `ellipse` radii are (x2 - x1)/2;
+- `rounded_rectangle` radii are r - 0.5.
+
+**Rasterizer changes (`gfx_draw_raster.hpp`), output unchanged:**
+- **Per-row insertion hints:** the cell last touched in each row. `flush()` walks from it when it lies left of the new cell. That makes inserts O(1) for edges that move across a row in order, which strokes do.
+  - The heads area is now 4 bytes a row, so `heads_size` doubled and the band planning counts it.
+  - The stroke emitter emits each segment's left side first, so the hints hit.
+  - The polyline case went from 871 to 346 us, then to 222 us with the side order. Fills didn't change; the uncached star improved 25 to 20 us.
+- **The sweep folds opaque gaps of 4 pixels or fewer into the coverage span**, not only partial ones. Thin strokes have 1-2 pixel opaque runs, and `solid()`'s per-call setup cost more than the span. About 10% on the polyline; fills unchanged.
+- **Bug fixed (latent since session 6):** after empty bands, `raster_run` doubles the band height. It could double past what the memory holds for the row heads alone, and then `begin()` failed and the draw returned `out_of_memory`. Now a band too tall to start halves, in `raster_run` and `raster_run_clipped`. Dashed strokes (empty bands in their gaps) plus the doubled heads exposed it. Test: `raster_band_growth_after_empty_bands`.
+
+**Geometry changes:**
+- `quad`/`cubic` take any pen with `x`, `y`, `outside`, `to` and the new `skip` (the fill's pen just moves; the stroke's passes the chord).
+- The view keeps every point's extent (a straight line has no fill area, but its stroke does) and has `contours()` (subpaths for strokes: open ones end with `end(false)`, `close` with `end(true)`; ellipse and rounded-rectangle tags go to the pen as shapes).
+
+**Tests (`src/test_draw_stroke.cpp`, 16; 15 without PROGMEM):**
+- areas of lines with each cap, and joins against exact geometry;
+- pixel centers, and the 1 px rectangle equal to `fast_rectangle`;
+- the miter limit;
+- every point balanced (closed contours) over 1,500 random geometries in every style, and the shapes;
+- identical output with any cache, clipped too;
+- dashes: offsets, odd counts, dots, solid fallbacks, fixed and float arrays, and seams;
+- box shapes: rings, arcs tiling the ring, caps, rrect length times width;
+- geometry: circle = `ellipse` exactly, polyline = integer polyline exactly, arcs, open against closed, overlaps with no holes, `geometry16`/`geometryr` equal;
+- degenerate forms (width 0, zero length, 180 degree turns, far coordinates);
+- transforms (identity is the plain draw, scale widens the pen, uneven scale, `matrixr`, banding under a matrix);
+- clip shapes (coverage product), rect clips, unsigned overloads, a stroke as a clip;
+- translucent 565 blends once;
+- PROGMEM paths;
+- estimate bounds; band growth.
+
+AVR: `test_avr/avr_test_stroke.cpp`, a fourth simavr program (12 checks): a PROGMEM polyline with round joins, a dashed polygon, the ellipse ring, an arc with round caps, a geometry with curves and a circle, and a rotated line, each with the stack buffer and a 64-byte cache, against desktop hashes. 100 KB of flash.
+
+**Checked:**
+- gcc Release (133 tests), `GFX3_TEST_PROGMEM_EMULATE` (134), `GFX_NO_FLOATING_POINT` (131), `-m32`, ASan/UBSan, `GFX_STRICT`
+- gcc `-Wconversion -Wsign-conversion` and clang `-Wpedantic -Wconversion -Wsign-conversion` (no header warnings)
+- all four AVR programs
+- the M0 probe (33 KB for every stroke kind)
+- the gfx3 bench builds under `GFX_NO_FLOATING_POINT`
+
+Not built with MSVC or xtensa.
+
+**Bench (`aa` group; desktop VM, gcc -O3; 2.x time over gfx3's, above 1 is gfx3 faster):**
+
+| case | 2.x aa_ | 2.x canvas | gfx3 (stack) | gfx3 + cache | aa_ / gfx3+cache | canvas / gfx3+cache |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| line w1 290x190 | 69.9 us | 17.5 us | 15.5 us | 11.2 us | 6.23x | 1.56x |
+| line w5 290x190 | 74.6 us | 20.7 us | 18.5 us | 14.8 us | 5.0x | 1.40x |
+| line w3 short 20x6 | 598 ns | 1872 ns | 2459 ns | 1147 ns | 0.52x | 1.63x |
+| polyline 32pt w3 round | 129 us | 1.36 ms | 646 us | 202 us | 0.64x | 6.75x |
+| polygon star w2 miter | 49.3 us | 83.2 us | 58.7 us | 31.0 us | 1.59x | 2.68x |
+| rrect stroke 200x150 r24 w3 | 83.1 us | 24.2 us | 27.2 us | 12.6 us | 6.60x | 1.92x |
+| arc 270deg r60 w4 | 23.1 us | 24.2 us | 51.9 us | 13.0 us | 1.79x | 1.87x |
+
+gfx3 only: `stroke circle r100 w3` 26 us cached, `stroke polyline 32pt w3 dashed 8 4` 711 us, `stroke path heart 2 cubics w3` 37 us.
+
+**Where gfx3 still loses to 2.x aa_ (open; ask the user before a hybrid):**
+- **`polyline 32pt w3 round`, 0.64x cached.** The zigzag is 31 near-vertical 120 px segments, about 62 edges through every row, and almost every pixel of a 3 px stroke is an edge pixel. The rasterizer does about 3.2M instructions for 7,800 cells and 13,700 touched pixels: half in cells (`row()`), half in the sweep and blend. Round joins aren't the cost, nor is the list walk any more. Closing the rest likely needs a thin-stroke path that computes coverage per pixel (2.x's aa_ approach: capsule distance in each segment's box), i.e. the hybrid the plan rules out unless a case can't clear aa_. This case can't, yet.
+- **Uncached draws of shapes with many edges per row:** the polyline at 0.20x, the arc at 0.44x. The 512-byte stack buffer holds about 40 cells, a row of the zigzag needs about 65, so every row is tiled and each tile re-walks the whole stroke. A bigger `GFX_DRAW_CACHE_STACK_SIZE` or a cache fixes it. Cached, the arc is 1.79x ahead.
+- **Short strokes, 0.52x** (`line w3 short`, 1.1 us against 0.6 us): per-call setup (bounds, estimate, band setup, two round caps). The small-shape fast path from the plan ("stack cells with no setup") would help here and for the r8 circle.
+
+**Known limits (documented in the header):**
+- Where pieces overlap, anti-aliased edges inside the overlap count twice. It shows most on a path that doubles back on itself: a 180 degree turn makes the shared edge rows come out fully covered. Acute turns barely show it.
+- The ring is exact on circles and rounded rectangles. On a strongly eccentric ellipse the width varies (a dashed ellipse, which walks the true offset, comes out about 1% fuller on a 90x65 ellipse).
+- Round parts are chord polygons: a 2 px dot is 12 chords, 4.5% under pi r^2.
+- Not built: float overloads of the named shapes (`pointf`/`rectf`/`const_pathf`); geometry covers SVG.
+
 ## Next steps
 
-1. **Device runs of session 7b:** the `aa` group (generators vs 2.x `aa_`, especially r8 and the 24x24 rounded rectangle), the quarter arcs, and `convert rgba8888 over rgb565`. - Done. checked in.
-2. **Phase 5:** AA strokes as pieces (including strokes of a `geometry`: open subpaths get caps, closed ones joins; its ellipse and rounded-rectangle tags emit chords in quadrant order, so a stroke needs a contour-order walk of them), with 2.x's signatures (plan, Public routines; Session 7c): geometry, color, shape parameters, `int16_t width`, cap/join/miter limit with 2.x's defaults, then the matrix overloads, cache, clip, plus a `const stroke_style&` overload carrying the dash, plus `rect16` and shape-clip overloads. Lines take an `srect16`. Under a matrix the stroke is transformed, as in SVG (the user's call): build the pieces in the shape's units, then map their edges. Read the plan's "Strokes under a matrix, and calls from SVG" first: the user wants the draws ready for calls from an SVG renderer (units and DPI stay in the renderer; a clip shape may need its own transform).
-3. **Then** paints (fixed-point matrix, gradients, textures) per the plan's phase list. Update that list as phases land.
-4. Ask before big design changes; the user wants to talk through the texture and gradient APIs (adapted from 2.x's vector code, no required floats).
-5. **Possible rasterizer perf work, if devices show it:** the per-row divides in `row()` (two `udivmod` per row an edge crosses cells in; M0 has no divide instruction), the estimate pre-pass for tiny shapes, and keeping a per-row insertion hint for right-to-left edges.
+1. **Device runs of session 9:** the `aa` group's stroke cases on the Core2 and S3, with and without a cache. The rasterizer changes (row hints, gap folding) touch every AA fill too, so compare the fills against session 8.
+2. **Decide with the user** on the stroke cases still behind 2.x aa_ (Session 9, "Where gfx3 still loses"):
+   - a thin-stroke coverage path (a hybrid) for strokes a few pixels wide;
+   - the small-shape fast path;
+   - or accepting them.
+3. **Then** paints (fixed-point matrix placement, gradients, textures) per the plan's phase list. Ask before big design changes; the user wants to talk through the texture and gradient APIs (adapted from 2.x's vector code, no required floats).
+4. **Possible rasterizer perf work, if devices show it:** the per-row divides in `row()` (two `udivmod` per row an edge crosses cells in; M0 has no divide instruction), and the estimate pre-pass for tiny shapes.
 
 When convenient, not blocking:
 - **Device runs of session 8:** the `aa` group's `filled path` cases on the Core2 and S3, with and without a cache.
@@ -504,6 +624,9 @@ When convenient, not blocking:
 - **Test the PROGMEM paths with `-DGFX3_TEST_PROGMEM_EMULATE=ON`** (its own build folder). In a normal desktop build the progmem types are the plain ones. For real AVR code, run `test_avr/run.sh` (needs gcc-avr, avr-libc, simavr).
 - **Don't put PROGMEM on inline variables.** Define flash tables once in a .cpp.
 - **On AVR, `size_t` and `ptrdiff_t` are 16 bits.** Anything that counts pixels or bits, or measures iterator distance, uses `index_t` / `index_diff_t`.
+- **Big generators templated on their sink multiply in flash.** Each sink type (the cells, the counting pass, a transform's mapper, a clip) instantiates its own copy. The stroke emitter was about 20 KB per copy on AVR. Type-erase the sink (`stroke_sink`, `stroke_pen_ref`) when the per-edge work dwarfs an indirect call.
+- **Emit edges left to right within a row where you can.** The cell lists insert in O(1) from the row's hint only when the new cell is right of the last one touched. Order doesn't matter for correctness, so pick the cheap one.
+- **Strokes skip what's outside the band, never what's outside the tile.** Edges left of a tile still add cover to its first column.
 - **The user's preferences:**
   - C++17 only; `GFX_*` defines.
   - Doc comments on every public API.

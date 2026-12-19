@@ -80,7 +80,7 @@ def aa_table(cols_data, cols):
 
     out = ["### aa: gfx3 against each 2.x rasterizer\n",
            "One row per shape. Ratios are 2.x time over gfx3 time: above 1 means gfx3 is faster. "
-           "Empty cells are shapes one library doesn't draw yet (gfx3 strokes come later; 2.x has no clip shapes or matrices on these).\n",
+           "Empty cells are shapes one library doesn't draw (2.x has no clip shapes, matrices, dashes or stroked paths on these).\n",
            "| case | 2.x aa_ | 2.x aa_+cache | 2.x canvas | gfx3 | gfx3+cache | aa_ / gfx3 | aa_+cache / gfx3+cache | canvas / gfx3+cache |",
            "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for case in cases:
