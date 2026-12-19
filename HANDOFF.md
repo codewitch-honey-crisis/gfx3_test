@@ -598,6 +598,11 @@ The user: "not reaching parity with aa_ is fine, but let's try for it. implement
 
 The big-bitmap (`aa` group) zigzag polyline with a heap cache: 202 to 140 us (aa_ 129). The other draws are unchanged within noise. Pixels are identical to session 9 everywhere (strip hash 46E17630, all tests).
 
+- Try the stroke rasterizer with polyline
+
+- Also rename draw::rasterize() with draw::fill() to complement stroke()
+
+
 - **B, a thin-stroke coverage path** (float distance to capsules, max-union per row, the aa_ approach): 76 us on the polyline against A2's 60, 1.22 us against 1.16 on the short line. Not exact either: up to 26/63 green off at joins against the exact coverage. Dropped.
 - **C, the small-shape path:** became A2's "one dense band" mode. It doesn't help the short line, whose 1.1 us is spread over fixed per-draw work (setup, pen erasure, the sweep's blend calls), not rasterizing.
 
@@ -627,6 +632,8 @@ The big-bitmap (`aa` group) zigzag polyline with a heap cache: 202 to 140 us (aa
 2. **The thin strokes, if devices still show them behind:** what's left is per-draw fixed cost (the short line) and the cache size (the polyline reaches parity at 10 KB). B (the aa_-style coverage path) was slower and approximate; I wouldn't revisit it.
 3. **Then** paints (fixed-point matrix placement, gradients, textures) per the plan's phase list. Ask before big design changes; the user wants to talk through the texture and gradient APIs (adapted from 2.x's vector code, no required floats).
 4. **Possible rasterizer perf work, if devices show it:** the per-row divides in `row()` (two `udivmod` per row an edge crosses cells in; M0 has no divide instruction), and the estimate pre-pass for tiny shapes.
+
+Review the performance docs. particularly polyline still needs work.
 
 When convenient, not blocking:
 - **Device runs of session 8:** the `aa` group's `filled path` cases on the Core2 and S3, with and without a cache.
