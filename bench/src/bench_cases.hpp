@@ -205,6 +205,9 @@ static const aa_case k_aa_cases[] = {
     {"filled circle r100",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_filled_arc(b, srect16(60, 20, 259, 219), k_ink, 0, 360, c); },
      [](canvas& v) { cv_fill(v); v.circle({160, 120}, 100); v.render(); }},
+    {"filled arc 270deg r60",
+     [](bmp_t& b, mask_draw_cache* c) { draw::aa_filled_arc(b, srect16(100, 60, 219, 179), k_ink, 0, 270, c); },
+     [](canvas& v) { cv_fill(v); v.move_to({160, 120}); v.arc({160, 120}, 60, 0, 1.5f * k_pi, false); v.close_path(); v.render(); }},
     {"arc 270deg r60 w4",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_arc(b, srect16(100, 60, 219, 179), k_ink, 0, 270, 4, line_cap::butt, c); },
      // aa_arc strokes inward from the bounding circle: centerline radius 60 - 2

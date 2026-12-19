@@ -14,6 +14,9 @@
 ///   template <typename Sink>
 ///   void edges(Sink& sink) const;         // sink.line(x0, y0, x1, y1) for every edge, 24.8;
 ///                                         // stop early when line() returns false
+///   uint32_t cells_estimate() const;      // optional: an upper bound on the cells the edges
+///                                         // touch (sum of |dx| and |dy| in pixels, plus 2 per
+///                                         // edge); without it the edges are walked once to count
 /// Contours must be closed (the last point joined back to the first), and
 /// edges(sink) must produce the same edges every time it is called: the
 /// rasterizer walks them once per band.
@@ -388,6 +391,19 @@ struct raster_estimate_sink final {
     }
 };
 
+// true for an edge source with uint32_t cells_estimate() const: an upper
+// bound on the cells its edges touch, in place of the estimate walk
+template <typename T, typename = void>
+struct has_cells_estimate {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct has_cells_estimate<T, void_t<decltype(uint32_t(declval_helper<const T&>().cells_estimate()))>> {
+    static constexpr bool value = true;
+};
+template <typename T>
+inline constexpr bool has_cells_estimate_v = has_cells_estimate<T>::value;
+
 // Emits one band's rows to a renderer: runs of whole pixels at one alpha
 // (renderer.solid) and edge pixels with their own alpha (renderer.cover).
 template <typename Renderer>
@@ -532,7 +548,11 @@ gfx_result rasterize(const Source& source, fill_rule rule, const srect16& clip, 
     if (!area.intersects(clip)) return gfx_result::success;
     area = area.crop(clip);
     raster_estimate_sink est;
-    source.edges(est);
+    if constexpr (has_cells_estimate_v<Source>) {
+        est.cells = source.cells_estimate();  // a generator that knows its size: no walk
+    } else {
+        source.edges(est);
+    }
     if (est.cells == 0) return gfx_result::success;
     const int total_h = area.y2 - area.y1 + 1;
     // one band can't hold more than 65534 cells, so ask for no more than that

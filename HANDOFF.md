@@ -1,4 +1,4 @@
-# gfx 3.0 handoff (2026-12-18, sessions 2-7)
+# gfx 3.0 handoff (2026-12-18, sessions 2-7b)
 
 ## Repositories
 
@@ -20,7 +20,7 @@ cmake -S . -B build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build build_pg
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr
 ```
 
-Expect 83 tests, 191,430 checks, 0 failures in both builds, and `21 passed, 0 failed.` from the AVR test (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 90 tests, 191,821 checks, 0 failures in both builds, and `23 passed, 0 failed.` from the AVR test (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -36,14 +36,13 @@ What the cloud workspace allowed in session 5:
 | 2 Allocators + draw_cache | Done: allocators (session 4, `gfx_memory.hpp`), `draw_cache` + `static_draw_cache` (session 6, `gfx_draw_cache.hpp`). |
 | 3a `draw::fast_*` | Done, including arcs and `draw::copy`. Scaled blits wait for the texture paint. |
 | PROGMEM | Done (session 5): flash-aware bitmaps, palettes, paths and `progmem_stream`; gfx's tables in flash; far flash and 32-bit offsets on 8-bit AVR. |
-| 4 Cell rasterizer, solid paint | Done for polygons (session 6, `gfx_draw_raster.hpp`): `draw::rasterize` over edge sources, `draw::filled_polygon`. Shape generators (ellipse, arc, rounded rect) not started. |
+| 4 Cell rasterizer, solid paint | Done (sessions 6 and 7b): `draw::rasterize` over edge sources and `draw::filled_polygon` (`gfx_draw_raster.hpp`); the ellipse, pie-wedge and rounded-rectangle generators and `draw::filled_ellipse`, `filled_arc`, `filled_rounded_rectangle` (`gfx_draw_shapes.hpp`). |
 | 5+ AA strokes, paints, path_builder, fonts, images | Not started. |
 | Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop, ESP32 and ESP8266 (ESP-01, sram group only), with collatable CSV. The user considers perf good for now (end of session 5). |
 
-Session 7 fixed the two open items from session 6 (MSVC C4324 in `static_draw_cache`, and the ESP32/S3 translucent fill regression), pending a device rerun. See Session 7.
+Session 7 fixed the two open items from session 6 (MSVC C4324, the ESP32/S3 translucent fill regression); the devices confirmed the fill fix. Session 7b sped up quarter arcs and convert-over-565 and landed the shape generators. See Session 7 and 7b.
 
-
-Tests: 83 tests, 191,430 checks, 0 failures (sessions 6 and 7), in the normal build, with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, and as a 32-bit ESP8266-flavored build. `test_avr/run.sh`: 21 checks pass on an ATmega1284 in simavr. The gfx headers have no warnings on:
+Tests: 90 tests, 191,821 checks, 0 failures (session 7b), in the normal build, with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, and with `-m32`. `test_avr/run.sh`: 23 checks pass on an ATmega1284 in simavr. The gfx headers have no warnings on:
 - gcc Release
 - clang -Wpedantic
 - ASan/UBSan
@@ -321,17 +320,50 @@ Without a cache, big shapes band in 512 bytes (r100: 21 µs vs 11 µs cached). N
 
 **Gotcha:** gcc at `-O2` doesn't clone functions for constant arguments (`-fipa-cp-clone` is `-O3`), so a constant `nullptr` reaching a shared helper is only folded when the helper is inlined. When a hot helper gains callers, pick the loop at its top, not per pixel.
 
+## Session 7b
+
+**Device results for session 7 (user):** the alpha fills are fixed: 1.48–1.60x ahead of 2.x on the Core2 and S3 (were 0.64–0.80x).
+
+**Quarter, half and three-quarter arcs (`fast_arc_impl`, `gfx_draw_fast.hpp`):** a quad sector is a union of at most a few rectangles. Each of `ellipse_sector`'s 8 angle classes (the four rays and four open quadrants) is a rectangle of the box, and neighbors merge (`quad_sector_rects`). A quarter arc is one rectangle, plus the center pixel when it starts at 0 on an odd x odd box. The round shape is drawn once per rectangle through `rect_writer` (a writer cropped to a rectangle), with no per-row sector test. `sector_writer` stays for the other angles.
+- **`round_shape::inset` without a divide:** the hint is now a `round_shape::walk`. `s` steps by a quotient and remainder fixed per shape (`step_q`, `step_r`, set in the constructor) when |t| moves by 2, and `d` steps with running squares. It recomputes with the divide only after a jump (the straight sides of a rounded rectangle).
+- **Pixel-identical:** `fast_arc_quadrants` passed at 20,000 cases (run once, back at 120 in the file). A differential run against the session 6 code also matched byte for byte: 6,000 random ellipses, rounded rectangles and arcs, filled and outlined, clipped, up to 4000 px wide.
+- **Desktop:** the arc quarter 100x75 outline went from 1.78 to 0.99 us, and 60x20 from 0.52 to 0.31 us. Against 2.x on this VM, the 100x75 is 0.85x and the 60x20 1.6x. The 100x75 is now limited by the same outline machinery as the full ellipse outline (0.86x here, 1.01–1.03x on the devices): about 300 instructions per row, 40% of it in `solid_writer`'s per-run overhead. Expect about 90 us on the Core2 (was 163; 2.x 114).
+
+**`convert(rgba8888, rgb565 background)`:** for an opaque 565 destination, `blend8` now runs with R and B side by side in the 16-bit lanes of one word (`helpers::is_rgb565_layout`). That's 4 multiplies instead of 6, with the same rounding. It matched the old path on 60 million random pairs, in both byte orders. The bench loop is 8% fewer instructions on x86 (the source construction and channel sums dominate it). The 290 to 320 us Xtensa shift can't be seen on x86 (s4, s5 and s6 compile to identical instruction counts), and clang 18 here has no Xtensa target, so it's unconfirmed. It is 1.46x ahead of 2.x already.
+
+**Shape generators (`gfx_draw_shapes.hpp`, new, in `gfx.hpp`):**
+- **Edge sources:** `ellipse_edges(bounds)`, `arc_edges(bounds, start, end)` (a pie wedge) and `rounded_rectangle_edges(rect, radii)`, public in `gfx::` so they work with `draw::rasterize`. **Draws:** `draw::filled_ellipse(dst, bounds, color, cache, clip)`, `filled_arc(dst, bounds, start, end, color, cache, clip)`, and `filled_rounded_rectangle(dst, rect, radii | radius, color, cache, clip)`.
+- **Geometry:** the `fast_*` boxes. The curve runs through the box's outer pixel corners (x1 to x2 + 1), so center and radii are exact in 24.8 and the AA shape covers the `fast_*` twin's pixels. Arcs follow `fast_arc`: whole degrees, 0 east, clockwise, parametric on an ellipse. Radii are clamped to half the size.
+- **Chords:** (pi/2)·sqrt(r) per quarter (2 to 256), at most about 1/8 px from the curve. Vertices come from the first quadrant of `math::helpers::sin_table`, interpolated in Q16 degrees, accurate to about 1/25000. `raster_mul_q15` rescales the table's 32767 to exactly 1.0 so axis points land on the box, and splits `a` at bit 15 so it's 32-bit at any radius.
+- **One grid, mirrored:** every vertex in every quadrant is a mirror of first-quadrant vertex j (`raster_grid_unit`/`raster_grid_point`). So the ellipse, the wedge and the rounded rectangle's corners share vertices exactly. A rounded rectangle with half-size radii, and a 360 degree wedge, are the ellipse pixel for pixel (tested). The ellipse and rounded rectangle emit each first-quadrant chord with its three mirrors (`raster_quad_chords`), one trig evaluation per vertex. Edges therefore come in quadrant order, not around the contour; the rasterizer doesn't need contour order. (Contour order was tried for its cell merges: slightly slower, from the extra trig.)
+- **Wedges:** center, the true point at the start angle, the grid's vertices strictly between, the true end point, center. Wedges that split 360 share their radial edges exactly, so interior pixels sum to the ellipse's coverage within rounding. Where a cut falls between grid vertices, the wedges bulge by at most the 1/8 px chord error. The wedge's bounds are `sector_bounds`.
+- **`cells_estimate()`:** an optional edge-source member (documented in `gfx_draw_raster.hpp`). `helpers::rasterize` uses it instead of the estimate walk (`has_cells_estimate_v`). The three generators compute it from their Manhattan perimeter.
+- **32-bit only:** Cortex-M0 `-Os` shows no `__aeabi_lmul`/`uldivmod` in the generators (`raster_quarter_steps` has its own 32-bit square root, identical to the 64-bit one for every r below 40,000). The only 64-bit calls left in these draws are the pre-existing cold ones: the band-jump fallback, `sector_bounds` (once per arc), and the general sector test's wide fallback.
+- **Tests (`src/test_draw_shapes.cpp`, 7):** area and the `fast_*` pixels, symmetry, identical output with any cache (16 B to 64 KB, stack, clipped), the degenerate forms, wedges tiling the ellipse, wedges inside their `fast_filled_arc` sector, 565 alpha and off-target shapes. The AVR test adds two checks, ellipse, wedge and rounded rectangle against the desktop hash with the stack buffer and a 64-byte cache (the sine table read from far flash).
+
+**Bench (`aa` group, both programs):** gfx3's circles use `filled_ellipse` now, and the rounded rectangles and a new pair, `filled arc 270deg r60` (2.x `aa_filled_arc` and canvas), are head to head. Plus gfx3-only `filled circle r100 alpha`. Desktop (VM):
+
+| case | no cache | cached |
+| --- | --- | --- |
+| filled circle r8 | 0.63x | 0.66x |
+| filled circle r100 | 2.26x | 4.03x |
+| filled rrect 24x24 r6 | 0.95–0.98x | 0.97–1.01x |
+| filled rrect 200x150 r24 | 2.03x | 3.22x |
+| filled arc 270deg r60 | 1.75x | 4.85x |
+
+- **r8 is the one loss.** A 32-point polygon of the same circle takes 755 ns against the ellipse's 1,170 ns. The rounded polygon has flat runs on pixel boundaries, while the true curve leaves partial pixels all around the box, so `row()` takes the multi-cell path (2.9x the polygon's instructions). An insertion hint for `flush()` was tried and changed nothing (reverted). On the Core2 in session 6 the rasterizer did much better against 2.x than on desktop (polygon r8: 1.11x desktop, 1.95x Core2), so check the device before working on it.
+
 ## Next steps
 
-1. **Phase 4 remainder: shape generators as edge sources.** Ellipse, arc (pie) and rounded rectangle, generating edges on demand (no point array) and walked again per band. Then the AA `filled_ellipse`, `filled_rounded_rectangle` and `filled_arc` on `draw::rasterize`, benched against their 2.x `aa_` cases (the `aa` group's circle cases switch from polygons to the generator).
-2. **Phase 5:** AA strokes as pieces (segment quads, join wedges, caps) under non-zero, then `line`, `polyline`, `polygon`, `ellipse`, `arc` and `rounded_rectangle` strokes. The 2.x bars: line w1 290x190 70 µs, polyline 127 µs, star stroke 48 µs (desktop).
+1. **Device runs of session 7b:** the `aa` group (generators vs 2.x `aa_`, especially r8 and the 24x24 rounded rectangle), the quarter arcs, and `convert rgba8888 over rgb565`.
+2. **Phase 5:** AA strokes as pieces (talk the `stroke_style` and dash API through with the user first; see the plan's Strokes) (segment quads, join wedges, caps) under non-zero, then `line`, `polyline`, `polygon`, `ellipse`, `arc` and `rounded_rectangle` strokes. The 2.x bars: line w1 290x190 70 µs, polyline 127 µs, star stroke 48 µs (desktop).
 3. **Then** paints (fixed-point matrix, gradients, textures) per the plan's phase list. Update that list as phases land.
 4. Ask before big design changes; the user wants to talk through the texture and gradient APIs (adapted from 2.x's vector code, no required floats).
 5. **Possible rasterizer perf work, if devices show it:** the per-row divides in `row()` (two `udivmod` per row an edge crosses cells in; M0 has no divide instruction), the estimate pre-pass for tiny shapes, and keeping a per-row insertion hint for right-to-left edges.
 
 When convenient, not blocking:
-- **Device runs (first):** the session 7 alpha fix on the Core2 and S3. Then the new `aa` cases on the Core2 and S3 (filled polygon/circle; the cache variant uses the heap), `gfx2-esp01_1m` / `gfx3-esp01_1m` (never collated yet), and the S3 with PSRAM enabled (`board_build.arduino.memory_type = qio_opi`, `-DBOARD_HAS_PSRAM`) to confirm the scroll fix. Rerun the Core2 if its "new" run predates session 4.
-- **Perf leftovers:** the quarter arc outline (0.71× on the Core2; walk only the quadrant's rows for `quad` sectors), translucent fills (session 7 rewrote that loop; recheck on the devices), and the `convert rgba8888 over rgb565` regression on Xtensa (290 → 320 µs).
+- **Device runs:** `gfx2-esp01_1m` / `gfx3-esp01_1m` (never collated yet), and the S3 with PSRAM enabled (`board_build.arduino.memory_type = qio_opi`, `-DBOARD_HAS_PSRAM`) to confirm the scroll fix. Rerun the Core2 if its "new" run predates session 4.
+- **Perf leftovers:** the ellipse outline and the 100x75 quarter arc (0.85x on desktop: `solid_writer`'s per-run overhead and the row loop; a midpoint-style outline would be the next step), small AA shapes (r8 circle), and the Core2's `aa+cache` being slower than `aa` for the star (5.18 vs 4.09 ms in session 7: the heap cache is probably in PSRAM there).
 - **gfx 2.x:** `gfx2_ega_progmem_fix.patch` was handed to the user. If a fixed 2.x (2.11.10) is published, bump `[gfx2] lib_deps` in `bench/esp32/platformio.ini` and drop the EGA skip in `bench/src/bench_cases.hpp`. The plutovg stroker's out-of-memory bug was not patched, since gfx3 drops plutovg.
 - **htcw_io, when it's open for changes:** see the plan's "Notes for htcw_io" (64 KB limits in `const_buffer_stream`, move `progmem_stream` there, move text encoding there when fonts land).
 - **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC.

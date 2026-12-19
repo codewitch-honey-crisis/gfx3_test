@@ -116,6 +116,22 @@ int main() {
             }
             check(ok && h == 0xAB0E7294ul && sum == 258379ul, pass_no ? "aa polygons, 64-byte cache" : "aa polygons, stack");
         }
+        // the shape generators: the sine table read from far flash, 32-bit
+        // vertex math with a 16-bit int
+        for (int pass_no = 0; pass_no < 2; ++pass_no) {
+            bitmap<gsc_pixel<8>> g(size16(64, 48), ram1);
+            g.fill(gsc_pixel<8>(0));
+            draw_cache* c = pass_no ? &tiny : nullptr;
+            bool ok = draw::filled_ellipse(g, srect16(2, 2, 61, 45), gsc_pixel<8>(255), c) == gfx_result::success;
+            ok &= draw::filled_arc(g, srect16(5, 3, 58, 44), 30, 250, gsc_pixel<8>(128), c) == gfx_result::success;
+            ok &= draw::filled_rounded_rectangle(g, srect16(10, 8, 53, 40), ssize16(9, 6), gsc_pixel<8>(64), c) == gfx_result::success;
+            uint32_t h = 2166136261ul, sum = 0;
+            for (unsigned i = 0; i < 64u * 48u; ++i) {
+                h = (h ^ ram1[i]) * 16777619ul;
+                sum += ram1[i];
+            }
+            check(ok && h == 0x79998AFBul && sum == 233416ul, pass_no ? "aa shapes, 64-byte cache" : "aa shapes, stack");
+        }
     }
 
     printf("%u passed, %u failed\n", pass, fail);

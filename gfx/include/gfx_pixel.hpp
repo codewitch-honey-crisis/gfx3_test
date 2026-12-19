@@ -1290,6 +1290,30 @@ constexpr Dst convert(Src source) {
     }
 }
 
+namespace helpers {
+// the channel Name exists with this bit depth and shift (in the logical value)
+template <typename P, typename Name>
+constexpr bool pixel_channel_at(size_t depth, size_t shift) {
+    if constexpr (P::template channel_index_by_name<Name>::value < 0) {
+        (void)depth;
+        (void)shift;
+        return false;
+    } else {
+        using c = typename P::template channel_by_name<Name>;
+        return c::bit_depth == depth && c::shift == shift;
+    }
+}
+// R5 G6 B5 with R on top, in either byte order (the logical value is the same)
+template <typename P>
+constexpr bool is_rgb565_layout() {
+    if constexpr (P::bit_depth == 16 && P::channels == 3 && !P::is_indexed) {
+        return pixel_channel_at<P, channel_name::R>(5, 11) && pixel_channel_at<P, channel_name::G>(6, 5) && pixel_channel_at<P, channel_name::B>(5, 0);
+    } else {
+        return false;
+    }
+}
+}  // namespace helpers
+
 /// Converts a pixel to another pixel type and composites it over background
 /// (Porter-Duff "over", using the source's alpha). Without a source alpha
 /// channel this is the same as convert<Dst>(source).
@@ -1308,7 +1332,20 @@ constexpr Dst convert(Src source, Dst background) {
         const uint8_t a = source.opacity8();
         if (a == 255) return convert<Dst>(source);
         if (a == 0) return background;
-        return convert<Dst>(source).blend8(background, a);
+        if constexpr (helpers::is_rgb565_layout<Dst>()) {
+            // blend8 with R and B side by side in 16-bit lanes of one word:
+            // 4 multiplies instead of 6, the same rounding, the same results
+            const uint32_t f = uint32_t(convert<Dst>(source).logical_value()), b = uint32_t(background.logical_value());
+            const uint32_t t = a, u = 255u - a;
+            const uint32_t frb = (f & 0x1Fu) | ((f & 0xF800u) << 5), brb = (b & 0x1Fu) | ((b & 0xF800u) << 5);
+            uint32_t y = frb * t + brb * u + 0x007F007Fu;  // each lane <= 31 * 255 + 127 < 2^13
+            y = y + 0x00010001u + ((y >> 8) & 0x00FF00FFu);
+            const uint32_t yg = ((f >> 5) & 0x3Fu) * t + ((b >> 5) & 0x3Fu) * u + 127u;
+            const uint32_t g = (yg + 1u + (yg >> 8)) >> 8;
+            return Dst::from_logical(typename Dst::int_type((((y >> 24) & 0x1Fu) << 11) | (g << 5) | ((y >> 8) & 0x1Fu)));
+        } else {
+            return convert<Dst>(source).blend8(background, a);
+        }
     } else {
         const helpers::rgba_q16 s = helpers::to_rgba_q16(source);
         if (s.a >= helpers::fp16_one) return convert<Dst>(source);

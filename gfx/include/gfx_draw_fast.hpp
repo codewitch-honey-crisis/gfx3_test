@@ -34,17 +34,33 @@ struct round_shape {
     // Xtensa and Cortex-M). Corners up to 255 wide are exact to 1/256 px;
     // up to 4095, to 1/16.
     int frac;
-    round_shape(int w, int h, int cw_, int ch_) : W(w), H(h), cw(cw_), ch(ch_), frac(8) {
+    // the step of inset()'s s between neighboring corner rows: 2 * (cw << frac) / ch
+    uint32_t step_q, step_r;
+    round_shape(int w, int h, int cw_, int ch_) : W(w), H(h), cw(cw_), ch(ch_), frac(8), step_q(0), step_r(0) {
         int bits = 0;
         for (uint32_t v = uint32_t(cw_); v; v >>= 1) ++bits;
         if (16 - bits < frac) frac = 16 - bits;
         if (frac < 0) frac = 0;
+        if (ch > 0) {
+            const uint32_t k2 = (uint32_t(cw) << frac) * 2;
+            step_q = k2 / uint32_t(ch);
+            step_r = k2 - step_q * uint32_t(ch);
+        }
     }
+    // what inset() carries from one corner row to the next. Rows are taken
+    // in order, so both values step instead of being recomputed.
+    struct walk {
+        // the last corner row's half-width (-1: none yet). Neighboring rows
+        // differ by a few pixels, so stepping from it replaces a square root.
+        int d = -1;
+        // s for the last |t| (at), with its division remainder. |t| moves by
+        // 2 between neighboring rows, so s steps by a fixed quotient and
+        // remainder: the same floor, with no divide per row.
+        int at = -1;
+        uint32_t s = 0, rem = 0;
+    };
     // left inset of row y (0 <= y < H); the row spans [inset, W-1-inset].
-    // hint carries the previous corner row's half-width between calls (start
-    // it at -1): neighboring rows differ by a few pixels, so stepping from it
-    // replaces a square root per row (amortized O(1)).
-    int inset(int y, int* hint) const {
+    int inset(int y, walk* hint) const {
         int ry;
         const int half = ch / 2;
         if (y < half) {
@@ -59,20 +75,57 @@ struct round_shape {
         // corner row ry: pixel x is inside when (2x+1-cw)^2/cw^2 + t^2/ch^2 <= 1,
         // t = 2ry+1-ch. With F fraction bits: d^2 << 2F <= (cw^2 << 2F) - s^2
         const int t = 2 * ry + 1 - ch;
-        const uint32_t at = uint32_t(t < 0 ? -t : t);  // < ch
-        const uint32_t s = ((at * uint32_t(cw)) << frac) / uint32_t(ch);
+        const int at = t < 0 ? -t : t;  // < ch
+        // s = (at * cw << F) / ch
+        const uint32_t k = uint32_t(cw) << frac, uch = uint32_t(ch);
+        const int step = at - hint->at;
+        if (step == 0) {
+            // the same |t| (the rows either side of the middle)
+        } else if (step == 2 || step == -2) {
+            const uint32_t q = step_q, r = step_r;
+            if (step > 0) {
+                hint->s += q;
+                hint->rem += r;
+                if (hint->rem >= uch) {
+                    hint->rem -= uch;
+                    ++hint->s;
+                }
+            } else {
+                hint->s -= q;
+                if (hint->rem < r) {
+                    hint->rem += uch - r;
+                    --hint->s;
+                } else {
+                    hint->rem -= r;
+                }
+            }
+        } else {
+            const uint32_t n = uint32_t(at) * k;
+            hint->s = n / uch;
+            hint->rem = n - hint->s * uch;
+        }
+        hint->at = at;
+        const uint32_t s = hint->s;
         const uint32_t lim = (uint32_t(cw) * uint32_t(cw)) << (2 * frac);
         // d = floor(sqrt(X) >> F) = the largest d with d^2 <= X >> 2F
         const uint32_t xs = (lim > s * s ? lim - s * s : 0) >> (2 * frac);
         int d;
-        if (*hint < 0) {
+        if (hint->d < 0) {
             d = int(math::isqrt(xs));
         } else {
-            d = *hint;
-            while (d < cw && uint32_t(d + 1) * uint32_t(d + 1) <= xs) ++d;
-            while (d > 0 && uint32_t(d) * uint32_t(d) > xs) --d;
+            // step d with running squares: (d+1)^2 = d^2 + 2d + 1
+            d = hint->d;
+            uint32_t dd = uint32_t(d) * uint32_t(d);
+            while (d < cw && dd + 2 * uint32_t(d) + 1 <= xs) {
+                dd += 2 * uint32_t(d) + 1;
+                ++d;
+            }
+            while (d > 0 && dd > xs) {
+                --d;
+                dd -= 2 * uint32_t(d) + 1;
+            }
         }
-        *hint = d;
+        hint->d = d;
         if (d > cw - 1) d = cw - 1;
         if ((d & 1) != ((cw - 1) & 1)) --d;
         if (d < 0) d = (cw - 1) & 1;  // keep at least the middle pixel(s)
@@ -89,7 +142,7 @@ gfx_result draw_round_shape(Writer& w, const srect16& r, int cw, int ch, bool fi
     if (y0 < 0) y0 = 0;
     if (y1 > sh.H - 1) y1 = sh.H - 1;
     gfx_result res = gfx_result::success;
-    int hint = -1;  // insets are taken in row order, so each steps from the last
+    round_shape::walk hint;  // insets are taken in row order, so each steps from the last
     if (filled) {
         for (int y = y0; y <= y1 && res == gfx_result::success; ++y) {
             const int in = sh.inset(y, &hint);
@@ -561,6 +614,93 @@ class sector_writer final {
     }
 };
 
+// forwards a writer's runs cropped to a rectangle (which is also its clip)
+template <typename Writer>
+class rect_writer final {
+    Writer& m_w;
+    srect16 m_clip;
+
+   public:
+    rect_writer(Writer& w, const srect16& clip) : m_w(w), m_clip(clip) {}
+    const srect16& clip() const { return m_clip; }
+    gfx_result hline(int xa, int xb, int y) {
+        if (y < m_clip.y1 || y > m_clip.y2) return gfx_result::success;
+        int lo = xa < xb ? xa : xb, hi = xa < xb ? xb : xa;
+        if (lo < m_clip.x1) lo = m_clip.x1;
+        if (hi > m_clip.x2) hi = m_clip.x2;
+        return lo > hi ? gfx_result::success : m_w.hline(lo, hi, y);
+    }
+    gfx_result vline(int x, int ya, int yb) {
+        if (x < m_clip.x1 || x > m_clip.x2) return gfx_result::success;
+        int lo = ya < yb ? ya : yb, hi = ya < yb ? yb : ya;
+        if (lo < m_clip.y1) lo = m_clip.y1;
+        if (hi > m_clip.y2) hi = m_clip.y2;
+        return lo > hi ? gfx_result::success : m_w.vline(x, lo, hi);
+    }
+};
+
+// A quad sector (start and sweep on multiples of 90 degrees) as at most a
+// few rectangles: each of ellipse_sector's 8 angle classes (the east, south,
+// west and north rays, and the open quadrants between them) is a rectangle
+// of the box, and neighbors in the sweep merge. A quarter arc is one
+// rectangle (plus the center pixel, when it starts east on an odd x odd box).
+// Writes the rectangles to out (room for 8) and returns how many.
+inline int quad_sector_rects(const srect16& r, int qs, int qw, srect16* out) {
+    // the zones of ellipse_sector::quad_spans, as pixel ranges
+    const int32_t xc2 = int32_t(r.x1) + r.x2, yc2 = int32_t(r.y1) + r.y2;
+    const int32_t xneg = math::floor_div<int32_t>(xc2 - 1, 2), xpos = math::floor_div<int32_t>(xc2, 2) + 1;
+    const int32_t yneg = math::floor_div<int32_t>(yc2 - 1, 2), ypos = math::floor_div<int32_t>(yc2, 2) + 1;
+    const bool xmid = (xc2 & 1) == 0, ymid = (yc2 & 1) == 0;  // a center column / row exists
+    const int32_t xm = xc2 / 2, ym = yc2 / 2;                   // exact when they exist
+    int n = 0;
+    auto add = [&](bool exists, int32_t xa, int32_t xb, int32_t ya, int32_t yb) {
+        if (!exists || xa > xb || ya > yb) return;
+        srect16 k{int16_t(xa), int16_t(ya), int16_t(xb), int16_t(yb)};
+        // merge with an earlier rectangle when the union is a rectangle
+        for (int i = 0; i < n; ++i) {
+            srect16& o = out[i];
+            if (o.x1 == k.x1 && o.x2 == k.x2 && (o.y2 + 1 == k.y1 || k.y2 + 1 == o.y1)) {
+                o.y1 = o.y1 < k.y1 ? o.y1 : k.y1;
+                o.y2 = o.y2 > k.y2 ? o.y2 : k.y2;
+                return;
+            }
+            if (o.y1 == k.y1 && o.y2 == k.y2 && (o.x2 + 1 == k.x1 || k.x2 + 1 == o.x1)) {
+                o.x1 = o.x1 < k.x1 ? o.x1 : k.x1;
+                o.x2 = o.x2 > k.x2 ? o.x2 : k.x2;
+                return;
+            }
+        }
+        out[n++] = k;
+    };
+    for (int i = 0; i < qw; ++i) {
+        switch ((qs + i) & 7) {
+            case 0: add(ymid, xmid ? xm : xpos, r.x2, ym, ym); break;  // east ray, with the center
+            case 1: add(true, xpos, r.x2, ypos, r.y2); break;
+            case 2: add(xmid, xm, xm, ypos, r.y2); break;
+            case 3: add(true, r.x1, xneg, ypos, r.y2); break;
+            case 4: add(ymid, r.x1, xneg, ym, ym); break;
+            case 5: add(true, r.x1, xneg, r.y1, yneg); break;
+            case 6: add(xmid, xm, xm, r.y1, yneg); break;
+            default: add(true, xpos, r.x2, r.y1, yneg); break;
+        }
+    }
+    // a second pass catches merges that only became possible after a later
+    // piece filled a gap (three-quarter arcs)
+    for (int i = 0; i < n; ++i) {
+        for (int j = i + 1; j < n; ++j) {
+            srect16& a = out[i];
+            const srect16& b = out[j];
+            const bool vert = a.x1 == b.x1 && a.x2 == b.x2 && (a.y2 + 1 == b.y1 || b.y2 + 1 == a.y1);
+            const bool horz = a.y1 == b.y1 && a.y2 == b.y2 && (a.x2 + 1 == b.x1 || b.x2 + 1 == a.x1);
+            if (!vert && !horz) continue;
+            a = srect16(a.x1 < b.x1 ? a.x1 : b.x1, a.y1 < b.y1 ? a.y1 : b.y1, a.x2 > b.x2 ? a.x2 : b.x2, a.y2 > b.y2 ? a.y2 : b.y2);
+            out[j] = out[--n];
+            j = i;  // start over against the grown rectangle
+        }
+    }
+    return n;
+}
+
 // fast_arc / fast_filled_arc
 template <typename Writer>
 gfx_result fast_arc_impl(Writer& w, const srect16& bounds, int16_t start_angle, int16_t end_angle, bool filled) {
@@ -574,6 +714,20 @@ gfx_result fast_arc_impl(Writer& w, const srect16& bounds, int16_t start_angle, 
     }
     int s = start_angle % 360;
     if (s < 0) s += 360;
+    if (!degenerate && s % 90 == 0 && sweep % 90 == 0) {
+        // quarter, half and three-quarter arcs: the shape clipped to a few
+        // rectangles, with no per-row sector test. Same pixels as the general
+        // path (fast_arc_quadrants checks it against the sector test).
+        srect16 rects[8];
+        const int n = quad_sector_rects(r, s / 90 * 2, int(sweep / 90 * 2), rects);
+        for (int i = 0; i < n; ++i) {
+            if (!rects[i].intersects(w.clip())) continue;
+            rect_writer<Writer> rw(w, rects[i].crop(w.clip()));
+            const gfx_result res = draw_round_shape(rw, r, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1, filled);
+            if (res != gfx_result::success) return res;
+        }
+        return gfx_result::success;
+    }
     const ellipse_sector sec(r.x1, r.y1, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1, s, sweep);
     sector_writer<Writer> sw(w, sec, sector_bounds(r, s, sweep));
     if (sw.empty()) return gfx_result::success;
