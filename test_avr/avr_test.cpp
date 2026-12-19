@@ -11,14 +11,15 @@ using P = rgb_pixel<16>;
 static int uart_putc(char c, FILE*) { while (!(UCSR0A & (1 << UDRE0))) {} UDR0 = c; return 0; }
 static FILE out;
 
-// an 80,000-byte rgb565 image (200x200) built at compile time: it crosses the
-// 64 KB line, and its last pixel is at bit 639,984
-constexpr uint16_t W = 200, H = 200;
+// a 67,200-byte rgb565 image (200x168) built at compile time: it crosses the
+// 64 KB line (it starts just past the vectors), and its last pixel is at bit
+// 537,584. Kept no bigger than that: the test fills most of the 1284's flash.
+constexpr uint16_t W = 200, H = 168;
 constexpr uint16_t f(uint32_t x, uint32_t y) { return uint16_t(x * 7u + y * 13u + (x * y >> 3)); }
-// the image: 80,000 bytes, too big for one C array on AVR (size_t is 16
+// the image: 67,200 bytes, too big for one C array on AVR (size_t is 16
 // bits), so make_image.py writes it out and img.S links it in
 extern "C" const uint8_t img[] PROGMEM;
-constexpr uint32_t img_size = 80000;
+constexpr uint32_t img_size = 67200;
 static const spoint16 tri[] PROGMEM = {{2, 2}, {60, 10}, {20, 40}};
 
 static unsigned pass = 0, fail = 0;
@@ -123,14 +124,32 @@ int main() {
             g.fill(gsc_pixel<8>(0));
             draw_cache* c = pass_no ? &tiny : nullptr;
             bool ok = draw::filled_ellipse(g, srect16(2, 2, 61, 45), gsc_pixel<8>(255), c) == gfx_result::success;
-            ok &= draw::filled_arc(g, srect16(5, 3, 58, 44), 30, 250, gsc_pixel<8>(128), c) == gfx_result::success;
-            ok &= draw::filled_rounded_rectangle(g, srect16(10, 8, 53, 40), ssize16(9, 6), gsc_pixel<8>(64), c) == gfx_result::success;
+            ok &= draw::filled_arc(g, srect16(5, 3, 58, 44), gsc_pixel<8>(128), 30, 250, c) == gfx_result::success;
+            ok &= draw::filled_rounded_rectangle(g, srect16(10, 8, 53, 40), gsc_pixel<8>(64), ssize16(9, 6), c) == gfx_result::success;
             uint32_t h = 2166136261ul, sum = 0;
             for (unsigned i = 0; i < 64u * 48u; ++i) {
                 h = (h ^ ram1[i]) * 16777619ul;
                 sum += ram1[i];
             }
             check(ok && h == 0x79998AFBul && sum == 233416ul, pass_no ? "aa shapes, 64-byte cache" : "aa shapes, stack");
+        }
+        // shape clips: two shapes' cells sharing the memory, the clip cursor
+        for (int pass_no = 0; pass_no < 2; ++pass_no) {
+            static const spoint16 star[10] = {spoint16(32, 1),  spoint16(38, 17), spoint16(62, 18), spoint16(42, 28), spoint16(52, 47),
+                                              spoint16(32, 35), spoint16(12, 47), spoint16(22, 28), spoint16(2, 18),  spoint16(26, 17)};
+            bitmap<gsc_pixel<8>> g(size16(64, 48), ram1);
+            g.fill(gsc_pixel<8>(0));
+            draw_cache* c = pass_no ? &tiny : nullptr;
+            bool ok = draw::filled_polygon(g, const_spath16(10, star), gsc_pixel<8>(255), fill_rule::non_zero, c,
+                                           draw::clip_to(ellipse_edges(srect16(6, 3, 57, 44)))) == gfx_result::success;
+            ok &= draw::filled_ellipse(g, srect16(0, 0, 63, 47), gsc_pixel<8>(100), c, draw::clip_to(const_spath16(10, star), fill_rule::even_odd)) ==
+                  gfx_result::success;
+            uint32_t h = 2166136261ul, sum = 0;
+            for (unsigned i = 0; i < 64u * 48u; ++i) {
+                h = (h ^ ram1[i]) * 16777619ul;
+                sum += ram1[i];
+            }
+            check(ok && h == 0x39B6C3E1ul && sum == 92180ul, pass_no ? "shape clips, 64-byte cache" : "shape clips, stack");
         }
     }
 

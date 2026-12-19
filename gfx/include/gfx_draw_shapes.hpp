@@ -63,6 +63,13 @@ inline int raster_quarter_steps(int32_t r) {
     if (n > 256) n = 256;
     return n;
 }
+// r (pixels) stretched by s (16.16), in 32-bit, at least r
+inline int32_t raster_scaled_radius(int32_t r, uint32_t s) {
+    if (s <= 65536u) return r;
+    const uint32_t ur = uint32_t(r);
+    const uint32_t v = ur * (s >> 16) + ((ur * (s & 0xFFFFu)) >> 16);
+    return v > 0x7FFFu ? int32_t(0x7FFF) : int32_t(v);
+}
 // the point at angle a (Q16 degrees, any value in [0, 720)) of an ellipse
 // with center (cx, cy) and radii (rx, ry), all in 24.8. 0 is east, angles
 // grow clockwise on screen (toward +y).
@@ -142,6 +149,12 @@ class ellipse_edges final {
         *out = m_box;
         return true;
     }
+    /// Adds chords for a transform that stretches the shape by up to scale
+    /// (16.16), so the chords stay within about 1/8 pixel after it.
+    void scale_steps(uint32_t scale) {
+        const int32_t r = (m_rx > m_ry ? m_rx : m_ry) >> helpers::raster_shift;
+        m_n = helpers::raster_quarter_steps(helpers::raster_scaled_radius(r, scale));
+    }
     /// An upper bound on the cells the edges touch (saves the rasterizer a
     /// walk): the Manhattan perimeter plus two per chord.
     uint32_t cells_estimate() const { return ((uint32_t(m_rx) + uint32_t(m_ry)) * 4u >> helpers::raster_shift) + 8u * uint32_t(m_n) + 4u; }
@@ -202,6 +215,12 @@ class arc_edges final {
     bool bounds(srect16* out) const {
         *out = m_bounds;
         return !m_empty;
+    }
+    /// Adds chords for a transform that stretches the shape by up to scale
+    /// (16.16), so the chords stay within about 1/8 pixel after it.
+    void scale_steps(uint32_t scale) {
+        const int32_t r = (m_rx > m_ry ? m_rx : m_ry) >> helpers::raster_shift;
+        m_n = helpers::raster_quarter_steps(helpers::raster_scaled_radius(r, scale));
     }
     /// An upper bound on the cells the edges touch: the ellipse's, plus the
     /// two radii.
@@ -274,6 +293,12 @@ class rounded_rectangle_edges final {
         *out = m_box;
         return true;
     }
+    /// Adds chords for a transform that stretches the shape by up to scale
+    /// (16.16), so the corners' chords stay within about 1/8 pixel after it.
+    void scale_steps(uint32_t scale) {
+        const int32_t r = (m_rx > m_ry ? m_rx : m_ry) >> helpers::raster_shift;
+        m_n = helpers::raster_quarter_steps(helpers::raster_scaled_radius(r, scale));
+    }
     /// An upper bound on the cells the edges touch: the Manhattan perimeter
     /// plus two per edge.
     uint32_t cells_estimate() const {
@@ -324,34 +349,287 @@ gfx_result filled_ellipse(Destination& destination, const srect16& bounds, Pixel
 /// as in fast_filled_arc(). A sweep of 360 or more fills the ellipse.
 /// @param destination the draw destination
 /// @param bounds the ellipse's rectangle (inclusive; corners in any order)
+/// @param color the color, in any pixel type
 /// @param start_angle the start, in degrees
 /// @param end_angle the end, in degrees
-/// @param color the color, in any pixel type
 /// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip optional clipping rectangle
 template <typename Destination, typename PixelType>
-gfx_result filled_arc(Destination& destination, const srect16& bounds, int16_t start_angle, int16_t end_angle, PixelType color, draw_cache* cache = nullptr,
+gfx_result filled_arc(Destination& destination, const srect16& bounds, PixelType color, int16_t start_angle, int16_t end_angle, draw_cache* cache = nullptr,
                       const srect16* clip = nullptr) {
     return rasterize(destination, arc_edges(bounds, start_angle, end_angle), color, fill_rule::non_zero, cache, clip);
 }
 /// Fills a rectangle with rounded corners, anti-aliased.
 /// @param destination the draw destination
 /// @param rect the rectangle (inclusive; corners in any order)
+/// @param color the color, in any pixel type
 /// @param radii the corner radii, horizontal and vertical; clamped to half the
 ///   rectangle's size (radii at least that large fill an ellipse)
-/// @param color the color, in any pixel type
 /// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip optional clipping rectangle
 template <typename Destination, typename PixelType>
-gfx_result filled_rounded_rectangle(Destination& destination, const srect16& rect, ssize16 radii, PixelType color, draw_cache* cache = nullptr,
+gfx_result filled_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, ssize16 radii, draw_cache* cache = nullptr,
                                     const srect16* clip = nullptr) {
     return rasterize(destination, rounded_rectangle_edges(rect, radii), color, fill_rule::non_zero, cache, clip);
 }
 /// Fills a rectangle with rounded corners of one radius, anti-aliased.
 template <typename Destination, typename PixelType>
-gfx_result filled_rounded_rectangle(Destination& destination, const srect16& rect, int16_t radius, PixelType color, draw_cache* cache = nullptr,
+gfx_result filled_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, int16_t radius, draw_cache* cache = nullptr,
                                     const srect16* clip = nullptr) {
-    return filled_rounded_rectangle(destination, rect, ssize16(radius, radius), color, cache, clip);
+    return filled_rounded_rectangle(destination, rect, color, ssize16(radius, radius), cache, clip);
+}
+// Unsigned overloads, as in gfx 2.x: each takes a rect16 and forwards to its
+// srect16 twin.
+
+/// filled_ellipse() with an unsigned rectangle.
+template <typename Destination, typename PixelType>
+gfx_result filled_ellipse(Destination& destination, const rect16& bounds, PixelType color, draw_cache* cache = nullptr, const srect16* clip = nullptr) {
+    return filled_ellipse(destination, (srect16)bounds, color, cache, clip);
+}
+/// filled_arc() with an unsigned rectangle.
+template <typename Destination, typename PixelType>
+gfx_result filled_arc(Destination& destination, const rect16& bounds, PixelType color, int16_t start_angle, int16_t end_angle, draw_cache* cache = nullptr,
+                      const srect16* clip = nullptr) {
+    return filled_arc(destination, (srect16)bounds, color, start_angle, end_angle, cache, clip);
+}
+/// filled_rounded_rectangle() with an unsigned rectangle.
+template <typename Destination, typename PixelType>
+gfx_result filled_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, ssize16 radii, draw_cache* cache = nullptr,
+                                    const srect16* clip = nullptr) {
+    return filled_rounded_rectangle(destination, (srect16)rect, color, radii, cache, clip);
+}
+/// filled_rounded_rectangle() with an unsigned rectangle and one radius.
+template <typename Destination, typename PixelType>
+gfx_result filled_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, int16_t radius, draw_cache* cache = nullptr,
+                                    const srect16* clip = nullptr) {
+    return filled_rounded_rectangle(destination, (srect16)rect, color, radius, cache, clip);
+}
+
+// Shape-clipped overloads (see clip_to() in gfx_draw_raster.hpp)
+
+/// filled_ellipse(), drawn only inside a clip shape.
+template <typename Destination, typename PixelType, typename Shape>
+gfx_result filled_ellipse(Destination& destination, const srect16& bounds, PixelType color, draw_cache* cache, const shape_clip<Shape>& clip) {
+    return helpers::rasterize_clipped(destination, ellipse_edges(bounds), color, fill_rule::non_zero, cache, clip);
+}
+/// filled_ellipse(), drawn only inside a clip shape, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Shape>
+gfx_result filled_ellipse(Destination& destination, const rect16& bounds, PixelType color, draw_cache* cache, const shape_clip<Shape>& clip) {
+    return filled_ellipse(destination, (srect16)bounds, color, cache, clip);
+}
+/// filled_arc(), drawn only inside a clip shape.
+template <typename Destination, typename PixelType, typename Shape>
+gfx_result filled_arc(Destination& destination, const srect16& bounds, PixelType color, int16_t start_angle, int16_t end_angle, draw_cache* cache,
+                      const shape_clip<Shape>& clip) {
+    return helpers::rasterize_clipped(destination, arc_edges(bounds, start_angle, end_angle), color, fill_rule::non_zero, cache, clip);
+}
+/// filled_arc(), drawn only inside a clip shape, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Shape>
+gfx_result filled_arc(Destination& destination, const rect16& bounds, PixelType color, int16_t start_angle, int16_t end_angle, draw_cache* cache,
+                      const shape_clip<Shape>& clip) {
+    return filled_arc(destination, (srect16)bounds, color, start_angle, end_angle, cache, clip);
+}
+/// filled_rounded_rectangle(), drawn only inside a clip shape.
+template <typename Destination, typename PixelType, typename Shape>
+gfx_result filled_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, ssize16 radii, draw_cache* cache, const shape_clip<Shape>& clip) {
+    return helpers::rasterize_clipped(destination, rounded_rectangle_edges(rect, radii), color, fill_rule::non_zero, cache, clip);
+}
+/// filled_rounded_rectangle() with one radius, drawn only inside a clip shape.
+template <typename Destination, typename PixelType, typename Shape>
+gfx_result filled_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, int16_t radius, draw_cache* cache, const shape_clip<Shape>& clip) {
+    return filled_rounded_rectangle(destination, rect, color, ssize16(radius, radius), cache, clip);
+}
+/// filled_rounded_rectangle(), drawn only inside a clip shape, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Shape>
+gfx_result filled_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, ssize16 radii, draw_cache* cache, const shape_clip<Shape>& clip) {
+    return filled_rounded_rectangle(destination, (srect16)rect, color, radii, cache, clip);
+}
+/// filled_rounded_rectangle() with one radius, drawn only inside a clip shape, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Shape>
+gfx_result filled_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, int16_t radius, draw_cache* cache, const shape_clip<Shape>& clip) {
+    return filled_rounded_rectangle(destination, (srect16)rect, color, ssize16(radius, radius), cache, clip);
+}
+
+// Transformed overloads (see gfx_draw_raster.hpp): the matrix comes after the
+// color and shape parameters, before the cache and clip. Pass
+// matrix::identity to draw untransformed at no cost. The generators add
+// chords as the matrix stretches them.
+
+/// filled_ellipse() through a transform.
+template <typename Destination, typename PixelType, typename Transform>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_ellipse(Destination& destination, const srect16& rect, PixelType color, const Transform& m,
+                                              draw_cache* cache = nullptr, const srect16* clip = nullptr) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_ellipse(destination, rect, color, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, ellipse_edges(rect), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_ellipse() through a transform, drawn only inside a clip shape.
+template <typename Destination, typename PixelType, typename Transform, typename Shape>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_ellipse(Destination& destination, const srect16& rect, PixelType color, const Transform& m,
+                                              draw_cache* cache, const shape_clip<Shape>& clip) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_ellipse(destination, rect, color, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, ellipse_edges(rect), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_ellipse() through a transform, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Transform>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_ellipse(Destination& destination, const rect16& rect, PixelType color, const Transform& m,
+                                              draw_cache* cache = nullptr, const srect16* clip = nullptr) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_ellipse(destination, (srect16)rect, color, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, ellipse_edges((srect16)rect), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_ellipse() through a transform, drawn only inside a clip shape, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Transform, typename Shape>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_ellipse(Destination& destination, const rect16& rect, PixelType color, const Transform& m,
+                                              draw_cache* cache, const shape_clip<Shape>& clip) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_ellipse(destination, (srect16)rect, color, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, ellipse_edges((srect16)rect), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_arc() through a transform.
+template <typename Destination, typename PixelType, typename Transform>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_arc(Destination& destination, const srect16& rect, PixelType color, int16_t start_angle, int16_t end_angle, const Transform& m,
+                                              draw_cache* cache = nullptr, const srect16* clip = nullptr) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_arc(destination, rect, color, start_angle, end_angle, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, arc_edges(rect, start_angle, end_angle), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_arc() through a transform, drawn only inside a clip shape.
+template <typename Destination, typename PixelType, typename Transform, typename Shape>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_arc(Destination& destination, const srect16& rect, PixelType color, int16_t start_angle, int16_t end_angle, const Transform& m,
+                                              draw_cache* cache, const shape_clip<Shape>& clip) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_arc(destination, rect, color, start_angle, end_angle, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, arc_edges(rect, start_angle, end_angle), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_arc() through a transform, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Transform>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_arc(Destination& destination, const rect16& rect, PixelType color, int16_t start_angle, int16_t end_angle, const Transform& m,
+                                              draw_cache* cache = nullptr, const srect16* clip = nullptr) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_arc(destination, (srect16)rect, color, start_angle, end_angle, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, arc_edges((srect16)rect, start_angle, end_angle), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_arc() through a transform, drawn only inside a clip shape, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Transform, typename Shape>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_arc(Destination& destination, const rect16& rect, PixelType color, int16_t start_angle, int16_t end_angle, const Transform& m,
+                                              draw_cache* cache, const shape_clip<Shape>& clip) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_arc(destination, (srect16)rect, color, start_angle, end_angle, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, arc_edges((srect16)rect, start_angle, end_angle), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_rounded_rectangle() through a transform.
+template <typename Destination, typename PixelType, typename Transform>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, ssize16 radii, const Transform& m,
+                                              draw_cache* cache = nullptr, const srect16* clip = nullptr) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_rounded_rectangle(destination, rect, color, radii, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, rounded_rectangle_edges(rect, radii), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_rounded_rectangle() through a transform, drawn only inside a clip shape.
+template <typename Destination, typename PixelType, typename Transform, typename Shape>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, ssize16 radii, const Transform& m,
+                                              draw_cache* cache, const shape_clip<Shape>& clip) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_rounded_rectangle(destination, rect, color, radii, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, rounded_rectangle_edges(rect, radii), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_rounded_rectangle() through a transform, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Transform>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, ssize16 radii, const Transform& m,
+                                              draw_cache* cache = nullptr, const srect16* clip = nullptr) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_rounded_rectangle(destination, (srect16)rect, color, radii, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, rounded_rectangle_edges((srect16)rect, radii), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_rounded_rectangle() through a transform, drawn only inside a clip shape, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Transform, typename Shape>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, ssize16 radii, const Transform& m,
+                                              draw_cache* cache, const shape_clip<Shape>& clip) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_rounded_rectangle(destination, (srect16)rect, color, radii, cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, rounded_rectangle_edges((srect16)rect, radii), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_rounded_rectangle() with one radius through a transform.
+template <typename Destination, typename PixelType, typename Transform>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, int16_t radius, const Transform& m,
+                                              draw_cache* cache = nullptr, const srect16* clip = nullptr) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_rounded_rectangle(destination, rect, color, ssize16(radius, radius), cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, rounded_rectangle_edges(rect, ssize16(radius, radius)), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_rounded_rectangle() with one radius through a transform, drawn only inside a clip shape.
+template <typename Destination, typename PixelType, typename Transform, typename Shape>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, int16_t radius, const Transform& m,
+                                              draw_cache* cache, const shape_clip<Shape>& clip) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_rounded_rectangle(destination, rect, color, ssize16(radius, radius), cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, rounded_rectangle_edges(rect, ssize16(radius, radius)), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_rounded_rectangle() with one radius through a transform, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Transform>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, int16_t radius, const Transform& m,
+                                              draw_cache* cache = nullptr, const srect16* clip = nullptr) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_rounded_rectangle(destination, (srect16)rect, color, ssize16(radius, radius), cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, rounded_rectangle_edges((srect16)rect, ssize16(radius, radius)), color, fill_rule::non_zero, m, cache, clip);
+    }
+}
+/// filled_rounded_rectangle() with one radius through a transform, drawn only inside a clip shape, with an unsigned rectangle.
+template <typename Destination, typename PixelType, typename Transform, typename Shape>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, int16_t radius, const Transform& m,
+                                              draw_cache* cache, const shape_clip<Shape>& clip) {
+    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return filled_rounded_rectangle(destination, (srect16)rect, color, ssize16(radius, radius), cache, clip);  // the untransformed draw, same code
+    } else {
+        return helpers::rasterize_xf(destination, rounded_rectangle_edges((srect16)rect, ssize16(radius, radius)), color, fill_rule::non_zero, m, cache, clip);
+    }
 }
 }  // namespace draw
 }  // namespace gfx

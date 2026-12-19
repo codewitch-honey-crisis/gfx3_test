@@ -24,6 +24,7 @@ gfx/                    gfx3 library under development
     gfx_draw_cache.hpp  draw_cache: scratch memory for the anti-aliased draws
     gfx_draw_raster.hpp the anti-aliased cell rasterizer, draw::rasterize, filled_polygon
     gfx_draw_shapes.hpp ellipse, pie-wedge and rounded-rectangle edge sources and their AA fills
+    gfx_matrix.hpp      matrix (16.16) and matrixr (float) transforms for the rasterized draws
   source/gfx_core.cpp
 src/
   main.cpp              runner + phase 0 tests
@@ -35,7 +36,8 @@ src/
   test_math.cpp         gfx_math (division, isqrt, fixed point, trig)
   test_progmem.cpp      flash-aware types read and draw the same as their RAM twins
   test_draw_raster.cpp  phase 2/4: draw_cache and the cell rasterizer
-  test_draw_shapes.cpp  phase 4: the shape generators
+  test_draw_shapes.cpp  phase 4: the shape generators and shape clips
+  test_matrix.cpp       matrix, matrixr and transformed draws
   test_harness.hpp      tiny TEST/CHECK runner, no heap
   bmp_out.hpp           gfx-independent .bmp writer for eyeballing output
 test_avr/               gfx3 on an 8-bit AVR (ATmega1284) in simavr: far flash, 32-bit offsets

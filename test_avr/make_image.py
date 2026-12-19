@@ -1,7 +1,7 @@
-# writes img.bin: a 200x200 rgb565 image (80,000 bytes, little endian) whose
+# writes img.bin: a 200x168 rgb565 image (67,200 bytes, little endian) whose
 # pixel at (x, y) is x*7 + y*13 + (x*y >> 3), as avr_test.cpp expects
 import sys
-W = H = 200
+W, H = 200, 168
 out = bytearray()
 for y in range(H):
     for x in range(W):

@@ -19,3 +19,10 @@ avr-size "$out/avr_test.elf"
 # which ends the simulation
 simavr -m atmega1284 -f 16000000 "$out/avr_test.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log.txt"
 grep -q ' 0 failed' "$out/log.txt"
+# the matrix checks: a program of their own (the first one's flash is full)
+avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS \
+    -I"$root/gfx/include" -I"$deps/htcw_io-src/src" -I"$deps/htcw_bits-src" \
+    "$here/avr_test_matrix.cpp" "$root/gfx/source/gfx_core.cpp" -o "$out/avr_test_matrix.elf"
+avr-size "$out/avr_test_matrix.elf"
+simavr -m atmega1284 -f 16000000 "$out/avr_test_matrix.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log_matrix.txt"
+grep -q ' 0 failed' "$out/log_matrix.txt"

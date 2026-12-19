@@ -13,6 +13,36 @@
 
 namespace gfx {
 namespace helpers {
+// the smallest and largest values of a coordinate type. (htcw_bits'
+// num_metrics<int16_t>::max comes out -1: (mask << 1) >> 1 promotes to int,
+// so the shift back keeps the top bit.)
+// (split by signedness so neither form is compiled for the other: MSVC warns
+// about a negated unsigned in the branch a conditional never takes.)
+template <typename T, bool Signed = (T(-1) < T(0))>
+struct pos_limits {
+    using U = bits::unsignedx<T>;
+    static constexpr bool is_signed = true;
+    static constexpr T max = T(U(U(~U(0)) >> 1));
+    static constexpr T min = T(-max - 1);
+};
+template <typename T>
+struct pos_limits<T, false> {
+    using U = bits::unsignedx<T>;
+    static constexpr bool is_signed = false;
+    static constexpr T max = T(U(~U(0)));
+    static constexpr T min = T(0);
+};
+#ifndef GFX_NO_FLOATING_POINT
+template <>
+struct pos_limits<float, true> {
+    static constexpr bool is_signed = true;
+    static constexpr float max = 3.402823466e+38f;
+    static constexpr float min = -3.402823466e+38f;
+};
+#endif
+}  // namespace helpers
+
+namespace helpers {
 // wide enough for products of two coordinate differences
 template <typename T>
 using pos_wide_t = conditional_t<is_floating_v<T>, T, conditional_t<(sizeof(T) <= 2), int32_t, int64_t>>;
@@ -64,12 +94,23 @@ struct pointx final {
     constexpr type& offset_in_place(pointx<signed_type> adjust) { return offset_in_place(adjust.x, adjust.y); }
 
     /// The point with both coordinates at the type's minimum.
-    constexpr static pointx min_() { return {bits::num_metrics<value_type>::min, bits::num_metrics<value_type>::min}; }
+    static const pointx min_;
     /// The point (0,0).
-    constexpr static pointx zero() { return {T(0), T(0)}; }
+    static const pointx zero;
     /// The point with both coordinates at the type's maximum.
-    constexpr static pointx max_() { return {bits::num_metrics<value_type>::max, bits::num_metrics<value_type>::max}; }
+    static const pointx max_;
 };
+// pointx's constants. Declared const in the class (it can't hold a constexpr
+// member of its own type) and defined constexpr here. clang won't fold this
+// generic definition in constant expressions, so gfx's coordinate types get
+// explicit specializations at the end of this file, which every compiler
+// folds; other T are constexpr on gcc and work at runtime everywhere.
+template <typename T>
+constexpr pointx<T> pointx<T>::min_{helpers::pos_limits<T>::min, helpers::pos_limits<T>::min};
+template <typename T>
+constexpr pointx<T> pointx<T>::zero{T(0), T(0)};
+template <typename T>
+constexpr pointx<T> pointx<T>::max_{helpers::pos_limits<T>::max, helpers::pos_limits<T>::max};
 
 /// A width and height.
 /// @tparam T the value type (int16_t, uint16_t, int32_t, uint32_t or float)
@@ -127,12 +168,20 @@ struct sizex final {
     constexpr size_t area() const { return size_t(width) * size_t(height); }
 
     /// The size with both values at the type's minimum.
-    constexpr static sizex min_() { return {bits::num_metrics<value_type>::min, bits::num_metrics<value_type>::min}; }
+    static const sizex min_;
     /// The size 0x0.
-    constexpr static sizex zero() { return {T(0), T(0)}; }
+    static const sizex zero;
     /// The size with both values at the type's maximum.
-    constexpr static sizex max_() { return {bits::num_metrics<value_type>::max, bits::num_metrics<value_type>::max}; }
+    static const sizex max_;
 };
+// sizex's constants, as pointx's (see there; specialized at the end of this
+// file for gfx's coordinate types).
+template <typename T>
+constexpr sizex<T> sizex<T>::min_{helpers::pos_limits<T>::min, helpers::pos_limits<T>::min};
+template <typename T>
+constexpr sizex<T> sizex<T>::zero{T(0), T(0)};
+template <typename T>
+constexpr sizex<T> sizex<T>::max_{helpers::pos_limits<T>::max, helpers::pos_limits<T>::max};
 
 /// Describes which axes of a rectangle run backward (x1 > x2 or y1 > y2).
 enum struct rect_orientation {
@@ -614,6 +663,71 @@ using pathf = pathx<float>;
 using const_pathf = const_pathx<float>;
 /// A read-only path with floating point coordinates over a PROGMEM array.
 using progmem_pathf = progmem_pathx<float>;
+#endif
+
+// The constants for gfx's coordinate types, specialized so clang folds them
+// in constant expressions too (see pointx).
+template <>
+inline constexpr pointx<int16_t> pointx<int16_t>::min_{helpers::pos_limits<int16_t>::min, helpers::pos_limits<int16_t>::min};
+template <>
+inline constexpr pointx<int16_t> pointx<int16_t>::zero{int16_t(0), int16_t(0)};
+template <>
+inline constexpr pointx<int16_t> pointx<int16_t>::max_{helpers::pos_limits<int16_t>::max, helpers::pos_limits<int16_t>::max};
+template <>
+inline constexpr sizex<int16_t> sizex<int16_t>::min_{helpers::pos_limits<int16_t>::min, helpers::pos_limits<int16_t>::min};
+template <>
+inline constexpr sizex<int16_t> sizex<int16_t>::zero{int16_t(0), int16_t(0)};
+template <>
+inline constexpr sizex<int16_t> sizex<int16_t>::max_{helpers::pos_limits<int16_t>::max, helpers::pos_limits<int16_t>::max};
+template <>
+inline constexpr pointx<uint16_t> pointx<uint16_t>::min_{helpers::pos_limits<uint16_t>::min, helpers::pos_limits<uint16_t>::min};
+template <>
+inline constexpr pointx<uint16_t> pointx<uint16_t>::zero{uint16_t(0), uint16_t(0)};
+template <>
+inline constexpr pointx<uint16_t> pointx<uint16_t>::max_{helpers::pos_limits<uint16_t>::max, helpers::pos_limits<uint16_t>::max};
+template <>
+inline constexpr sizex<uint16_t> sizex<uint16_t>::min_{helpers::pos_limits<uint16_t>::min, helpers::pos_limits<uint16_t>::min};
+template <>
+inline constexpr sizex<uint16_t> sizex<uint16_t>::zero{uint16_t(0), uint16_t(0)};
+template <>
+inline constexpr sizex<uint16_t> sizex<uint16_t>::max_{helpers::pos_limits<uint16_t>::max, helpers::pos_limits<uint16_t>::max};
+template <>
+inline constexpr pointx<int32_t> pointx<int32_t>::min_{helpers::pos_limits<int32_t>::min, helpers::pos_limits<int32_t>::min};
+template <>
+inline constexpr pointx<int32_t> pointx<int32_t>::zero{int32_t(0), int32_t(0)};
+template <>
+inline constexpr pointx<int32_t> pointx<int32_t>::max_{helpers::pos_limits<int32_t>::max, helpers::pos_limits<int32_t>::max};
+template <>
+inline constexpr sizex<int32_t> sizex<int32_t>::min_{helpers::pos_limits<int32_t>::min, helpers::pos_limits<int32_t>::min};
+template <>
+inline constexpr sizex<int32_t> sizex<int32_t>::zero{int32_t(0), int32_t(0)};
+template <>
+inline constexpr sizex<int32_t> sizex<int32_t>::max_{helpers::pos_limits<int32_t>::max, helpers::pos_limits<int32_t>::max};
+template <>
+inline constexpr pointx<uint32_t> pointx<uint32_t>::min_{helpers::pos_limits<uint32_t>::min, helpers::pos_limits<uint32_t>::min};
+template <>
+inline constexpr pointx<uint32_t> pointx<uint32_t>::zero{uint32_t(0), uint32_t(0)};
+template <>
+inline constexpr pointx<uint32_t> pointx<uint32_t>::max_{helpers::pos_limits<uint32_t>::max, helpers::pos_limits<uint32_t>::max};
+template <>
+inline constexpr sizex<uint32_t> sizex<uint32_t>::min_{helpers::pos_limits<uint32_t>::min, helpers::pos_limits<uint32_t>::min};
+template <>
+inline constexpr sizex<uint32_t> sizex<uint32_t>::zero{uint32_t(0), uint32_t(0)};
+template <>
+inline constexpr sizex<uint32_t> sizex<uint32_t>::max_{helpers::pos_limits<uint32_t>::max, helpers::pos_limits<uint32_t>::max};
+#ifndef GFX_NO_FLOATING_POINT
+template <>
+inline constexpr pointx<float> pointx<float>::min_{helpers::pos_limits<float>::min, helpers::pos_limits<float>::min};
+template <>
+inline constexpr pointx<float> pointx<float>::zero{float(0), float(0)};
+template <>
+inline constexpr pointx<float> pointx<float>::max_{helpers::pos_limits<float>::max, helpers::pos_limits<float>::max};
+template <>
+inline constexpr sizex<float> sizex<float>::min_{helpers::pos_limits<float>::min, helpers::pos_limits<float>::min};
+template <>
+inline constexpr sizex<float> sizex<float>::zero{float(0), float(0)};
+template <>
+inline constexpr sizex<float> sizex<float>::max_{helpers::pos_limits<float>::max, helpers::pos_limits<float>::max};
 #endif
 }  // namespace gfx
 #endif

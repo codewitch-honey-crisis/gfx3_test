@@ -94,7 +94,7 @@ bool copies_match(int tol, const DPal* dpal = nullptr, const SPal* spal = nullpt
         const spoint16 loc(int16_t(r.next(-12, 28)), int16_t(r.next(-10, 18)));
         srect16 clip(int16_t(r.next(-3, 15)), int16_t(r.next(-3, 10)), int16_t(r.next(10, 34)), int16_t(r.next(8, 24)));
         const srect16* cp = (n % 3 == 0) ? &clip : nullptr;
-        if (draw::copy(got, loc, src, sr, cp, mode) != gfx_result::success) return false;
+        if (draw::copy(got, loc, src, sr, mode, cp) != gfx_result::success) return false;
         reference_copy(want, loc, src, sr, cp, mode);
         if (!close(got, want, tol)) {
             printf("    n=%d src (%d,%d)-(%d,%d) at %d,%d\n", n, sr.x1, sr.y1, sr.x2, sr.y2, loc.x, loc.y);
@@ -291,7 +291,7 @@ TEST(copy_from_hook) {
     CHECK(draw::copy(t, spoint16(0, 0), a) == gfx_result::success);
     CHECK_EQ(t.calls, 0);
     // replace mode does (nothing to blend)
-    CHECK(draw::copy(t, spoint16(0, 0), a, nullptr, copy_mode::replace) == gfx_result::success);
+    CHECK(draw::copy(t, spoint16(0, 0), a, copy_mode::replace, nullptr) == gfx_result::success);
     CHECK_EQ(t.calls, 1);
     // a surface over the target passes the hook through, cropped to the target
     surface<dma_target> sv(t, srect16(-4, 10, 15, 25));
@@ -347,4 +347,92 @@ TEST(copy_surface_off_target) {
     surface<decltype(b)> gone(b, srect16(-30, -30, -21, -21));
     CHECK(draw::copy(gone, spoint16(0, 0), s) == gfx_result::success);
     CHECK(draw::copy(b, spoint16(0, 0), gone) == gfx_result::success);
+}
+
+TEST(copy_opacity) {
+    using G = gsc_pixel<8>;
+    static_bitmap<G, 16, 8> src, dst, ref;
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 16; ++x) (void)src.point(point16(uint16_t(x), uint16_t(y)), G(uint8_t(x * 16 + y)));
+    }
+    auto bg = [](int x, int y) { return uint8_t(255 - x * 9 - y * 7); };
+    auto reset = [&](static_bitmap<G, 16, 8>& b) {
+        for (int y = 0; y < 8; ++y) {
+            for (int x = 0; x < 16; ++x) (void)b.point(point16(uint16_t(x), uint16_t(y)), G(bg(x, y)));
+        }
+    };
+    auto px = [](const static_bitmap<G, 16, 8>& b, int x, int y) {
+        G p;
+        (void)b.point(point16(uint16_t(x), uint16_t(y)), &p);
+        return uint32_t(p.value);
+    };
+    // an opaque source at an opacity: each pixel the gray blend, exactly
+    for (int o : {1, 64, 128, 200, 254}) {
+        reset(dst);
+        CHECK(draw::copy(dst, spoint16(0, 0), src, copy_mode::blend, uint8_t(o)) == gfx_result::success);
+        bool ok = true;
+        for (int y = 0; y < 8; ++y) {
+            for (int x = 0; x < 16; ++x) ok &= px(dst, x, y) == helpers::blend_gray8_px(px(src, x, y), bg(x, y), uint32_t(o));
+        }
+        if (!ok) printf("    opacity %d: not the gray blend\n", o);
+        CHECK(ok);
+    }
+    // 255 is a plain copy; 0 changes nothing; replace ignores it
+    reset(dst);
+    reset(ref);
+    (void)draw::copy(dst, spoint16(0, 0), src, copy_mode::blend, uint8_t(255));
+    (void)draw::copy(ref, spoint16(0, 0), src);
+    CHECK(memcmp(dst.cbuffer().cdata, ref.cbuffer().cdata, 16 * 8) == 0);
+    reset(dst);
+    reset(ref);
+    (void)draw::copy(dst, spoint16(0, 0), src, copy_mode::blend, uint8_t(0));
+    CHECK(memcmp(dst.cbuffer().cdata, ref.cbuffer().cdata, 16 * 8) == 0);
+    reset(dst);
+    reset(ref);
+    (void)draw::copy(dst, spoint16(0, 0), src, copy_mode::replace, uint8_t(40));
+    (void)draw::copy(ref, spoint16(0, 0), src, copy_mode::replace);
+    CHECK(memcmp(dst.cbuffer().cdata, ref.cbuffer().cdata, 16 * 8) == 0);
+    // a source with alpha: its alpha times the opacity
+    static_bitmap<rgba_pixel<32>, 4, 1> sa;
+    for (int x = 0; x < 4; ++x) (void)sa.point(point16(uint16_t(x), 0), rgba_pixel<32>(250, 250, 250, uint8_t(60 + x * 60)));
+    static_bitmap<G, 4, 1> d4;
+    d4.fill(d4.bounds(), G(uint8_t(10)));
+    CHECK(draw::copy(d4, spoint16(0, 0), sa, rect16(0, 0, 3, 0), copy_mode::blend, uint8_t(100)) == gfx_result::success);
+    bool ok = true;
+    for (int x = 0; x < 4; ++x) {
+        G p;
+        (void)d4.point(point16(uint16_t(x), 0), &p);
+        G fg;
+        convert(rgba_pixel<32>(250, 250, 250, 255), &fg);
+        const uint32_t a = helpers::div255(uint32_t(60 + x * 60) * 100u);
+        ok &= p.value == helpers::blend_gray8_px(fg.value, 10, a);
+    }
+    CHECK(ok);
+    // unsigned location, and a clip
+    reset(dst);
+    reset(ref);
+    const srect16 clip(2, 1, 9, 6);
+    (void)draw::copy(dst, point16(1, 1), src, rect16(0, 0, 15, 7), copy_mode::blend, uint8_t(90), &clip);
+    (void)draw::copy(ref, spoint16(1, 1), src, rect16(0, 0, 15, 7), copy_mode::blend, uint8_t(90), &clip);
+    CHECK(memcmp(dst.cbuffer().cdata, ref.cbuffer().cdata, 16 * 8) == 0);
+    CHECK(px(dst, 0, 0) == bg(0, 0) && px(dst, 10, 3) == bg(10, 3) && px(dst, 5, 3) != bg(5, 3));
+    // a destination that can't be read: drawn at 128 or more, not below
+    struct write_only {
+        using pixel_type = G;
+        using palette_type = palette_none<pixel_type>;
+        pixel_type px[4];
+        size16 dimensions() const { return size16(2, 2); }
+        rect16 bounds() const { return rect16(0, 0, 1, 1); }
+        const palette_type* palette() const { return nullptr; }
+        gfx_result point(point16 p, pixel_type v) {
+            px[p.y * 2 + p.x] = v;
+            return gfx_result::success;
+        }
+    } wo{};
+    static_bitmap<G, 2, 2> s2;
+    s2.fill(s2.bounds(), G(uint8_t(77)));
+    CHECK(draw::copy(wo, spoint16(0, 0), s2, copy_mode::blend, uint8_t(127)) == gfx_result::success);
+    CHECK(wo.px[3].value == 0);
+    CHECK(draw::copy(wo, spoint16(0, 0), s2, copy_mode::blend, uint8_t(128)) == gfx_result::success);
+    CHECK(wo.px[3].value == 77);
 }

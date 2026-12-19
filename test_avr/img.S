@@ -6,4 +6,4 @@
     .type img, @object
 img:
     .incbin IMG_BIN
-    .size img, 80000
+    .size img, 67200

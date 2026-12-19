@@ -51,6 +51,50 @@ def fmt_ns(ns):
     return f"{ns:.0f} ns"
 
 
+def aa_table(cols_data, cols):
+    """The aa group again, one row per shape: gfx3 against each 2.x rasterizer.
+
+    The main table joins on the variant, so 2.x's canvas (and its star, which
+    only the canvas can fill) never shares a row with gfx3. gfx3's one
+    rasterizer replaces all of 2.x's: its aa_ routines and its canvas here,
+    and its vector font rasterizer once gfx3 draws text. Ratios are 2.x time
+    over gfx3 time, so above 1 means gfx3 is faster: aa_ against gfx3 with no
+    cache, aa_+cache against gfx3+cache, and the canvas against gfx3+cache
+    (the canvas keeps its own heap buffers).
+    """
+    c2 = next((c for c in cols if c == "gfx2" or c.startswith("gfx2:")), None)
+    c3 = next((c for c in cols if c == "gfx3" or c.startswith("gfx3:")), None)
+    if len(cols) != 2 or not c2 or not c3:
+        return []
+    d2, d3 = cols_data[c2], cols_data[c3]
+    cases = []
+    for d in (d2, d3):
+        for g, case, _v in d:
+            if g == "aa" and case not in cases:
+                cases.append(case)
+    if not cases:
+        return []
+
+    def r(a, b):
+        return f"{a / b:.2f}x" if a and b else ""
+
+    out = ["### aa: gfx3 against each 2.x rasterizer\n",
+           "One row per shape. Ratios are 2.x time over gfx3 time: above 1 means gfx3 is faster. "
+           "Empty cells are shapes one library doesn't draw yet (gfx3 strokes come later; 2.x has no clip shapes or matrices on these).\n",
+           "| case | 2.x aa_ | 2.x aa_+cache | 2.x canvas | gfx3 | gfx3+cache | aa_ / gfx3 | aa_+cache / gfx3+cache | canvas / gfx3+cache |",
+           "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for case in cases:
+        a = d2.get(("aa", case, "aa"))
+        ac = d2.get(("aa", case, "aa+cache"))
+        cv = d2.get(("aa", case, "canvas"))
+        g = d3.get(("aa", case, "aa"))
+        gc = d3.get(("aa", case, "aa+cache"))
+        out.append("| " + " | ".join([case, fmt_ns(a), fmt_ns(ac), fmt_ns(cv), fmt_ns(g), fmt_ns(gc),
+                                         r(a, g), r(ac, gc), r(cv, gc)]) + " |")
+    out.append("")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("inputs", nargs="+")
@@ -119,6 +163,7 @@ def main():
                 cells.append(f"{a / b:.2f}x" if a and b else "")
             out.append("| " + " | ".join(cells) + " |")
         out.append("")
+        out.extend(aa_table(data[target], cols))
     text = "\n".join(out)
     if args.output:
         with open(args.output, "w", encoding="utf-8") as f:

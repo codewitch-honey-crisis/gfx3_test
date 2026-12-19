@@ -113,11 +113,11 @@ static const draw_case k_draw_cases[] = {
     {"filled ellipse 16x16", [](bmp_t& b) { draw::fast_filled_ellipse(b, srect16(50, 50, 65, 65), k_ink); }},
     {"filled ellipse 200x150 clipped", [](bmp_t& b) { const srect16 c(110, 80, 209, 159); draw::fast_filled_ellipse(b, srect16(60, 45, 259, 194), k_ink, &c); }},
     {"filled ellipse 200x150 alpha", [](bmp_t& b) { draw::fast_filled_ellipse(b, srect16(60, 45, 259, 194), k_half_ink); }},
-    {"rounded rectangle 200x150 r24x18", [](bmp_t& b) { draw::fast_rounded_rectangle(b, srect16(60, 45, 259, 194), ssize16(24, 18), k_ink); }},
-    {"filled rounded rect 200x150 r24x18", [](bmp_t& b) { draw::fast_filled_rounded_rectangle(b, srect16(60, 45, 259, 194), ssize16(24, 18), k_ink); }},
+    {"rounded rectangle 200x150 r24x18", [](bmp_t& b) { draw::fast_rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, ssize16(24, 18)); }},
+    {"filled rounded rect 200x150 r24x18", [](bmp_t& b) { draw::fast_filled_rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, ssize16(24, 18)); }},
     // 2.x arcs are quarter ellipses: here, 90 degrees of the 200x150 ellipse
-    {"arc quarter 100x75", [](bmp_t& b) { draw::fast_arc(b, srect16(60, 45, 259, 194), int16_t(180), int16_t(270), k_ink); }},
-    {"filled arc quarter 100x75", [](bmp_t& b) { draw::fast_filled_arc(b, srect16(60, 45, 259, 194), int16_t(180), int16_t(270), k_ink); }},
+    {"arc quarter 100x75", [](bmp_t& b) { draw::fast_arc(b, srect16(60, 45, 259, 194), k_ink, int16_t(180), int16_t(270)); }},
+    {"filled arc quarter 100x75", [](bmp_t& b) { draw::fast_filled_arc(b, srect16(60, 45, 259, 194), k_ink, int16_t(180), int16_t(270)); }},
     {"polygon star 10pt", [](bmp_t& b) { draw::fast_polygon(b, const_spath16(10, g_star), k_ink); }},
     {"filled polygon star 10pt evenodd", [](bmp_t& b) { draw::fast_filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::even_odd); }},
 };
@@ -136,19 +136,19 @@ static const draw_case k_sram_cases[] = {
     {"ellipse 120x40", [](bmp_t& b) { draw::fast_ellipse(b, srect16(100, 4, 219, 43), k_ink); }},
     {"filled ellipse 120x40", [](bmp_t& b) { draw::fast_filled_ellipse(b, srect16(100, 4, 219, 43), k_ink); }},
     {"filled ellipse 120x40 alpha", [](bmp_t& b) { draw::fast_filled_ellipse(b, srect16(100, 4, 219, 43), k_half_ink); }},
-    {"rounded rectangle 200x40 r20x4", [](bmp_t& b) { draw::fast_rounded_rectangle(b, srect16(60, 4, 259, 43), ssize16(20, 4), k_ink); }},
-    {"filled rounded rect 200x40 r20x4", [](bmp_t& b) { draw::fast_filled_rounded_rectangle(b, srect16(60, 4, 259, 43), ssize16(20, 4), k_ink); }},
-    {"arc quarter 60x20", [](bmp_t& b) { draw::fast_arc(b, srect16(100, 4, 219, 43), int16_t(180), int16_t(270), k_ink); }},
-    {"filled arc quarter 60x20", [](bmp_t& b) { draw::fast_filled_arc(b, srect16(100, 4, 219, 43), int16_t(180), int16_t(270), k_ink); }},
+    {"rounded rectangle 200x40 r20x4", [](bmp_t& b) { draw::fast_rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, ssize16(20, 4)); }},
+    {"filled rounded rect 200x40 r20x4", [](bmp_t& b) { draw::fast_filled_rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, ssize16(20, 4)); }},
+    {"arc quarter 60x20", [](bmp_t& b) { draw::fast_arc(b, srect16(100, 4, 219, 43), k_ink, int16_t(180), int16_t(270)); }},
+    {"filled arc quarter 60x20", [](bmp_t& b) { draw::fast_filled_arc(b, srect16(100, 4, 219, 43), k_ink, int16_t(180), int16_t(270)); }},
     {"polygon star 10pt small", [](bmp_t& b) { draw::fast_polygon(b, const_spath16(10, g_star_s), k_ink); }},
     {"filled polygon star 10pt small evenodd", [](bmp_t& b) { draw::fast_filled_polygon(b, const_spath16(10, g_star_s), k_ink, fill_rule::even_odd); }},
 };
 
 // ---- gfx3 only ----------------------------------------------------------------
 static const draw_case k_gfx3_cases[] = {
-    {"arc 270deg 200x150", [](bmp_t& b) { draw::fast_arc(b, srect16(60, 45, 259, 194), int16_t(0), int16_t(270), k_ink); }},
-    {"filled arc 270deg 200x150", [](bmp_t& b) { draw::fast_filled_arc(b, srect16(60, 45, 259, 194), int16_t(0), int16_t(270), k_ink); }},
-    {"filled arc 30deg 200x150", [](bmp_t& b) { draw::fast_filled_arc(b, srect16(60, 45, 259, 194), int16_t(-15), int16_t(15), k_ink); }},
+    {"arc 270deg 200x150", [](bmp_t& b) { draw::fast_arc(b, srect16(60, 45, 259, 194), k_ink, int16_t(0), int16_t(270)); }},
+    {"filled arc 270deg 200x150", [](bmp_t& b) { draw::fast_filled_arc(b, srect16(60, 45, 259, 194), k_ink, int16_t(0), int16_t(270)); }},
+    {"filled arc 30deg 200x150", [](bmp_t& b) { draw::fast_filled_arc(b, srect16(60, 45, 259, 194), k_ink, int16_t(-15), int16_t(15)); }},
     {"polyline zigzag 32pt", [](bmp_t& b) { draw::fast_polyline(b, const_spath16(32, g_zig), k_ink); }},
     {"polygon star 10pt alpha", [](bmp_t& b) { draw::fast_polygon(b, const_spath16(10, g_star), k_half_ink); }},
     {"filled polygon star 10pt nonzero", [](bmp_t& b) { draw::fast_filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::non_zero); }},
@@ -285,11 +285,11 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             gfx_result (*fn)(bmp_t& b, draw_cache* c);
         };
         static const aa3_case cases[] = {
-            {"filled rrect 24x24 r6", [](bmp_t& b, draw_cache* c) { return draw::filled_rounded_rectangle(b, srect16(10, 10, 33, 33), int16_t(6), k_ink, c); }},
-            {"filled rrect 200x150 r24", [](bmp_t& b, draw_cache* c) { return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), int16_t(24), k_ink, c); }},
+            {"filled rrect 24x24 r6", [](bmp_t& b, draw_cache* c) { return draw::filled_rounded_rectangle(b, srect16(10, 10, 33, 33), k_ink, int16_t(6), c); }},
+            {"filled rrect 200x150 r24", [](bmp_t& b, draw_cache* c) { return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, int16_t(24), c); }},
             {"filled circle r8", [](bmp_t& b, draw_cache* c) { return draw::filled_ellipse(b, srect16(50, 50, 65, 65), k_ink, c); }},
             {"filled circle r100", [](bmp_t& b, draw_cache* c) { return draw::filled_ellipse(b, srect16(60, 20, 259, 219), k_ink, c); }},
-            {"filled arc 270deg r60", [](bmp_t& b, draw_cache* c) { return draw::filled_arc(b, srect16(100, 60, 219, 179), int16_t(0), int16_t(270), k_ink, c); }},
+            {"filled arc 270deg r60", [](bmp_t& b, draw_cache* c) { return draw::filled_arc(b, srect16(100, 60, 219, 179), k_ink, int16_t(0), int16_t(270), c); }},
             {"filled polygon star 10pt", [](bmp_t& b, draw_cache* c) { return draw::filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::non_zero, c); }},
             {"filled polygon star 10pt evenodd", [](bmp_t& b, draw_cache* c) { return draw::filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::even_odd, c); }},
         };
@@ -305,6 +305,30 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         ctx.run("aa", "filled polygon star 10pt alpha", "aa+cache", [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_half_ink, fill_rule::non_zero, &cache); });
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled circle r100 alpha", "aa+cache", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_half_ink, &cache); });
+        // shape clips (gfx3 only): the same draws through a clip shape
+        const auto panel = draw::clip_to(rounded_rectangle_edges(srect16(80, 40, 239, 199), ssize16(24, 24)));
+        bmp.fill(bmp.bounds(), white);
+        ctx.run("aa", "filled circle r100 clipped to rrect", "aa+cache", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_ink, &cache, panel); });
+        image("filled circle r100 clipped to rrect", "aa", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_ink, &cache, panel); });
+        // matrices (gfx3 only): a rotation about the center, fixed and float
+        const matrix rot = matrix::create_rotate(30, spoint16(160, 120));
+        bmp.fill(bmp.bounds(), white);
+        ctx.run("aa", "filled polygon star 10pt rotated 30deg", "aa+cache",
+                [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_ink, fill_rule::non_zero, rot, &cache); });
+        bmp.fill(bmp.bounds(), white);
+        ctx.run("aa", "filled rrect 200x150 r24 rotated 30deg", "aa+cache",
+                [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rot, &cache); });
+#ifndef GFX_NO_FLOATING_POINT
+        const matrixr rotr = matrixr::create_rotate(30.5f * 0.017453292519943295f, pointf(160, 120));  // radians
+        bmp.fill(bmp.bounds(), white);
+        ctx.run("aa", "filled rrect 200x150 r24 rotated 30.5deg matrixr", "aa+cache",
+                [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rotr, &cache); });
+#endif
+        image("filled rrect 200x150 r24 rotated 30deg", "aa", [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rot, &cache); });
+        const auto disc = draw::clip_to(ellipse_edges(srect16(110, 70, 209, 169)));
+        bmp.fill(bmp.bounds(), white);
+        ctx.run("aa", "filled polygon star 10pt clipped to circle", "aa+cache",
+                [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_ink, fill_rule::non_zero, &cache, disc); });
     }
     {
         // through a surface: offset and clipped to a 200x150 window

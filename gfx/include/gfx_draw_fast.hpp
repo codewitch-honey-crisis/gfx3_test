@@ -188,6 +188,24 @@ gfx_result draw_round_shape(Writer& w, const srect16& r, int cw, int ch, bool fi
     return res;
 }
 
+// The clip skip of a Bresenham line: the minor-axis step count k and error e
+// after skipping ilo major steps (k = ceil((dmin * ilo - e0) / dmaj), e =
+// dmaj * k - (dmin * ilo - e0), which is in [0, dmaj)). 32-bit for spans under
+// 32,768 pixels (every line within the int16 range but the longest); 64-bit
+// past that.
+inline void line_clip_skip(int32_t dmin, int32_t ilo, int32_t e0, int32_t dmaj, int32_t* k, int32_t* e) {
+    if (dmin < 32768 && ilo < 32768) {
+        const int32_t t = dmin * ilo - e0;  // < 2^30
+        *k = math::ceil_div<int32_t>(t, dmaj);
+        *e = dmaj * *k - t;
+    } else {
+        const int64_t t = int64_t(dmin) * ilo - e0;
+        const int64_t kk = math::ceil_div<int64_t>(t, dmaj);
+        *k = int32_t(kk);
+        *e = int32_t(int64_t(dmaj) * kk - t);
+    }
+}
+
 // clipped Bresenham that writes whole horizontal or vertical runs at a time.
 // last = false leaves off the end pixel, so joined segments share no pixels.
 template <typename Writer>
@@ -203,7 +221,7 @@ gfx_result fast_line_impl(Writer& w, int x0, int y0, int x1, int y1, bool last =
     const int end = last ? 0 : 1;  // major steps left off the end
     gfx_result r = gfx_result::success;
     if (dx >= dy) {
-        const int64_t e0 = dx / 2;
+        const int32_t e0 = dx / 2;
         // skip straight to the first column inside the clip
         int ilo, ihi;
         if (sx > 0) {
@@ -216,8 +234,8 @@ gfx_result fast_line_impl(Writer& w, int x0, int y0, int x1, int y1, bool last =
         if (ilo < 0) ilo = 0;
         if (ihi > dx - end) ihi = dx - end;
         if (ilo > ihi) return gfx_result::success;
-        const int64_t k = math::ceil_div<int64_t>(int64_t(dy) * ilo - e0, dx);
-        int64_t e = e0 - int64_t(dy) * ilo + int64_t(dx) * k;
+        int32_t k, e;
+        line_clip_skip(dy, ilo, e0, dx, &k, &e);
         int cur_y = y0 + sy * int(k);
         int run_x0 = x0 + sx * ilo;
         for (int i = ilo; i <= ihi; ++i) {
@@ -239,7 +257,7 @@ gfx_result fast_line_impl(Writer& w, int x0, int y0, int x1, int y1, bool last =
             }
         }
     } else {
-        const int64_t e0 = dy / 2;
+        const int32_t e0 = dy / 2;
         int ilo, ihi;
         if (sy > 0) {
             ilo = c.y1 - y0;
@@ -251,8 +269,8 @@ gfx_result fast_line_impl(Writer& w, int x0, int y0, int x1, int y1, bool last =
         if (ilo < 0) ilo = 0;
         if (ihi > dy - end) ihi = dy - end;
         if (ilo > ihi) return gfx_result::success;
-        const int64_t k = math::ceil_div<int64_t>(int64_t(dx) * ilo - e0, dy);
-        int64_t e = e0 - int64_t(dx) * ilo + int64_t(dy) * k;
+        int32_t k, e;
+        line_clip_skip(dx, ilo, e0, dy, &k, &e);
         int cur_x = x0 + sx * int(k);
         int run_y0 = y0 + sy * ilo;
         for (int i = ilo; i <= ihi; ++i) {
@@ -346,7 +364,7 @@ struct ellipse_sector {
         : x0(box_x), y0(box_y), W(w), H(h), sx(math::cos_deg(start)), sy(math::sin_deg(start)),
           ex(math::cos_deg(int((start + sweep) % 360))), ey(math::sin_deg(int((start + sweep) % 360))), reflex(sweep > 180), narrow(false),
           quad(start % 90 == 0 && sweep % 90 == 0), qs(start / 90 * 2), qw(int(sweep / 90 * 2)) {
-        uint64_t m = uint64_t(uint32_t(w)) * uint32_t(h);
+        uint32_t m = uint32_t(w) * uint32_t(h);  // both under 2^16
         int bits = 0;
         while (m) {
             ++bits;
@@ -554,8 +572,15 @@ inline srect16 sector_bounds(const srect16& r, int start, int32_t sweep) {
     };
     const int e = int((start + sweep) % 360);
     // size * trig / 32767, as a shift: off by a fraction of a pixel at most,
-    // which the margin covers. 64-bit products: a box can be 65535 wide.
-    auto scale = [](int32_t size, int32_t trig) { return int32_t((int64_t(size) * trig) >> math::trig_shift); };
+    // which the margin covers. A box can be 65535 wide.
+    // floor(size * trig >> trig_shift) in unsigned 32-bit: |size| <= 65535 and
+    // |trig| <= 32767, so the product is under 2^31
+    auto scale = [](int32_t size, int32_t trig) {
+        const bool neg = (size < 0) != (trig < 0);
+        const uint32_t u = uint32_t(size < 0 ? -size : size) * uint32_t(trig < 0 ? -trig : trig);
+        constexpr uint32_t mask = (uint32_t(1) << math::trig_shift) - 1u;
+        return neg ? -int32_t((u + mask) >> math::trig_shift) : int32_t(u >> math::trig_shift);
+    };
     add(cx2 + scale(w, math::cos_deg(start)), cy2 + scale(h, math::sin_deg(start)));
     add(cx2 + scale(w, math::cos_deg(e)), cy2 + scale(h, math::sin_deg(e)));
     for (int k = 0; k < 4; ++k) {
@@ -789,11 +814,6 @@ gfx_result fast_line(Destination& destination, const srect16& line, PixelType co
     if (!w.visible()) return gfx_result::success;
     return helpers::fast_line_impl(w, line.x1, line.y1, line.x2, line.y2);
 }
-/// Draws a one-pixel line between two points, both included.
-template <typename Destination, typename PixelType>
-gfx_result fast_line(Destination& destination, spoint16 from, spoint16 to, PixelType color, const srect16* clip = nullptr) {
-    return fast_line(destination, srect16(from, to), color, clip);
-}
 
 /// Draws the outline of a rectangle, one pixel wide.
 /// @param destination the draw destination
@@ -873,12 +893,12 @@ gfx_result fast_filled_ellipse(Destination& destination, const srect16& bounds, 
 /// draw each pixel of the ellipse once.
 /// @param destination the draw destination
 /// @param bounds the rectangle the ellipse fits (inclusive; corners in any order)
+/// @param color the color, in any pixel type
 /// @param start_angle where the arc starts, in degrees
 /// @param end_angle where the arc ends, in degrees, clockwise from start_angle
-/// @param color the color, in any pixel type
 /// @param clip optional clipping rectangle
 template <typename Destination, typename PixelType>
-gfx_result fast_arc(Destination& destination, const srect16& bounds, int16_t start_angle, int16_t end_angle, PixelType color, const srect16* clip = nullptr) {
+gfx_result fast_arc(Destination& destination, const srect16& bounds, PixelType color, int16_t start_angle, int16_t end_angle, const srect16* clip = nullptr) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
     return helpers::fast_arc_impl(w, bounds, start_angle, end_angle, false);
@@ -891,12 +911,12 @@ gfx_result fast_arc(Destination& destination, const srect16& bounds, int16_t sta
 /// pixel(s): only pixels whose centers fall inside the wedge are drawn.
 /// @param destination the draw destination
 /// @param bounds the rectangle the ellipse fits (inclusive; corners in any order)
+/// @param color the color, in any pixel type
 /// @param start_angle where the wedge starts, in degrees
 /// @param end_angle where the wedge ends, in degrees, clockwise from start_angle
-/// @param color the color, in any pixel type
 /// @param clip optional clipping rectangle
 template <typename Destination, typename PixelType>
-gfx_result fast_filled_arc(Destination& destination, const srect16& bounds, int16_t start_angle, int16_t end_angle, PixelType color, const srect16* clip = nullptr) {
+gfx_result fast_filled_arc(Destination& destination, const srect16& bounds, PixelType color, int16_t start_angle, int16_t end_angle, const srect16* clip = nullptr) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
     return helpers::fast_arc_impl(w, bounds, start_angle, end_angle, true);
@@ -905,12 +925,12 @@ gfx_result fast_filled_arc(Destination& destination, const srect16& bounds, int1
 /// Draws the outline of a rectangle with rounded corners, one pixel wide.
 /// @param destination the draw destination
 /// @param rect the rectangle (inclusive; corners in any order)
+/// @param color the color, in any pixel type
 /// @param radii the corner radii, horizontal and vertical; clamped to half the
 ///   rectangle's size (radii at least that large draw an ellipse)
-/// @param color the color, in any pixel type
 /// @param clip optional clipping rectangle
 template <typename Destination, typename PixelType>
-gfx_result fast_rounded_rectangle(Destination& destination, const srect16& rect, ssize16 radii, PixelType color, const srect16* clip = nullptr) {
+gfx_result fast_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, ssize16 radii, const srect16* clip = nullptr) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
     if (!w.visible()) return gfx_result::success;
@@ -924,19 +944,19 @@ gfx_result fast_rounded_rectangle(Destination& destination, const srect16& rect,
 }
 /// Draws the outline of a rectangle with rounded corners of one radius.
 template <typename Destination, typename PixelType>
-gfx_result fast_rounded_rectangle(Destination& destination, const srect16& rect, int16_t radius, PixelType color, const srect16* clip = nullptr) {
-    return fast_rounded_rectangle(destination, rect, ssize16(radius, radius), color, clip);
+gfx_result fast_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, int16_t radius, const srect16* clip = nullptr) {
+    return fast_rounded_rectangle(destination, rect, color, ssize16(radius, radius), clip);
 }
 
 /// Fills a rectangle with rounded corners.
 /// @param destination the draw destination
 /// @param rect the rectangle (inclusive; corners in any order)
+/// @param color the color, in any pixel type
 /// @param radii the corner radii, horizontal and vertical; clamped to half the
 ///   rectangle's size (radii at least that large fill an ellipse)
-/// @param color the color, in any pixel type
 /// @param clip optional clipping rectangle
 template <typename Destination, typename PixelType>
-gfx_result fast_filled_rounded_rectangle(Destination& destination, const srect16& rect, ssize16 radii, PixelType color, const srect16* clip = nullptr) {
+gfx_result fast_filled_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, ssize16 radii, const srect16* clip = nullptr) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     helpers::solid_writer<Destination, PixelType> w(destination, color, clip);
     if (!w.visible()) return gfx_result::success;
@@ -950,8 +970,72 @@ gfx_result fast_filled_rounded_rectangle(Destination& destination, const srect16
 }
 /// Fills a rectangle with rounded corners of one radius.
 template <typename Destination, typename PixelType>
-gfx_result fast_filled_rounded_rectangle(Destination& destination, const srect16& rect, int16_t radius, PixelType color, const srect16* clip = nullptr) {
-    return fast_filled_rounded_rectangle(destination, rect, ssize16(radius, radius), color, clip);
+gfx_result fast_filled_rounded_rectangle(Destination& destination, const srect16& rect, PixelType color, int16_t radius, const srect16* clip = nullptr) {
+    return fast_filled_rounded_rectangle(destination, rect, color, ssize16(radius, radius), clip);
+}
+
+// Unsigned overloads, as in gfx 2.x: each takes a rect16 (or point16) and
+// forwards to its srect16 (spoint16) twin.
+
+/// fast_point() at an unsigned location.
+template <typename Destination, typename PixelType>
+gfx_result fast_point(Destination& destination, point16 location, PixelType color, const srect16* clip = nullptr) {
+    return fast_point(destination, (spoint16)location, color, clip);
+}
+/// fast_line() with unsigned endpoints.
+template <typename Destination, typename PixelType>
+gfx_result fast_line(Destination& destination, const rect16& line, PixelType color, const srect16* clip = nullptr) {
+    return fast_line(destination, (srect16)line, color, clip);
+}
+/// fast_rectangle() with an unsigned rectangle.
+template <typename Destination, typename PixelType>
+gfx_result fast_rectangle(Destination& destination, const rect16& rect, PixelType color, const srect16* clip = nullptr) {
+    return fast_rectangle(destination, (srect16)rect, color, clip);
+}
+/// fast_filled_rectangle() with an unsigned rectangle.
+template <typename Destination, typename PixelType>
+gfx_result fast_filled_rectangle(Destination& destination, const rect16& rect, PixelType color, const srect16* clip = nullptr) {
+    return fast_filled_rectangle(destination, (srect16)rect, color, clip);
+}
+/// fast_ellipse() with an unsigned rectangle.
+template <typename Destination, typename PixelType>
+gfx_result fast_ellipse(Destination& destination, const rect16& bounds, PixelType color, const srect16* clip = nullptr) {
+    return fast_ellipse(destination, (srect16)bounds, color, clip);
+}
+/// fast_filled_ellipse() with an unsigned rectangle.
+template <typename Destination, typename PixelType>
+gfx_result fast_filled_ellipse(Destination& destination, const rect16& bounds, PixelType color, const srect16* clip = nullptr) {
+    return fast_filled_ellipse(destination, (srect16)bounds, color, clip);
+}
+/// fast_arc() with an unsigned rectangle.
+template <typename Destination, typename PixelType>
+gfx_result fast_arc(Destination& destination, const rect16& bounds, PixelType color, int16_t start_angle, int16_t end_angle, const srect16* clip = nullptr) {
+    return fast_arc(destination, (srect16)bounds, color, start_angle, end_angle, clip);
+}
+/// fast_filled_arc() with an unsigned rectangle.
+template <typename Destination, typename PixelType>
+gfx_result fast_filled_arc(Destination& destination, const rect16& bounds, PixelType color, int16_t start_angle, int16_t end_angle, const srect16* clip = nullptr) {
+    return fast_filled_arc(destination, (srect16)bounds, color, start_angle, end_angle, clip);
+}
+/// fast_rounded_rectangle() with an unsigned rectangle.
+template <typename Destination, typename PixelType>
+gfx_result fast_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, ssize16 radii, const srect16* clip = nullptr) {
+    return fast_rounded_rectangle(destination, (srect16)rect, color, radii, clip);
+}
+/// fast_rounded_rectangle() with an unsigned rectangle and one radius.
+template <typename Destination, typename PixelType>
+gfx_result fast_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, int16_t radius, const srect16* clip = nullptr) {
+    return fast_rounded_rectangle(destination, (srect16)rect, color, radius, clip);
+}
+/// fast_filled_rounded_rectangle() with an unsigned rectangle.
+template <typename Destination, typename PixelType>
+gfx_result fast_filled_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, ssize16 radii, const srect16* clip = nullptr) {
+    return fast_filled_rounded_rectangle(destination, (srect16)rect, color, radii, clip);
+}
+/// fast_filled_rounded_rectangle() with an unsigned rectangle and one radius.
+template <typename Destination, typename PixelType>
+gfx_result fast_filled_rounded_rectangle(Destination& destination, const rect16& rect, PixelType color, int16_t radius, const srect16* clip = nullptr) {
+    return fast_filled_rounded_rectangle(destination, (srect16)rect, color, radius, clip);
 }
 
 }  // namespace draw

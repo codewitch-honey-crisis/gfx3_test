@@ -80,8 +80,8 @@ bool copies_match(const SPal* spal = nullptr, const DPal* dpal = nullptr, copy_m
     for (int pass = 0; pass < 2; ++pass) {
         const srect16* cp = pass ? &clip : nullptr;
         const spoint16 loc(int16_t(pass ? -3 : 2), int16_t(pass ? 2 : 1));
-        ok &= draw::copy(a, loc, ram, sr, cp, mode) == gfx_result::success;
-        ok &= draw::copy(b, loc, pgm, sr, cp, mode) == gfx_result::success;
+        ok &= draw::copy(a, loc, ram, sr, mode, cp) == gfx_result::success;
+        ok &= draw::copy(b, loc, pgm, sr, mode, cp) == gfx_result::success;
     }
     ok &= memcmp(d1, d2, sizeof(d1)) == 0;
     return ok;

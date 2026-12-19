@@ -6,6 +6,7 @@
 #include "gfx_math.hpp"
 #include "gfx_memory.hpp"
 #include "gfx_positioning.hpp"
+#include "gfx_matrix.hpp"
 #include "gfx_pixel.hpp"
 #include "gfx_color.hpp"
 #include "gfx_palette.hpp"
