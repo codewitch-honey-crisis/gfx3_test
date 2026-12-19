@@ -451,11 +451,11 @@ draw::rasterize(bmp, g, color<rgb_pixel<16>>::purple, fill_rule::non_zero, &cach
 - Text: glyph outlines are quads and cubics, so the TrueType decoder can feed a geometry.
 - Getting the flattened points out into caller arrays, if something needs them.
 
-I need to redesign the font api
 
 
 
 ## TrueType and retiring plutovg
+I need to redesign the font api
 
 Yes: stb\_truetype can be cut down to a TTF/OTF decoder. Both callers already use only its decoding API. Between them, `gfx_tt_font.cpp` and `plutovg-font.cpp` call `InitFont`, `FindGlyphIndex`, `GetGlyphShape`/`FreeShape`, the metric, box and kern functions, and `ScaleForPixelHeight`. Neither calls stb’s bitmap rasterizer.
 
@@ -507,8 +507,35 @@ Each phase ends with green tests in `gfx3_test` on your Windows machine and on L
 5. **Strokes (done, session 9):** anti-aliased integer overloads on the common pipeline, strokes as pieces, with caps, joins, miter limits, dashes, matrices and shape clips. *Exit:* the reference tests are in gfx3\_test (`test_draw_stroke.cpp`). Against 2.x `aa_` with a cache, the long lines, the rounded-rectangle stroke, the star and the arc are 1.6–6.6x ahead. Three cases are behind: the 32-point 3 px polyline (0.64x), the short line (0.52x), and draws without a cache whose rows need more cells than the 512-byte stack buffer holds. These wait on the user's call (see the handoff).
 6. **Geometry (fills done, session 8; strokes done, session 9):** `geometry`, `geometry16` and `geometryr`, with SVG's commands and shapes, as edge sources, filled and stroked. Still to come: the float overloads of the named shapes.
 7. Gradients and textures in `gfx_draw_paint`, usable by every anti-aliased routine.
+
+This is next. I like the interface of textures in gfx2 how it takes an arbitrary draw source. I'm also wondering if we can't leverage that by making gradients into a draw source where their point({},out pixel) values are computed rather than drawn from memory, as that might save having largely duplicated code for textures vs gradient plotting. if we did it that way i'd want convenient/helpers such that you could appear to pass a gradient directly to the routine. overload would work, i don't care.
+
 8. **Fonts.** The `ttf_decoder` cut-down of stb\_truetype, `tt_font` on the common rasterizer, then the win/vlw fonts and text layout. Fonts read through streams, so a font in flash works on AVR through `progmem_stream` (see the htcw_io notes: fix its 64 KB limits and move text encoding there first).
+
+I want a font base class that's accepted by things like my ui lib's label control (uix at my github though i'll be releasing a gfx3 compliant version after i release gfx3)
+I want a vector_font, and raster_font that are perhaps derived from there.
+I want a separate text_layout engine for actually deciding where to plot the glyphs, as I plan to support things like margins, justification, LTR reading order, and vertical text (in either orientation). I haven't decided how to expose it, other than a probably want text layout and the actual drawing of the glyphs to be factored into separate entities, used together by draw::text
+
+vector fonts and raster fonts each take font decoders. like for TTF or win3.1 raster, or VLW raster. In each case, they can produce icons used by draw::icon for any given codepoint.
+
+draw::icon will work like it does in gfx2, forwarding to the rasterize_row stuff for fast paths like rasterized font glyphs
+
+i want orientation to be able to be shifted into several directions, maybe internally have a code for it like 0-7 like Bodmer/TFT_eSPI does for its screen rotations in that lib on github, but I'm not sure how to expose it.
+
+I want glyph font caches, like in 2, but i think i want it to be part of the font itself.
+
+Here's the PITA. I want both to have a height reassignable at runtime preferably without reloading the font. For raster fonts that means bicubic or bilinear resamples plus possibly multiple font tables at different sizes packed into a single raster_font somehow. how to do that is an open question. For vector, resizing is pretty straightforward. I'm not sure if i'd prefer to invalidate the font glyph cache on a size or orientation change, or store different glyphs for different sizes and orientations. perhaps the latter, and keep it all in one cache. I'm unsure. Either way, I don't really want to use memory other than the glyph caches for this. yes that means on the fly resampling for raster. I think for performance it will probably be better to favor linear, and shrinking fonts down over blowing them up, but i think i want a way to specify the resampling method used.
+
+I want to support TTF/OTF out of the box like GFX does currently. there's code in STB that implements this, but i don't like it, and even if the decoder code draws from it i think it should be rewritten or at least refactored into gfx itself and furthermore it can be made more efficient. The vector font decoders could produce edge sources directly.
+
+Decoders should report monospaced or not, em, ascent, descent, line height, and any other things pertinent to laying out the text. the font class itself uses font decoders to relay this information through it's own api and the text_layout engines use THAT to decide where to plot glyphs. Layout engines themselves will have a cache attached to them that can be set to cache kerning computations (for monospace this isn't necessary).
+
 9. Images and vector documents. PNG and JPG ported, then SVG and TVG as clients of the float overloads.
+
+To be determined. I may actually make draw::image take a stream and an allocator, or i may make an image class, with different image docoders similar to how font works.
+maybe even a vector_image, and raster_image and go whole hog with it.
+
+Either way, it seems to me that TVG is a natural fit for fixed point geometries due to it having fixed point scaling (at various precisions) inside it. we're going to leverage that probably.
 
 The test program in `gfx3_test` holds no 2.x code and no timings. Comparisons against 2.x, and timings, live in `gfx_bench`, under `bench/` in the same repository (see `bench/README.md`).
 - It is two programs, because 2.x and gfx3 share the `gfx` namespace. The gfx 2.x program fetches 2.11.9. The gfx3 program builds this repository's `gfx/` folder, so it always measures the working tree.
