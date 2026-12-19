@@ -60,6 +60,35 @@ struct raster_cell {
     uint16_t next;
 };
 
+// q, rem: adx * d = q * dy + rem, exactly, for an edge's crossing d
+// subpixels below its start (d <= dy). 32-bit unless the coordinates are far
+// outside the int16 range (a wild transform).
+inline void raster_jump(uint32_t adx, uint32_t d, uint32_t dy, uint32_t* q, uint32_t* rem) {
+    if (d <= 0xFFFFu && adx <= 0xFFFFu) {
+        const uint32_t n = adx * d;
+        *q = n / dy;
+        *rem = n % dy;
+    } else if (adx < (uint32_t(1) << 27) && dy <= (uint32_t(1) << 27)) {
+        // long division of adx * d by dy, 4 bits of d at a time, all 32-bit:
+        // rem < dy <= 2^27 and adx < 2^27, so rem * 16 + adx * 15 < 2^32;
+        // q <= adx since d <= dy (no 64-bit math on the Xtensa or Cortex-M0
+        // path; int16 coordinates are < 2^24)
+        uint32_t qq = 0, r = 0;
+        for (int sh = 28; sh >= 0; sh -= 4) {
+            r = r * 16u + adx * ((d >> sh) & 15u);
+            const uint32_t t = r / dy;
+            qq = qq * 16u + t;
+            r -= t * dy;
+        }
+        *q = qq;
+        *rem = r;
+    } else {
+        const uint64_t n = uint64_t(adx) * d;
+        *q = uint32_t(n / dy);
+        *rem = uint32_t(n % dy);
+    }
+}
+
 // The cells of one band (rows y0..y0+h-1) and tile (columns x1..x2): a sorted
 // singly linked list per row, in a caller-supplied block of memory. Edges
 // outside the tile on the right are dropped; edges on the left only add their
@@ -296,6 +325,13 @@ class raster_cells final {
         *bottom = (int32_t(m_y0) + m_h) * raster_one;
     }
     uint16_t head(int row) const { return m_heads[row]; }
+    // Adds one row's piece of an edge (see row()), for a driver that steps
+    // edges itself. false once the cells have overflowed.
+    bool piece(int32_t ey, int32_t xa, int32_t fya, int32_t xb, int32_t fyb, int32_t dir) {
+        if (m_overflow) return false;
+        row(ey, xa, fya, xb, fyb, dir);
+        return !m_overflow;
+    }
     const raster_cell& cell(uint16_t i) const { return m_cells[i]; }
 
     // Adds an edge, in 24.8, in either direction. Returns false once the
@@ -350,30 +386,7 @@ class raster_cells final {
             // starts above the band: jump to the band's top (64-bit only for a
             // jump of more than 256 rows on a long edge)
             first = m_y0;
-            const uint32_t d = uint32_t(top - y0);
-            if (d <= 0xFFFFu && adx <= 0xFFFFu) {
-                const uint32_t n = adx * d;
-                q = n / uint32_t(dy);
-                rem = n % uint32_t(dy);
-            } else if (adx < (uint32_t(1) << 27) && uint32_t(dy) <= (uint32_t(1) << 27)) {
-                // long division of adx * d by dy, 4 bits of d at a time, all
-                // 32-bit: rem < dy <= 2^27 and adx < 2^27, so rem * 16 +
-                // adx * 15 < 2^32; q <= adx since d <= dy (no 64-bit math on
-                // the Xtensa or Cortex-M0 path; int16 coordinates are < 2^24)
-                q = 0;
-                rem = 0;
-                for (int sh = 28; sh >= 0; sh -= 4) {
-                    rem = rem * 16u + adx * ((d >> sh) & 15u);
-                    const uint32_t qq = rem / uint32_t(dy);
-                    q = q * 16u + qq;
-                    rem -= qq * uint32_t(dy);
-                }
-            } else {
-                // coordinates far outside the int16 range (a wild transform)
-                const uint64_t n = uint64_t(adx) * d;
-                q = uint32_t(n / uint32_t(dy));
-                rem = uint32_t(n % uint32_t(dy));
-            }
+            raster_jump(adx, uint32_t(top - y0), uint32_t(dy), &q, &rem);
             ya = top;
             xa = x0 + sx * int32_t(q);
             q += sq;
@@ -596,6 +609,267 @@ gfx_result raster_run(const Source& source, const srect16& area, fill_rule rule,
         }
         ++y;
         h = 1;
+    }
+    return gfx_result::success;
+}
+
+
+// ---- the edge-list path (a prototype, session 9; not used by the draws) ----
+// When the shape's edges fit in the memory, they are gathered once and the
+// rows are swept with an active edge list: each edge steps its row crossings
+// exactly as raster_cells::line() does (the same quotient and remainder from
+// its start, or the same jump into the area), and its pieces go through the
+// same row() into a one-row cell list. So the pixels are identical to the
+// banded path's, with no counting walk, no re-walk per band, and only one
+// row's cells at a time.
+
+// an edge as given (direction kept), 24.8
+struct raster_edge final {
+    int32_t x0, y0, x1, y1;
+};
+// gathers the edges that reach the area: rows [top, bottom), and not wholly
+// right of it (edges left of it still add cover)
+class raster_edge_sink final {
+    raster_edge* m_e;
+    uint32_t m_n, m_cap;
+    int32_t m_top, m_bottom, m_right;
+    bool m_overflow;
+
+   public:
+    raster_edge_sink(raster_edge* e, uint32_t cap, int32_t top, int32_t bottom, int32_t right)
+        : m_e(e), m_n(0), m_cap(cap), m_top(top), m_bottom(bottom), m_right(right), m_overflow(false) {}
+    bool line(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+        if (y0 == y1) return true;
+        const int32_t lo = y0 < y1 ? y0 : y1, hi = y0 < y1 ? y1 : y0;
+        if (hi <= m_top || lo >= m_bottom) return true;
+        if (x0 >= m_right && x1 >= m_right) return true;
+        if (m_n == m_cap) {
+            m_overflow = true;
+            return false;
+        }
+        m_e[m_n++] = raster_edge{x0, y0, x1, y1};
+        return true;
+    }
+    void band(int32_t* top, int32_t* bottom) const {
+        *top = m_top;
+        *bottom = m_bottom;
+    }
+    uint32_t count() const { return m_n; }
+    bool overflow() const { return m_overflow; }
+};
+// an edge being swept: where its piece in the current row starts, and the
+// exact stepping of its crossings
+struct raster_active final {
+    int32_t xa, ya;      // the piece's start (24.8)
+    int32_t x0, x1, y1;  // the edge's top x, its bottom end
+    uint32_t q, rem, sq, sr, dy;
+    int32_t last;        // its last row
+    int16_t sx;
+    int8_t dir;
+    bool one;            // the whole edge is in its first row
+};
+GFX_FORCE_INLINE int32_t raster_edge_first_row(const raster_edge& e) { return (e.y0 < e.y1 ? e.y0 : e.y1) >> raster_shift; }
+
+enum struct raster_edges_result { done, no_fit };
+
+// Sweeps the area through an edge list in mem; no_fit (nothing drawn) when
+// the edges don't fit, so the caller can band instead.
+template <typename Source, typename Renderer>
+gfx_result raster_run_edges(const Source& source, const srect16& area, fill_rule rule, void* mem, size_t bytes, Renderer& renderer,
+                            raster_edges_result* res) {
+    *res = raster_edges_result::no_fit;
+    const bool even_odd = rule == fill_rule::even_odd;
+    // room kept for one row's cells and the active list, at least
+    constexpr size_t k_min_row = 16u * sizeof(raster_cell) + 8u;
+    if (bytes < k_min_row + 4u * (sizeof(raster_edge) + sizeof(raster_active))) return gfx_result::success;
+    const int32_t top = int32_t(area.y1) * raster_one, bottom = (int32_t(area.y2) + 1) * raster_one;
+    const int32_t right = (int32_t(area.x2) + 1) * raster_one;
+    raster_edge* const edges = (raster_edge*)mem;
+    // gather: the edges may take what's left after a minimal row and a few
+    // active edges (more edges active at once than fit is handled below)
+    const uint32_t ecap = uint32_t((bytes - k_min_row - 4u * sizeof(raster_active)) / sizeof(raster_edge));
+    raster_edge_sink sink(edges, ecap, top, bottom, right);
+    source.edges(sink);
+    if (sink.overflow()) return gfx_result::success;
+    const uint32_t n = sink.count();
+    *res = raster_edges_result::done;
+    if (n == 0) return gfx_result::success;
+    // sort by first row (shell sort: in place, no recursion)
+    {
+        uint32_t gap = 1;
+        while (gap < n / 3u) gap = gap * 3u + 1u;
+        for (; gap > 0; gap /= 3u) {
+            for (uint32_t i = gap; i < n; ++i) {
+                const raster_edge t = edges[i];
+                const int32_t k = raster_edge_first_row(t);
+                uint32_t j = i;
+                while (j >= gap && raster_edge_first_row(edges[j - gap]) > k) {
+                    edges[j] = edges[j - gap];
+                    j -= gap;
+                }
+                edges[j] = t;
+            }
+        }
+    }
+    // the active list, then one row's cells, in what's left
+    uint8_t* p = (uint8_t*)mem + size_t(n) * sizeof(raster_edge);
+    p = (uint8_t*)align_up(uintptr_t(p), alignof(raster_active));
+    raster_active* const act = (raster_active*)p;
+    const size_t after = bytes - size_t(p - (uint8_t*)mem);
+    // the active list gets half of what's left (a row's cells the rest)
+    size_t acap = (after - k_min_row) / sizeof(raster_active);
+    if (acap > 8u && after > 2u * k_min_row) {
+        const size_t half = (after / 2u) / sizeof(raster_active);
+        if (acap > half) acap = half < 8u ? size_t(8u) : half;
+    }
+    if (acap > n) acap = n;
+    uint8_t* const rowmem = (uint8_t*)align_up(uintptr_t(p + acap * sizeof(raster_active)), 4u);
+    const size_t rowbytes = bytes - size_t(rowmem - (uint8_t*)mem);
+    raster_cells cells;
+    uint32_t next = 0;
+    size_t na = 0;
+    for (int32_t r = area.y1; r <= area.y2; ++r) {
+        if (na == 0) {
+            if (next == n) break;
+            // skip empty rows
+            int32_t f = raster_edge_first_row(edges[next]);
+            if (f > r) r = f;
+            if (r > area.y2) break;
+        }
+        // start the edges that reach this row
+        while (next < n && raster_edge_first_row(edges[next]) <= r) {
+            const raster_edge& e = edges[next++];
+            if (na == acap) {
+                // more edges at once than fit: band the rest the old way
+                // (exact, so the rows already drawn match)
+                srect16 rest(area.x1, int16_t(r), area.x2, area.y2);
+                raster_estimate_sink est;
+                source.edges(est);
+                return raster_run(source, rest, rule, mem, bytes, est.cells, renderer);
+            }
+            raster_active& a = act[na];
+            int32_t x0 = e.x0, y0 = e.y0, x1 = e.x1, y1 = e.y1;
+            a.dir = 1;
+            if (y0 > y1) {
+                int32_t t = x0;
+                x0 = x1;
+                x1 = t;
+                t = y0;
+                y0 = y1;
+                y1 = t;
+                a.dir = -1;
+            }
+            a.x0 = x0;
+            a.x1 = x1;
+            a.y1 = y1;
+            a.last = (y1 - 1) >> raster_shift;
+            if (a.last > area.y2) a.last = area.y2;
+            const int32_t first = y0 >> raster_shift;
+            a.one = first == ((y1 - 1) >> raster_shift);
+            a.xa = x0;
+            a.ya = y0;
+            if (!a.one) {
+                const int32_t dx = x1 - x0;
+                const uint32_t adx = uint32_t(dx < 0 ? -dx : dx);
+                a.sx = int16_t(dx < 0 ? -1 : 1);
+                a.dy = uint32_t(y1 - y0);
+                const uint32_t step = adx * uint32_t(raster_one);
+                a.sq = step / a.dy;
+                a.sr = step % a.dy;
+                if (first < area.y1) {
+                    raster_jump(adx, uint32_t(top - y0), a.dy, &a.q, &a.rem);
+                    a.ya = top;
+                    a.xa = x0 + a.sx * int32_t(a.q);
+                    a.q += a.sq;
+                    a.rem += a.sr;
+                    if (a.rem >= a.dy) {
+                        a.rem -= a.dy;
+                        ++a.q;
+                    }
+                } else {
+                    const uint32_t nn = adx * uint32_t((first + 1) * raster_one - y0);
+                    a.q = nn / a.dy;
+                    a.rem = nn % a.dy;
+                }
+            }
+            // keep the list in x order (insertion: it stays nearly sorted), so
+            // the row's cells go in left to right
+            size_t j = na++;
+            while (j > 0 && act[j - 1].xa > act[j].xa) {
+                const raster_active t = act[j];
+                act[j] = act[j - 1];
+                act[j - 1] = t;
+                --j;
+            }
+        }
+        // this row's pieces
+        if (!cells.begin(rowmem, rowbytes, area.x1, r, area.x2, 1)) return gfx_result::out_of_memory;
+        const int32_t rt = r * raster_one;
+        bool fits = true;
+        size_t done = 0;  // edges stepped past this row
+        for (size_t i = 0; i < na; ++i, ++done) {
+            raster_active& a = act[i];
+            if (a.one) {
+                fits = cells.piece(r, a.xa, a.ya - rt, a.x1, a.y1 - rt, a.dir);
+            } else if (r == ((a.y1 - 1) >> raster_shift)) {
+                fits = cells.piece(r, a.xa, a.ya - rt, a.x1, a.y1 - rt, a.dir);
+            } else {
+                const int32_t xb = a.x0 + a.sx * int32_t(a.q);
+                fits = cells.piece(r, a.xa, a.ya - rt, xb, raster_one, a.dir);
+                a.xa = xb;
+                a.ya = rt + raster_one;
+                a.q += a.sq;
+                a.rem += a.sr;
+                if (a.rem >= a.dy) {
+                    a.rem -= a.dy;
+                    ++a.q;
+                }
+            }
+            if (!fits) {
+                ++done;  // this one stepped too
+                break;
+            }
+        }
+        if (fits && cells.end()) {
+            const gfx_result rr = raster_sweep(cells, area.x1, area.x2, r, 1, even_odd, renderer);
+            if (rr != gfx_result::success) return rr;
+        } else {
+            // the row's cells overflowed: this row the old way, tiled, in the
+            // row's memory (same pixels)
+            const srect16 one(area.x1, int16_t(r), area.x2, int16_t(r));
+            const gfx_result rr = raster_run(source, one, rule, rowmem, rowbytes, 1u, renderer);
+            if (rr != gfx_result::success) return rr;
+            // step the edges the loop didn't reach past this row
+            for (size_t i = done; i < na; ++i) {
+                raster_active& a = act[i];
+                if (a.one || r == ((a.y1 - 1) >> raster_shift)) continue;
+                const int32_t xb = a.x0 + a.sx * int32_t(a.q);
+                a.xa = xb;
+                a.ya = rt + raster_one;
+                a.q += a.sq;
+                a.rem += a.sr;
+                if (a.rem >= a.dy) {
+                    a.rem -= a.dy;
+                    ++a.q;
+                }
+            }
+        }
+        // drop the edges that ended; re-sort by x (nearly sorted)
+        size_t w = 0;
+        for (size_t i = 0; i < na; ++i) {
+            if (act[i].one || r >= act[i].last) continue;
+            act[w++] = act[i];
+        }
+        na = w;
+        for (size_t i = 1; i < na; ++i) {
+            size_t j = i;
+            while (j > 0 && act[j - 1].xa > act[j].xa) {
+                const raster_active t = act[j];
+                act[j] = act[j - 1];
+                act[j - 1] = t;
+                --j;
+            }
+        }
     }
     return gfx_result::success;
 }

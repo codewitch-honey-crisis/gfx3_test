@@ -560,6 +560,25 @@ gfx3 only: `stroke circle r100 w3` 26 us cached, `stroke polyline 32pt w3 dashed
 - Round parts are chord polygons: a 2 px dot is 12 chords, 4.5% under pi r^2.
 - Not built: float overloads of the named shapes (`pointf`/`rectf`/`const_pathf`); geometry covers SVG.
 
+
+**Session 9, later: device runs and the internal-RAM strip.**
+- **The device `aa` group measures PSRAM.** It draws into the 150 KB PSRAM bitmap, and on the Core2 gfx3's heap cache lands in PSRAM too. The user: on SPI panels the draws go to internal RAM (only RGB panels draw into PSRAM). Core2 star fill: 3.99 ms with the stack buffer, 5.30 ms with the PSRAM cache. Strokes have about 25x more cells per pixel than fills, so they suffer most.
+- **New `sram` cases in both bench programs:**
+  - `aa line w1 300x40`, `aa line w3 short 20x6`, `aa polyline 32pt w3 round` (zigzag y 6 to 42), `aa polygon star small w2 miter`, `aa rrect stroke 200x40 r12 w3`, `aa arc 270deg r20 w4`, `aa filled circle r8`, `aa filled rrect 200x40 r12`.
+  - Variants `aa` (2.x no cache; gfx3 the stack buffer) and `aa+cache` (2.x its `mask_draw_cache`; gfx3 a draw_cache over a static `BENCH_SRAM_CACHE_BYTES` buffer: 8 KiB, or 4 KiB under `BENCH_SRAM_ONLY`).
+  - Desktop, 2.x over gfx3 (aa / aa+cache): line w1 1.45x/1.95x, short line 0.26x/0.56x, polyline 0.17x/0.33x, star 1.04x/1.99x, rrect stroke 5.9x/9.0x, arc 0.69x/1.72x, circle r8 1.00x/1.07x, filled rrect 4.6x/5.4x. Not run on devices yet.
+- **Why the thin polyline loses** (48.7 us for 2.x; gfx3 146 us with 8 KiB, 107 us in one pass with 128 KB):
+  - With 8 KiB its cells (about 27 KB) band, and each band re-walks the stroke.
+  - Even in one pass, cells plus sweep plus blend cost about 3x aa_'s per-pixel capsule math on a 3 px stroke, where nearly every pixel is an edge pixel.
+- **Prototype "A", the edge list (kept in `gfx_draw_raster.hpp`, not used by the draws).** `raster_run_edges` gathers the edges once, sorts them by first row, and sweeps rows with an active list. Each edge steps exactly as `raster_cells::line` does (`raster_jump` is now shared, and `raster_cells::piece` exposes `row()`). It writes identical pixels to the banded path, fallbacks included (test: `raster_edge_list_matches_banded`). But it was no faster:
+  - at 8 KiB the zigzag's 62 active edges overflowed the active list and fell back;
+  - with room, keeping the 48-byte active records sorted each row cost a third of the time, while cells and sweep cost the same.
+  - `rasterize()` is back to session 9's flow.
+- **Next, for the user to choose:**
+  - A2: dense per-row accumulation (cover and area arrays over the row's width, no cell lists, no sorting) with compact active records (about 28 bytes, index-sorted). An estimated 1.5x on thin strokes; I'm not sure it reaches aa_.
+  - B: a thin-stroke coverage path (2.x aa_'s approach). Translucent joins need care.
+  - C: the small-shape path.
+
 ## Next steps
 
 1. **Device runs of session 9:** the `aa` group's stroke cases on the Core2 and S3, with and without a cache. The rasterizer changes (row hints, gap folding) touch every AA fill too, so compare the fills against session 8.

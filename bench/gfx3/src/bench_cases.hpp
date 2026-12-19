@@ -42,6 +42,7 @@ static const rgba_pixel<32> k_half_ink(65, 105, 225, 128);
 static spoint16 g_zig[32];
 static spoint16 g_star[10];
 static spoint16 g_star_s[10];  // the star, small enough for the 48-row strip
+static spoint16 g_zig_s[32];   // the zigzag, in the strip
 // copy sources: 64x40 sprites in three formats. They share one buffer (in
 // internal RAM on a device), filled just before the cases that use each one,
 // so a small-RAM board (ESP8266) has room for the strip too.
@@ -80,6 +81,7 @@ static inline bitmap<rgba_pixel<32>> sprite8888() {
 static inline void init_geometry() {
     for (int i = 0; i < 32; ++i) {
         g_zig[i] = spoint16((int16_t)(10.f + i * 9.5f), (int16_t)((i & 1) ? 60.f : 180.f));
+        g_zig_s[i] = spoint16((int16_t)(10.f + i * 9.5f), (int16_t)((i & 1) ? 6.f : 42.f));
     }
     for (int i = 0; i < 10; ++i) {
         const float r = (i & 1) ? 45.f : 110.f;
@@ -154,6 +156,36 @@ static const draw_case k_gfx3_cases[] = {
     {"filled polygon star 10pt nonzero", [](bmp_t& b) { draw::fast_filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::non_zero); }},
 };
 
+
+// ---- sram aa: anti-aliased draws into the strip ------------------------------
+// The way UI code draws on SPI panels: into an internal-RAM back buffer, with
+// its scratch in internal RAM too ("aa+cache": a draw_cache over a static
+// buffer; "aa": the 512-byte stack buffer). gfx 2.x draws the same shapes
+// with its aa_ routines under the same names.
+#ifndef BENCH_SRAM_CACHE_BYTES
+#ifdef BENCH_SRAM_ONLY
+#define BENCH_SRAM_CACHE_BYTES 4096
+#else
+#define BENCH_SRAM_CACHE_BYTES 8192
+#endif
+#endif
+struct sram_aa_case {
+    const char* name;
+    gfx_result (*fn)(bmp_t& b, draw_cache* c);
+};
+static const sram_aa_case k_sram_aa_cases[] = {
+    {"aa line w1 300x40", [](bmp_t& b, draw_cache* c) { return draw::line(b, srect16(10, 4, 309, 43), k_ink, 1, line_cap::butt, c); }},
+    {"aa line w3 short 20x6", [](bmp_t& b, draw_cache* c) { return draw::line(b, srect16(50, 20, 70, 26), k_ink, 3, line_cap::round, c); }},
+    {"aa polyline 32pt w3 round",
+     [](bmp_t& b, draw_cache* c) { return draw::polyline(b, const_spath16(32, g_zig_s), k_ink, 3, line_cap::round, line_join::round, 4, c); }},
+    {"aa polygon star small w2 miter", [](bmp_t& b, draw_cache* c) { return draw::polygon(b, const_spath16(10, g_star_s), k_ink, 2, line_join::miter, 4, c); }},
+    {"aa rrect stroke 200x40 r12 w3", [](bmp_t& b, draw_cache* c) { return draw::rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, int16_t(12), 3, c); }},
+    {"aa arc 270deg r20 w4", [](bmp_t& b, draw_cache* c) { return draw::arc(b, srect16(140, 4, 179, 43), k_ink, 0, 270, 4, line_cap::butt, c); }},
+    {"aa filled circle r8", [](bmp_t& b, draw_cache* c) { return draw::filled_ellipse(b, srect16(50, 16, 65, 31), k_ink, c); }},
+    {"aa filled rrect 200x40 r12", [](bmp_t& b, draw_cache* c) { return draw::filled_rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, int16_t(12), c); }},
+};
+static uint8_t g_sram_cache_buf[BENCH_SRAM_CACHE_BYTES];
+
 // Runs every case. mem holds buffer_bytes() (null runs the sram group only);
 // sram_mem holds sram_buffer_bytes() (null skips the sram group). After each case drawn into
 // an rgb565 bitmap, on_image(name, variant, bmp) gets a fresh single draw of
@@ -173,6 +205,19 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             strip.fill(strip.bounds(), white);
             dc.fn(strip);
             on_image(dc.name, "sram", strip);
+        }
+        // anti-aliased draws in the strip (gfx 2.x has the same cases)
+        {
+            static draw_cache sram_cache(g_sram_cache_buf, sizeof(g_sram_cache_buf));
+            for (const sram_aa_case& ac : k_sram_aa_cases) {
+                strip.fill(strip.bounds(), white);
+                ctx.run("sram", ac.name, "aa", [&] { (void)ac.fn(strip, nullptr); });
+                strip.fill(strip.bounds(), white);
+                ctx.run("sram", ac.name, "aa+cache", [&] { (void)ac.fn(strip, &sram_cache); });
+                strip.fill(strip.bounds(), white);
+                (void)ac.fn(strip, nullptr);
+                on_image(ac.name, "sram", strip);
+            }
         }
         // the per-pixel fallback: indexed (4-bit EGA, a nearest-color search per
         // call) and 1-bit strips, in the same internal memory

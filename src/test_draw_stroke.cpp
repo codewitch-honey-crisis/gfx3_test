@@ -771,3 +771,61 @@ TEST(raster_band_growth_after_empty_bands) {
         CHECK(draw::path(b, g, white, 3, line_cap::butt, line_join::miter, 4, &c, draw::clip_to(ellipse_edges(srect16(0, 0, 255, 219)))) == gfx_result::success);
     }
 }
+
+namespace {
+// draws a source through the edge-list path (in bytes of memory) or the
+// banded path, into b; returns whether the edge list was used
+template <typename Source>
+bool draw_path_kind(gbmp& b, const Source& src, fill_rule rule, size_t bytes, bool edge_list) {
+    helpers::solid_span_renderer<gbmp, gray> rn(b, white, nullptr);
+    srect16 area;
+    if (!src.bounds(&area)) return edge_list;
+    area = area.normalize();
+    if (!area.intersects(rn.clip())) return edge_list;
+    area = area.crop(rn.clip());
+    if (edge_list) {
+        helpers::raster_edges_result er;
+        (void)helpers::raster_run_edges(src, area, rule, g_cache, bytes, rn, &er);
+        return er == helpers::raster_edges_result::done;
+    }
+    helpers::raster_estimate_sink est;
+    src.edges(est);
+    (void)helpers::raster_run(src, area, rule, g_cache, bytes, est.cells, rn);
+    return false;
+}
+}  // namespace
+
+TEST(raster_edge_list_matches_banded) {
+    // the edge-list path writes the same pixels as the banded cells, at every
+    // memory size where it fits (and its fallbacks: a row whose cells
+    // overflow, more edges active at once than fit)
+    g_rand = 4242;
+    gbmp a, b;
+    int diffs = 0, used = 0, runs = 0;
+    for (int it = 0; it < 120; ++it) {
+        geometry g(g_geo, sizeof(g_geo));
+        random_geometry(g);
+        const stroke_style s = random_style();
+        const fill_rule rule = rnd(2) != 0 ? fill_rule::even_odd : fill_rule::non_zero;
+        const size_t sizes[] = {300, 512, 700, 1024, 2048, 6000, 65536};
+        for (int kind = 0; kind < 2; ++kind) {
+            clear(a);
+            if (kind == 0) {
+                (void)draw_path_kind(a, g.view(), rule, sizeof(g_cache), false);
+            } else {
+                (void)draw_path_kind(a, draw::stroke(g, s), fill_rule::non_zero, sizeof(g_cache), false);
+            }
+            for (size_t sz : sizes) {
+                clear(b);
+                const bool u = kind == 0 ? draw_path_kind(b, g.view(), rule, sz, true) : draw_path_kind(b, draw::stroke(g, s), fill_rule::non_zero, sz, true);
+                ++runs;
+                if (!u) continue;
+                ++used;
+                if (!same(a, b)) ++diffs;
+            }
+        }
+    }
+    CHECK_EQ(diffs, 0);
+    printf("    edge list used in %d of %d\n", used, runs);
+    CHECK(used > runs / 4);
+}

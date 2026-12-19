@@ -45,6 +45,7 @@ static pointf g_zigf[32];
 static spoint16 g_star[10];
 static pointf g_starf[10];
 static spoint16 g_star_s[10];  // the star, small enough for the 48-row strip
+static spoint16 g_zig_s[32];   // the zigzag, in the strip
 // copy sources: 64x40 sprites in three formats. They share one buffer (in
 // internal RAM on a device), filled just before the cases that use each one,
 // so a small-RAM board (ESP8266) has room for the strip too.
@@ -84,6 +85,7 @@ static inline void init_geometry() {
     for (int i = 0; i < 32; ++i) {
         g_zigf[i] = pointf(10.f + i * 9.5f, (i & 1) ? 60.f : 180.f);
         g_zig[i] = spoint16((int16_t)g_zigf[i].x, (int16_t)g_zigf[i].y);
+        g_zig_s[i] = spoint16((int16_t)(10.f + i * 9.5f), (int16_t)((i & 1) ? 6.f : 42.f));
     }
     for (int i = 0; i < 10; ++i) {
         const float r = (i & 1) ? 45.f : 110.f;
@@ -147,6 +149,26 @@ static const draw_case k_sram_cases[] = {
     {"filled arc quarter 60x20", [](bmp_t& b) { draw::filled_arc(b, srect16(100, 4, 159, 23), k_ink); }},
     {"polygon star 10pt small", [](bmp_t& b) { draw::polygon(b, spath16(10, g_star_s), k_ink); }},
     {"filled polygon star 10pt small evenodd", [](bmp_t& b) { draw::filled_polygon(b, spath16(10, g_star_s), k_ink, fill_rule::even_odd); }},
+};
+
+
+// ---- sram aa: anti-aliased draws into the strip ------------------------------
+// The way UI code draws on SPI panels: into an internal-RAM back buffer. gfx3
+// draws the same shapes under the same names (its "aa+cache" is a draw_cache
+// over a static internal buffer; 2.x's is its own mask_draw_cache).
+struct sram_aa_case {
+    const char* name;
+    void (*fn)(bmp_t& b, mask_draw_cache* c);
+};
+static const sram_aa_case k_sram_aa_cases[] = {
+    {"aa line w1 300x40", [](bmp_t& b, mask_draw_cache* c) { draw::aa_line(b, srect16(10, 4, 309, 43), k_ink, 1, line_cap::butt, c); }},
+    {"aa line w3 short 20x6", [](bmp_t& b, mask_draw_cache* c) { draw::aa_line(b, srect16(50, 20, 70, 26), k_ink, 3, line_cap::round, c); }},
+    {"aa polyline 32pt w3 round", [](bmp_t& b, mask_draw_cache* c) { draw::aa_polyline(b, spath16(32, g_zig_s), k_ink, 3, line_cap::round, line_join::round, 4, c); }},
+    {"aa polygon star small w2 miter", [](bmp_t& b, mask_draw_cache* c) { draw::aa_polygon(b, spath16(10, g_star_s), k_ink, 2, line_join::miter, 4, c); }},
+    {"aa rrect stroke 200x40 r12 w3", [](bmp_t& b, mask_draw_cache* c) { draw::aa_rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, 12, 3, c); }},
+    {"aa arc 270deg r20 w4", [](bmp_t& b, mask_draw_cache* c) { draw::aa_arc(b, srect16(140, 4, 179, 43), k_ink, 0, 270, 4, line_cap::butt, c); }},
+    {"aa filled circle r8", [](bmp_t& b, mask_draw_cache* c) { draw::aa_filled_arc(b, srect16(50, 16, 65, 31), k_ink, 0, 360, c); }},
+    {"aa filled rrect 200x40 r12", [](bmp_t& b, mask_draw_cache* c) { draw::aa_filled_rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, 12, c); }},
 };
 
 // ---- aa: 2.x aa_ vs canvas --------------------------------------------------
@@ -233,6 +255,19 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             strip.fill(strip.bounds(), white);
             dc.fn(strip);
             on_image(dc.name, "sram", strip);
+        }
+        // anti-aliased draws in the strip (gfx3 has the same cases)
+        {
+            static mask_draw_cache sram_cache;
+            for (const sram_aa_case& ac : k_sram_aa_cases) {
+                strip.fill(strip.bounds(), white);
+                ctx.run("sram", ac.name, "aa", [&] { ac.fn(strip, nullptr); });
+                strip.fill(strip.bounds(), white);
+                ctx.run("sram", ac.name, "aa+cache", [&] { ac.fn(strip, &sram_cache); });
+                strip.fill(strip.bounds(), white);
+                ac.fn(strip, nullptr);
+                on_image(ac.name, "sram", strip);
+            }
         }
         // the per-pixel fallback: indexed (4-bit EGA, a nearest-color search per
         // call) and 1-bit strips, in the same internal memory
