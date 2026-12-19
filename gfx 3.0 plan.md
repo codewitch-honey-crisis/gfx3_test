@@ -358,6 +358,13 @@ draw::filled_ellipse(bmp, rectf(10, 10, 90, 60), texture(photo, {0, 0}, spread_m
 draw::ellipse(bmp, rectf(10, 10, 90, 60), stroke_style{2.5f}, grad);
 ```
 
+gfx 2 fixed the bitmap textures to a specific pixel_type i think? i would ideally like pixel types to be determined in the texture itself maybe via templating, such that you can specify a texture with an arbitrary pixel type and use that same as you use with colors of arbitrary types and it will do the conversion for you with optimized hot paths if it's not necessary or if a fast conversion path exists.
+
+gradiants same with colors for the stops (though all stops should have the same pixel type)
+
+If that's not possible than at least use the same PixelType as indicated in the draw call.
+
+
 The mechanism:
 
 - The routines are templates on the paint type. A `paint_traits<T>` adapter treats a bare pixel as `solid_paint<T>` and passes real paint types through. Any other type fails with a readable `static_assert` (“not a pixel or paint type”).
