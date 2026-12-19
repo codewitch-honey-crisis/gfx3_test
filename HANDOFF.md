@@ -247,7 +247,7 @@ non-copyable, and returns null on failure.
 - **Matrix:** six `fixed16_16`, whole-degree rotation through `sin_deg`; a `matrixr` later if 1° is too coarse.
 - **Gradients and textures are rasterizer-only.** `fast_*` keeps one color.
 - **PROGMEM:** flash-aware types via a `memory_space` template parameter with `progmem_*` aliases. ESP8266 and 8-bit AVR, all the way ("TTF on 8-bit, even in theory"). SAMD51 is Cortex-M4: flash reads like RAM, nothing needed.
-- **htcw_io, when it's open for changes:** fix `const_buffer_stream`'s 64 KB limits, move `progmem_stream` there, and move 2.x's text encoding (`gfx_encoding`) there when fonts land. These are in the plan under "Notes for htcw_io".
+- **htcw_io, when it's open for changes:** fix `const_buffer_stream`'s 64 KB limits, move `progmem_stream` there, and move 2.x's text encoding (`gfx_encoding`) there when fonts land. These are in the plan under "Notes for htcw_io". Update: htcw_io has been updated. see notes
 
 **PROGMEM (`gfx_core.hpp` and the types that read caller data):**
 - **Detection:** `GFX_HAS_PROGMEM` on `__AVR__` and ESP8266; `GFX_NO_PROGMEM` turns it off; defining `GFX_HAS_PROGMEM` turns it on elsewhere. `GFX_PROGMEM` marks a table. `GFX_PROGMEM_EMULATE` (tests) takes the PROGMEM paths on a desktop with plain memory and counts reads in `helpers::progmem_emulated_reads`.
@@ -408,7 +408,10 @@ A differential run against the previous headers was byte-identical: 4,000 random
 
 ## Next steps
 
-1. **Device runs of session 7b:** the `aa` group (generators vs 2.x `aa_`, especially r8 and the 24x24 rounded rectangle), the quarter arcs, and `convert rgba8888 over rgb565`.
+First. Clips take edges. Edges come from shapes. We need some kind of builder that takes an allocator and can produce flattened paths to pass as a clip region, or directly to rasterize for example.
+It should be able to handle all SVG intrinsic shape tags, including path command equiveilents like bezier curves. Then as necessary rebuild the routines that call rasterizer to use the builder for the shapes. I'm not sure what to call it. Don't change the public API of those shape drawing calls.
+
+1. **Device runs of session 7b:** the `aa` group (generators vs 2.x `aa_`, especially r8 and the 24x24 rounded rectangle), the quarter arcs, and `convert rgba8888 over rgb565`. - Done. checked in.
 2. **Phase 5:** AA strokes as pieces, with 2.x's signatures (plan, Public routines; Session 7c): geometry, color, shape parameters, `int16_t width`, cap/join/miter limit with 2.x's defaults, then the matrix overloads, cache, clip, plus a `const stroke_style&` overload carrying the dash, plus `rect16` and shape-clip overloads. Lines take an `srect16`. Under a matrix the stroke is transformed, as in SVG (the user's call): build the pieces in the shape's units, then map their edges. Read the plan's "Strokes under a matrix, and calls from SVG" first: the user wants the draws ready for calls from an SVG renderer (units and DPI stay in the renderer; a clip shape may need its own transform).
 3. **Then** paints (fixed-point matrix, gradients, textures) per the plan's phase list. Update that list as phases land.
 4. Ask before big design changes; the user wants to talk through the texture and gradient APIs (adapted from 2.x's vector code, no required floats).
@@ -419,7 +422,7 @@ When convenient, not blocking:
 - **Perf leftovers:** the ellipse outline and the 100x75 quarter arc (0.85x on desktop: `solid_writer`'s per-run overhead and the row loop; a midpoint-style outline would be the next step), small AA shapes (r8 circle), and the Core2's `aa+cache` being slower than `aa` for the star (5.18 vs 4.09 ms in session 7: the heap cache is probably in PSRAM there).
 - **gfx 2.x:** `gfx2_ega_progmem_fix.patch` was handed to the user. If a fixed 2.x (2.11.10) is published, bump `[gfx2] lib_deps` in `bench/esp32/platformio.ini` and drop the EGA skip in `bench/src/bench_cases.hpp`. The plutovg stroker's out-of-memory bug was not patched, since gfx3 drops plutovg.
 - **htcw_io, when it's open for changes:** see the plan's "Notes for htcw_io" (64 KB limits in `const_buffer_stream`, move `progmem_stream` there, move text encoding there when fonts land).
-- **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC.
+- **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC. const_buffer_stream bug is still in there. need to fix it on revision. otherwise some bugfixes and text_encoding was moved there for 2.0.0. htcw_ml has been updated as well.
 
 ## draw::copy (session 3, round 5)
 
