@@ -290,6 +290,7 @@ So every anti-aliased routine uses the cell rasterizer, with a cheap stroke (see
 - **Fully covered runs of a solid color** go straight to `fill` / `fill_packed`: the big PSRAM win.
 - **Partly covered spans** go to `blend_row`, which already takes a coverage array.
 - **Small shapes** rasterize from a stack cell buffer with no setup.
+- **Dense rows (session 10).** When a row's width fits in the memory, the rasterizer accumulates into a plain int32 array per row instead of cell lists: one dense band for the whole shape if it fits, else an edge list (edges gathered once, stepped row by row) into one dense row, else dense or cell bands. Same pixels as the cell bands. This took the thin round-joined polyline from 0.33x to about 0.8x of 2.x `aa_` with an 8 KiB cache, and to parity from 10 KB. A 2.x-style distance path for thin strokes was tried and lost (slower and not exact), so no hybrid.
 
 **`draw::rasterize` at the bottom.** It takes an edge source, a style (fill with a `fill_rule`, or stroke with a `stroke_style`), a paint, an optional `draw_cache*` and a clip. Every named shape is a thin layer on top of it. As landed in session 6 it is `draw::rasterize(dst, source, color, fill_rule, cache, clip)`: fills only, solid color. An edge source has `bool bounds(srect16*) const` and `template <typename Sink> void edges(Sink&) const`, which calls `sink.line(x0, y0, x1, y1)` (24.8) for every edge of closed contours and stops when it returns false. `edges` must produce the same edges each call (it is walked once for the estimate and once per band). A source may also have `uint32_t cells_estimate() const`, an upper bound on its cells, which replaces the estimate walk (the shape generators have it).
 
@@ -443,9 +444,15 @@ draw::rasterize(bmp, g, color<rgb_pixel<16>>::purple, fill_rule::non_zero, &cach
 
 ### Still to come
 
+- rasterize() needs to renamed to fill in order to complement stroke
+
 - Strokes of a geometry: done (session 9). The view's `contours()` walks subpaths for a pen. Ellipses and rounded rectangles go to the pen as shapes: rings when solid, center-line walks (in contour order) when dashed.
 - Text: glyph outlines are quads and cubics, so the TrueType decoder can feed a geometry.
 - Getting the flattened points out into caller arrays, if something needs them.
+
+I need to redesign the font api
+
+
 
 ## TrueType and retiring plutovg
 

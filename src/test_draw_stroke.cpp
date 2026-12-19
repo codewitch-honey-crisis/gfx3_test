@@ -788,6 +788,12 @@ bool draw_path_kind(gbmp& b, const Source& src, fill_rule rule, size_t bytes, bo
         (void)helpers::raster_run_edges(src, area, rule, g_cache, bytes, rn, &er);
         return er == helpers::raster_edges_result::done;
     }
+    if (bytes != sizeof(g_cache)) {
+        // dense bands, re-walked
+        if (helpers::raster_dense_rows(int32_t(area.x2) - int32_t(area.x1) + 1, bytes) < 1) return false;
+        (void)helpers::raster_run_dense_bands(src, area, rule, g_cache, bytes, rn);
+        return true;
+    }
     helpers::raster_estimate_sink est;
     src.edges(est);
     (void)helpers::raster_run(src, area, rule, g_cache, bytes, est.cells, rn);
@@ -796,7 +802,7 @@ bool draw_path_kind(gbmp& b, const Source& src, fill_rule rule, size_t bytes, bo
 }  // namespace
 
 TEST(raster_edge_list_matches_banded) {
-    // the edge-list path writes the same pixels as the banded cells, at every
+    // the edge-list path and the dense bands write the same pixels as the banded cells, at every
     // memory size where it fits (and its fallbacks: a row whose cells
     // overflow, more edges active at once than fit)
     g_rand = 4242;
@@ -819,9 +825,14 @@ TEST(raster_edge_list_matches_banded) {
                 clear(b);
                 const bool u = kind == 0 ? draw_path_kind(b, g.view(), rule, sz, true) : draw_path_kind(b, draw::stroke(g, s), fill_rule::non_zero, sz, true);
                 ++runs;
-                if (!u) continue;
-                ++used;
-                if (!same(a, b)) ++diffs;
+                if (u) {
+                    ++used;
+                    if (!same(a, b)) ++diffs;
+                }
+                // dense bands at the same size
+                clear(b);
+                const bool ud = kind == 0 ? draw_path_kind(b, g.view(), rule, sz, false) : draw_path_kind(b, draw::stroke(g, s), fill_rule::non_zero, sz, false);
+                if (ud && !same(a, b)) ++diffs;
             }
         }
     }

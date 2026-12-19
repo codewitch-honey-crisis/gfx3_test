@@ -414,14 +414,10 @@ bool stroke_walk_rrect(Pen& p, int32_t x1, int32_t y1, int32_t x2, int32_t y2, i
 // Any edge sink, type-erased: the emitter is one function whatever the sink
 // (the rasterizer's cells, its counting pass, a transform), which keeps it
 // to one copy in flash. One indirect call per edge.
-struct stroke_sink final {
-    void* ctx;
-    bool (*fn)(void* ctx, int32_t x0, int32_t y0, int32_t x1, int32_t y1);
-    bool line(int32_t x0, int32_t y0, int32_t x1, int32_t y1) const { return fn(ctx, x0, y0, x1, y1); }
-};
+using stroke_sink = raster_sink_ref;
 template <typename Sink>
 stroke_sink make_stroke_sink(Sink& sink) {
-    return stroke_sink{&sink, [](void* c, int32_t x0, int32_t y0, int32_t x1, int32_t y1) -> bool { return ((Sink*)c)->line(x0, y0, x1, y1); }};
+    return make_raster_sink(sink);
 }
 // a sink that reverses every edge (turns a contour's winding around)
 struct stroke_reversed final {
@@ -1228,8 +1224,9 @@ class stroke_edges final {
             int32_t top = -0x7FFFFFFF, bottom = 0x7FFFFFFF;
             if constexpr (helpers::has_band_v<Sink>) {
                 sink.band(&top, &bottom);
-                top -= m_ext;
-                bottom += m_ext;
+                // widened by the extent, saturating (an unbanded sink reports +-2^31)
+                top = top < -0x7FFFFFFF + m_ext ? -0x7FFFFFFF : top - m_ext;
+                bottom = bottom > 0x7FFFFFFF - m_ext ? 0x7FFFFFFF : bottom + m_ext;
             }
             const helpers::stroke_sink ss = helpers::make_stroke_sink(sink);
             helpers::stroke_emitter em(ss, m_p, top, bottom, m_scale);
@@ -1240,8 +1237,9 @@ class stroke_edges final {
             int32_t top = -0x7FFFFFFF, bottom = 0x7FFFFFFF;
             if constexpr (helpers::has_band_v<Sink>) {
                 sink.band(&top, &bottom);
-                top -= m_ext;
-                bottom += m_ext;
+                // widened by the extent, saturating (an unbanded sink reports +-2^31)
+                top = top < -0x7FFFFFFF + m_ext ? -0x7FFFFFFF : top - m_ext;
+                bottom = bottom > 0x7FFFFFFF - m_ext ? 0x7FFFFFFF : bottom + m_ext;
             }
             const helpers::stroke_sink ss = helpers::make_stroke_sink(sink);
             helpers::stroke_emitter em(ss, m_p, top, bottom, m_scale);

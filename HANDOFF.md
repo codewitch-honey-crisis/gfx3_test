@@ -20,7 +20,7 @@ cmake -S . -B build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build build_pg
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr
 ```
 
-Expect 133 tests, 193,498 checks, 0 failures in the normal build (134 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 131 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.` and `12 passed, 0 failed.` from the AVR test (four programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 134 tests, 193,500 checks, 0 failures in the normal build (135 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 132 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.` and `12 passed, 0 failed.` from the AVR test (four programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -579,13 +579,52 @@ gfx3 only: `stroke circle r100 w3` 26 us cached, `stroke polyline 32pt w3 dashed
   - B: a thin-stroke coverage path (2.x aa_'s approach). Translucent joins need care.
   - C: the small-shape path.
 
+## Session 10: dense rows (A2), and the thin-stroke tries
+
+The user: "not reaching parity with aa_ is fine, but let's try for it. implement these and see which wins." Three candidates were tried for the thin strokes behind 2.x aa_ in the strip (`sram`) cases. **A2 won and is in.** B and C were dropped (C folded into A2).
+
+**Results, desktop strip, 8 KiB cache, ratio is 2.x aa_ time over gfx3** (above 1 = gfx3 faster):
+
+| case | before (session 9) | A2 (now) |
+| --- | --- | --- |
+| polyline 32 w3 round | 0.33x | 0.78x (63 us; 49 us, parity, with a 10 KB or bigger cache) |
+| line w3 short 20x6 | 0.58x | 0.57x |
+| line w1 300x40 | 2.0x | 2.5x |
+| star w2 | 1.95x | 1.73x (noise; 7.0-7.2 us both ways) |
+| rrect stroke | 8.7x | 8.1x |
+| arc 270 w4 | 1.76x | 1.54x |
+| filled circle r8 | 1.12x | 1.00x |
+| filled rrect | 5.9x | 4.9x |
+
+The big-bitmap (`aa` group) zigzag polyline with a heap cache: 202 to 140 us (aa_ 129). The other draws are unchanged within noise. Pixels are identical to session 9 everywhere (strip hash 46E17630, all tests).
+
+- **B, a thin-stroke coverage path** (float distance to capsules, max-union per row, the aa_ approach): 76 us on the polyline against A2's 60, 1.22 us against 1.16 on the short line. Not exact either: up to 26/63 green off at joins against the exact coverage. Dropped.
+- **C, the small-shape path:** became A2's "one dense band" mode. It doesn't help the short line, whose 1.1 us is spread over fixed per-draw work (setup, pen erasure, the sweep's blend calls), not rasterizing.
+
+**How A2 works (`gfx_draw_raster.hpp`):**
+- **Dense rows.** A row is one int32 per column. A cell adds `cover*512 - area` at x and `area` at x+1, so the running sum across the row is exactly the cell sweep's value: same pixels, no lists, no sorting. A bitmask marks the touched words so the sweep (`raster_sweep_dense`) skips empty stretches and clears as it goes.
+- **Three modes, tried in order by `raster_rasterize_core`:**
+  1. **One dense band** when every row fits in the memory (this is C).
+  2. **Edge list plus one dense row** (`raster_run_edges_core`): the edges are gathered once (16 bytes each), Shell-sorted by first row, and stepped row by row as unsorted 24-byte active records (removed by swap). On active-list overflow it carries on with dense bands for the remaining rows, or the cell bands if a row doesn't fit.
+  3. **Dense bands** (`raster_run_dense_bands_core`, re-walking the source per band) when they're at least as tall as cell bands would be, else **the cell bands** (`raster_run_core`), as before.
+  - A cache always reserves at least `GFX_DRAW_CACHE_STACK_SIZE`; the bigger of the cache and the stack buffer is used. When the estimate grows the cache, the edge list is retried.
+- **Flash work (AVR's 128 KB program overflowed by 134 KB at first):**
+  - **Type erasure:** `raster_sink_ref` (stroke_sink is now this), `raster_source_ref` (walk plus estimate), `raster_renderer_ref` (cover and solid), and non-template cores for the sweeps and runs. The old template names (`raster_sweep`, `raster_run`, `raster_run_dense_bands`, `raster_run_edges`, `raster_run_clipped`) are thin wrappers.
+  - **`raster_split_line`/`raster_split_row`**, templates on the accumulator: the old `raster_cells::line` body. `raster_split_row` is out of line unless `GFX_RASTER_INLINE_SPLIT` is defined (5-10% on desktop for the flash).
+  - **`GFX_RASTER_MERGED_ACC`** (on by default on AVR; `GFX_RASTER_NO_MERGED_ACC` turns it off): the cell bands split lines through `raster_any_acc` (cells or dense band, one pointer test per cell), sharing one copy of the splitter with the dense bands. Saves about 5 KB; costs about 25% on big fills drawn in cell bands (r100 circle fill without a cache: 28 to 36 us). Off elsewhere.
+  - AVR `avr_test`: 129,396 bytes (session 9: 122,076), fits. The other three programs are unchanged in size class (61,926 / 92,798 / 107,520).
+- **Fixes on the way:**
+  - `stroke_edges::edges` widened the sink's band by the pen extent without saturating; with the erased sink's default ±0x7FFFFFFF band that wrapped and geometry strokes drew nothing. It saturates now.
+  - `raster_ctz` uses `__builtin_ctzl` where `unsigned int` is 16 bits (AVR).
+  - AVR test runs that seemed to hang were `sed`/`tee` buffering in `run.sh` plus slow simulation; they finish.
+- **Test:** `raster_edge_list_matches_banded` now also checks dense bands at every memory size against the cell bands (the edge list is used in about 600 of its 1,680 draws).
+- **Checked:** desktop (134 tests), PROGMEM emulate (135), `GFX_NO_FLOATING_POINT` (132), forced `GFX_RASTER_MERGED_ACC`, ASan/UBSan, `-m32`, strict, gcc and clang conversion warnings (none from gfx headers), the four AVR programs, and the Cortex-M0 probe (64-bit helpers only in `raster_jump`'s fallback, as before).
+- **Memory, for the cache work later:** the dense row costs 4 bytes per column plus the mask, so a 320-wide row is about 1.3 KB; the 512-byte stack buffer can't hold one and stays on cell bands for anything wider than about 110 px. The user: that's for the cache facilities to solve, not a bigger stack buffer.
+
 ## Next steps
 
-1. **Device runs of session 9:** the `aa` group's stroke cases on the Core2 and S3, with and without a cache. The rasterizer changes (row hints, gap folding) touch every AA fill too, so compare the fills against session 8.
-2. **Decide with the user** on the stroke cases still behind 2.x aa_ (Session 9, "Where gfx3 still loses"):
-   - a thin-stroke coverage path (a hybrid) for strokes a few pixels wide;
-   - the small-shape fast path;
-   - or accepting them.
+1. **Device runs of sessions 9 and 10:** the `sram` group's `aa` cases on the Core2 and S3 with the 2.x columns, and the `aa` group's strokes and fills (compare fills against session 8). Watch whether A2's ratios hold on Xtensa, where the dense row's 32-bit adds should be cheap but the edge sort and the 16-bit-index actives are new code.
+2. **The thin strokes, if devices still show them behind:** what's left is per-draw fixed cost (the short line) and the cache size (the polyline reaches parity at 10 KB). B (the aa_-style coverage path) was slower and approximate; I wouldn't revisit it.
 3. **Then** paints (fixed-point matrix placement, gradients, textures) per the plan's phase list. Ask before big design changes; the user wants to talk through the texture and gradient APIs (adapted from 2.x's vector code, no required floats).
 4. **Possible rasterizer perf work, if devices show it:** the per-row divides in `row()` (two `udivmod` per row an edge crosses cells in; M0 has no divide instruction), and the estimate pre-pass for tiny shapes.
 
