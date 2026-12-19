@@ -292,6 +292,41 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             {"filled arc 270deg r60", [](bmp_t& b, draw_cache* c) { return draw::filled_arc(b, srect16(100, 60, 219, 179), k_ink, int16_t(0), int16_t(270), c); }},
             {"filled polygon star 10pt", [](bmp_t& b, draw_cache* c) { return draw::filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::non_zero, c); }},
             {"filled polygon star 10pt evenodd", [](bmp_t& b, draw_cache* c) { return draw::filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::even_odd, c); }},
+            // geometry, recorded on each call (2.x builds the same paths on its canvas)
+            {"filled path heart 2 cubics",
+             [](bmp_t& b, draw_cache* c) {
+                 uint8_t buf[256];
+                 geometry g(buf, sizeof(buf));
+                 (void)g.move_to(160, 215);
+                 (void)g.cubic_to(40, 140, 60, 30, 160, 85);
+                 (void)g.cubic_to(260, 30, 280, 140, 160, 215);
+                 (void)g.close();
+                 return draw::rasterize(b, g, k_ink, fill_rule::non_zero, c);
+             }},
+            {"filled path circle r100 2 arcs",
+             [](bmp_t& b, draw_cache* c) {
+                 uint8_t buf[256];
+                 geometry g(buf, sizeof(buf));
+                 (void)g.move_to(60, 120);
+                 (void)g.arc_to(100, 100, 0, false, true, 260, 120);
+                 (void)g.arc_to(100, 100, 0, false, true, 60, 120);
+                 (void)g.close();
+                 return draw::rasterize(b, g, k_ink, fill_rule::non_zero, c);
+             }},
+            {"filled path cloud 7 quads",
+             [](bmp_t& b, draw_cache* c) {
+                 uint8_t buf[256];
+                 geometry g(buf, sizeof(buf));
+                 (void)g.move_to(70, 170);
+                 (void)g.quad_to(40, 170, 45, 140);
+                 (void)g.quad_to(50, 110, 85, 115);
+                 (void)g.quad_to(95, 70, 145, 75);
+                 (void)g.quad_to(190, 60, 210, 100);
+                 (void)g.quad_to(260, 95, 265, 135);
+                 (void)g.quad_to(270, 170, 235, 170);
+                 (void)g.close();
+                 return draw::rasterize(b, g, k_ink, fill_rule::non_zero, c);
+             }},
         };
         static draw_cache cache(default_allocator());
         for (const aa3_case& c : cases) {
@@ -305,6 +340,29 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         ctx.run("aa", "filled polygon star 10pt alpha", "aa+cache", [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_half_ink, fill_rule::non_zero, &cache); });
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled circle r100 alpha", "aa+cache", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_half_ink, &cache); });
+#ifndef GFX_NO_FLOATING_POINT
+        bmp.fill(bmp.bounds(), white);
+        ctx.run("aa", "filled path heart 2 cubics geometryr", "aa+cache", [&] {
+            uint8_t buf[256];
+            geometryr g(buf, sizeof(buf));
+            (void)g.move_to(160.f, 215.f);
+            (void)g.cubic_to(40.f, 140.f, 60.f, 30.f, 160.f, 85.f);
+            (void)g.cubic_to(260.f, 30.f, 280.f, 140.f, 160.f, 215.f);
+            (void)g.close();
+            (void)draw::rasterize(bmp, g, k_ink, fill_rule::non_zero, &cache);
+        });
+#endif
+        {
+            // the circle as 2 arcs, recorded once: what the draw itself costs
+            static uint8_t buf[256];
+            static geometry g(buf, sizeof(buf));
+            (void)g.move_to(60, 120);
+            (void)g.arc_to(100, 100, 0, false, true, 260, 120);
+            (void)g.arc_to(100, 100, 0, false, true, 60, 120);
+            (void)g.close();
+            bmp.fill(bmp.bounds(), white);
+            ctx.run("aa", "filled path circle r100 2 arcs prerecorded", "aa+cache", [&] { (void)draw::rasterize(bmp, g, k_ink, fill_rule::non_zero, &cache); });
+        }
         // shape clips (gfx3 only): the same draws through a clip shape
         const auto panel = draw::clip_to(rounded_rectangle_edges(srect16(80, 40, 239, 199), ssize16(24, 24)));
         bmp.fill(bmp.bounds(), white);

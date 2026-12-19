@@ -21,6 +21,12 @@
 /// edges(sink) must produce the same edges every time it is called: the
 /// rasterizer walks them once per band.
 ///
+/// A sink may also have void band(int32_t* top, int32_t* bottom) const (24.8;
+/// helpers::has_band_v tells): the rows it is collecting. Edges wholly above
+/// top or below bottom add nothing, so a source may skip work for them (a
+/// curve there needn't be cut into lines), as long as what it does emit for
+/// the rows inside is the same every time.
+///
 /// Memory: cells live in a draw_cache, or in a GFX_DRAW_CACHE_STACK_SIZE stack
 /// buffer when there is none. When they don't fit, the shape is drawn in
 /// horizontal bands, and a single row that still doesn't fit is split into
@@ -266,6 +272,12 @@ class raster_cells final {
     }
     uint16_t count() const { return m_count; }
     uint16_t capacity() const { return m_cap; }
+    // The band's rows, 24.8: edges wholly above top or below bottom add
+    // nothing to it (see has_band in the file comment)
+    void band(int32_t* top, int32_t* bottom) const {
+        *top = int32_t(m_y0) * raster_one;
+        *bottom = (int32_t(m_y0) + m_h) * raster_one;
+    }
     uint16_t head(int row) const { return m_heads[row]; }
     const raster_cell& cell(uint16_t i) const { return m_cells[i]; }
 
@@ -418,6 +430,17 @@ struct has_cells_estimate<T, void_t<decltype(uint32_t(declval_helper<const T&>()
 };
 template <typename T>
 inline constexpr bool has_cells_estimate_v = has_cells_estimate<T>::value;
+// true for a sink with void band(int32_t* top, int32_t* bottom) const
+template <typename T, typename = void>
+struct has_band {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct has_band<T, void_t<decltype(declval_helper<const T&>().band((int32_t*)nullptr, (int32_t*)nullptr))>> {
+    static constexpr bool value = true;
+};
+template <typename T>
+inline constexpr bool has_band_v = has_band<T>::value;
 
 // Emits one band's rows to a renderer: runs of whole pixels at one alpha
 // (renderer.solid) and edge pixels with their own alpha (renderer.cover).
@@ -1317,7 +1340,11 @@ helpers::enable_if_t<is_transform_v<Transform>, gfx_result> rasterize(Destinatio
         (void)m;
         return rasterize(destination, source, color, rule, cache, clip);  // the untransformed draw, same code
     } else {
-        return helpers::rasterize_xf(destination, helpers::transformed_source_ref<Source>(source), color, rule, m, cache, clip);
+        if constexpr (helpers::has_scale_steps<Source>::value) {
+            return helpers::rasterize_xf(destination, source, color, rule, m, cache, clip);  // copied, so its curves can be cut finer
+        } else {
+            return helpers::rasterize_xf(destination, helpers::transformed_source_ref<Source>(source), color, rule, m, cache, clip);
+        }
     }
 }
 /// rasterize() through a transform, drawn only inside a clip shape.
@@ -1328,7 +1355,11 @@ helpers::enable_if_t<is_transform_v<Transform>, gfx_result> rasterize(Destinatio
         (void)m;
         return rasterize(destination, source, color, rule, cache, clip);  // the untransformed draw, same code
     } else {
-        return helpers::rasterize_xf(destination, helpers::transformed_source_ref<Source>(source), color, rule, m, cache, clip);
+        if constexpr (helpers::has_scale_steps<Source>::value) {
+            return helpers::rasterize_xf(destination, source, color, rule, m, cache, clip);  // copied, so its curves can be cut finer
+        } else {
+            return helpers::rasterize_xf(destination, helpers::transformed_source_ref<Source>(source), color, rule, m, cache, clip);
+        }
     }
 }
 /// filled_polygon() through a transform.

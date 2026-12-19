@@ -7,8 +7,10 @@
 #include "test_harness.hpp"
 
 using namespace gfx;
+#ifndef GFX_NO_FLOATING_POINT
 // degrees to radians, for matrixr (which takes radians, as 2.x does)
 constexpr float k_rad = 0.017453292519943295f;
+#endif
 using math::fixed16_16;
 
 namespace {
@@ -44,7 +46,9 @@ void save(const char* name, const gbmp& b) {
         return 0xFF000000u | (v << 16) | (v << 8) | v;
     });
 }
+#ifndef GFX_NO_FLOATING_POINT
 bool near(float a, float b, float tol) { return a - b <= tol && b - a <= tol; }
+#endif
 fixed16_16 fx(int v) { return fixed16_16(int32_t(v)); }
 const spoint16 k_star[10] = {spoint16(64, 6), spoint16(74, 34), spoint16(110, 36), spoint16(80, 54), spoint16(96, 86),
                              spoint16(64, 66), spoint16(32, 86), spoint16(48, 54), spoint16(18, 36), spoint16(54, 34)};
@@ -52,11 +56,17 @@ const spoint16 k_star[10] = {spoint16(64, 6), spoint16(74, 34), spoint16(110, 36
 
 TEST(matrix_basics) {
     // identity is its own type, and converts to either matrix
-    static_assert(is_transform_v<identity_matrix> && is_transform_v<matrix> && is_transform_v<const matrixr&>, "transforms");
+    static_assert(is_transform_v<identity_matrix> && is_transform_v<matrix>, "transforms");
+#ifndef GFX_NO_FLOATING_POINT
+    static_assert(is_transform_v<const matrixr&>, "float transforms");
+#endif
     static_assert(!is_transform_v<draw_cache*> && !is_transform_v<int>, "not transforms");
     const matrix i = matrix::identity;
+    CHECK(i.is_identity() && matrix().is_identity());
+#ifndef GFX_NO_FLOATING_POINT
     const matrixr ir = matrixr::identity;
-    CHECK(i.is_identity() && matrix().is_identity() && ir.is_identity());
+    CHECK(ir.is_identity());
+#endif
     // A * B is A first: translate then scale doubles the translation
     const matrix ts = matrix::create_translate(int16_t(10), int16_t(4)) * matrix::create_scale(fx(2), fx(3));
     fixed16_16 x, y;
@@ -99,6 +109,7 @@ TEST(matrix_basics) {
     CHECK(p.x == 120 && p.y == 80);
     matrix::create_fit_preserve(ssize16(10, 10), srect16(20, 30, 119, 79)).map_point(spoint16(0, 0), &p);
     CHECK(p.x == 45 && p.y == 30);
+#ifndef GFX_NO_FLOATING_POINT
     // matrixr agrees with matrix at whole degrees, and goes between them
     for (int a = -180; a <= 360; a += 23) {
         const matrix mf = matrix::create_rotate(int16_t(a));
@@ -113,13 +124,16 @@ TEST(matrix_basics) {
     CHECK(near(pf.x, 50, 1e-4f) && near(pf.y, 60, 1e-4f));
     matrixr ri;
     CHECK(matrixr::invert(matrixr::create_rotate(0.21816616f).scale(2, 3), &ri));
+#endif
     // positioning constants are fields
     CHECK(spoint16::zero.x == 0 && spoint16::zero.y == 0 && ssize16::max_.width == 32767 && ssize16::min_.height == -32768);
     CHECK(point16::max_.x == 65535 && size16::zero.width == 0 && point16::min_.y == 0);
     // compile-time constants on every compiler (gfx's coordinate types are specialized)
     constexpr spoint16 z = spoint16::zero;
     static_assert(spoint16::zero.x == 0 && point16::max_.x == 65535 && ssize32::min_.width < 0 && size16::zero.height == 0, "constexpr constants");
+#ifndef GFX_NO_FLOATING_POINT
     static_assert(pointf::zero.x == 0.f && sizef::zero.width == 0.f, "float constants");
+#endif
     CHECK(z == spoint16(0, 0));
 }
 
@@ -150,7 +164,11 @@ TEST(matrix_identity_draws_untransformed) {
         }
         CHECK(draw(a, matrix::identity) == gfx_result::success);
         CHECK(draw(b, matrix()) == gfx_result::success);
+#ifndef GFX_NO_FLOATING_POINT
         CHECK(draw(r, matrixr()) == gfx_result::success);
+#else
+        CHECK(draw(r, matrix()) == gfx_result::success);
+#endif
         CHECK(same(a, ref) && same(b, ref) && same(r, ref));
     }
 }
@@ -193,22 +211,30 @@ TEST(matrix_exact_transforms) {
     (void)draw::filled_polygon(a, const_spath16(3, tri), white, fill_rule::non_zero, matrix::create_scale(fx(2), fx(2)), &c);
     (void)draw::filled_polygon(b, const_spath16(3, tri2), white, fill_rule::non_zero, &c);
     CHECK(same(a, b));
+#ifndef GFX_NO_FLOATING_POINT
     // the same through matrixr
     clear(a);
     (void)draw::filled_polygon(a, const_spath16(3, tri), white, fill_rule::non_zero, matrixr::create_scale(2, 2), &c);
     CHECK(same(a, b));
+#endif
 }
 
 TEST(matrix_rotation_and_scale_quality) {
     static uint8_t big[32 * 1024];
     draw_cache c(big, sizeof(big));
-    // any rotation keeps a rectangle's area (coverage sums to it)
+    // any rotation keeps a rectangle's area (coverage sums to it): float
+    // angles through matrixr, or whole degrees through matrix without floats
     for (int k = 0; k < 6; ++k) {
-        const float ang = 7.3f + 31.7f * float(k);
         gbmp a;
         clear(a);
-        CHECK(draw::filled_rounded_rectangle(a, srect16(34, 28, 93, 67), white, int16_t(0), matrixr::create_rotate(ang * k_rad, pointf(64, 48)), &c) ==
-              gfx_result::success);
+#ifndef GFX_NO_FLOATING_POINT
+        const float ang = 7.3f + 31.7f * float(k);
+        const matrixr rm = matrixr::create_rotate(ang * k_rad, pointf(64, 48));
+#else
+        const int ang = 7 + 32 * k;
+        const matrix rm = matrix::create_rotate(int16_t(ang), spoint16(64, 48));
+#endif
+        CHECK(draw::filled_rounded_rectangle(a, srect16(34, 28, 93, 67), white, int16_t(0), rm, &c) == gfx_result::success);
         const long area = 60L * 40L * 255L, got = total(a);
         if (got < area - 255 * 4 || got > area + 255 * 4) printf("    rotated %.1f: coverage %ld, area %ld\n", double(ang), got, area);
         CHECK(got >= area - 255 * 4 && got <= area + 255 * 4);
@@ -304,7 +330,11 @@ TEST(matrix_clip_semantics) {
 TEST(matrix_identical_with_any_cache) {
     static uint8_t big[64 * 1024];
     const size_t sizes[] = {16, 40, 64, 200, 512, 2048, sizeof(big)};
+#ifndef GFX_NO_FLOATING_POINT
     const matrixr m = matrixr::create_rotate(23.5f * k_rad, pointf(64, 48)).scale(1.1f, 0.9f);
+#else
+    const matrix m = matrix::create_rotate(int16_t(23), spoint16(64, 48)).scale(fixed16_16::from_raw(72090), fixed16_16::from_raw(58982));  // 1.1, 0.9
+#endif
     const auto clip = draw::clip_to(rounded_rectangle_edges(srect16(15, 12, 110, 80), ssize16(25, 25)));
     for (int k = 0; k < 3; ++k) {
         auto draw = [&](gbmp& t, draw_cache* cc) {
@@ -365,6 +395,7 @@ TEST(matrix_user_sources) {
     CHECK(same(k1, k2));
 }
 
+#ifndef GFX_NO_FLOATING_POINT
 TEST(matrixr_maps_in_float) {
     // matrixr maps each vertex in float, so a big scale-down (a large SVG
     // viewBox onto a small screen) keeps its precision. 16.16 coefficients
@@ -395,3 +426,4 @@ TEST(matrixr_maps_in_float) {
     if (gr < area - 255 * 2 || gr > area + 255 * 2) printf("    rotated matrixr: coverage %ld, area %ld\n", gr, area);
     CHECK(gr >= area - 255 * 2 && gr <= area + 255 * 2);
 }
+#endif

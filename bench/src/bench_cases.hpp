@@ -374,6 +374,52 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                 ctx.run("aa", pc.name, "canvas", fill_star);
                 image(pc.name, "canvas", fill_star);
             }
+            // filled paths with curves: 2.x fills them only on its canvas
+            // (gfx3 times a geometry, recorded on each call, under the same names)
+            const struct {
+                const char* name;
+                void (*fn)(canvas& v);
+            } paths[] = {
+                {"filled path heart 2 cubics",
+                 [](canvas& v) {
+                     cv_fill(v);
+                     v.fill_rule(fill_rule::non_zero);
+                     v.move_to({160, 215});
+                     v.cubic_to({40, 140}, {60, 30}, {160, 85});
+                     v.cubic_to({260, 30}, {280, 140}, {160, 215});
+                     v.close_path();
+                     v.render();
+                 }},
+                {"filled path circle r100 2 arcs",
+                 [](canvas& v) {
+                     cv_fill(v);
+                     v.fill_rule(fill_rule::non_zero);
+                     v.move_to({60, 120});
+                     v.arc_to(sizef(100, 100), 0, false, true, {260, 120});
+                     v.arc_to(sizef(100, 100), 0, false, true, {60, 120});
+                     v.close_path();
+                     v.render();
+                 }},
+                {"filled path cloud 7 quads",
+                 [](canvas& v) {
+                     cv_fill(v);
+                     v.fill_rule(fill_rule::non_zero);
+                     v.move_to({70, 170});
+                     v.quad_to({40, 170}, {45, 140});
+                     v.quad_to({50, 110}, {85, 115});
+                     v.quad_to({95, 70}, {145, 75});
+                     v.quad_to({190, 60}, {210, 100});
+                     v.quad_to({260, 95}, {265, 135});
+                     v.quad_to({270, 170}, {235, 170});
+                     v.close_path();
+                     v.render();
+                 }},
+            };
+            for (const auto& pc : paths) {
+                bmp.fill(bmp.bounds(), white);
+                ctx.run("aa", pc.name, "canvas", [&] { pc.fn(cvs); });
+                image(pc.name, "canvas", [&] { pc.fn(cvs); });
+            }
         }
     }
 

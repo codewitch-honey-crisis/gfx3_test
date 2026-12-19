@@ -45,16 +45,13 @@ For non-native pixels, the memory sample is loaded so that its bytes fill from t
 
 Endianness only applies to byte-multiple pixels of 16 bits or more. Pixels narrower than a byte, or a non-whole number of bytes such as 18 bits, are packed MSB-first within each byte, as bitmaps already do for 1, 2 and 4 bits. For these the endian argument has to be `native`, and the code checks this with a `static_assert`.
 
-### Curves: measure, then flatten into caller storage
+### Curves: a geometry that is its own edge source (decided and built Dec 19, session 8)
 
-Your suggestion is workable, and it is close to how this is usually done. [The Paths and curve flattening section below explains it in full.](#paths) In short:
+This replaced the earlier measure-then-flatten `path_builder`. [The Geometry section below explains it in full.](#paths) In short:
 
-1. A `path_builder` records commands (move, line, quad, cubic, arc, close) into a buffer you provide.
-2. `measure()` returns how many points and how many contours the flattened result needs, at a given tolerance.
-3. `flatten()` writes the points into arrays that are at least that big, and returns what it used.
-4. The float overloads take the flattened contours as `pathf` views.
-
-Flattening is deterministic, so `measure()` and `flatten()` always agree.
+1. A `geometry` records SVG's path commands (move, line, horizontal, vertical, quadratic, cubic, their smooth forms, arc, close), each absolute or relative, and SVG's basic shapes, into a buffer, an allocator, or both.
+2. It is itself an edge source. Curves are cut into lines each time the rasterizer walks it, so no point array is ever stored.
+3. `geometry` is 24.8 fixed point, `geometry16` is 12.4 (half the memory), and `geometryr` is float, as with `matrix` and `matrixr`.
 
 ### Dependencies: keep htcw\_bits and htcw\_io
 
@@ -88,7 +85,7 @@ Phase 1 delivers the value types and the bitmap, plus tests for clear, fill and 
 - Adds `enum struct endian { little, big, native }`.
 - `line_cap`, `line_join` and `fill_rule` stay, but move to the draw headers when they land. `stroke_style` becomes fixed point at the `draw_common` level.
 - **Preprocessor names drop `HTCW_`.** Every gfx3 define is `GFX_*`: `GFX_CORE_HPP`, `GFX_VERSION_MAJOR`, `GFX_BIG_ENDIAN`, and so on. The only `HTCW_*` names left are the ones htcw\_bits itself reads (`HTCW_BIG_ENDIAN`, `HTCW_LITTLE_ENDIAN`, `HTCW_MAX_WORD`). gfx\_core forwards the `GFX_` endian overrides to those, so users never set an `HTCW_` define for gfx.
-- Floating point is assumed by default. Defining `GFX_NO_FLOATING_POINT` compiles out every public float API. That covers `channelr` and the other float pixel accessors and constructors, float blend overloads, `pointf`/`rectf`/`pathf`, `matrix`, `path_builder`, the float overloads of the draw routines, and float gradient and texture constructors. The integer and fixed-point core (`fast_*`, the integer overloads and `gfx_draw_common`) is unaffected, because it never uses floats.
+- Floating point is assumed by default. Defining `GFX_NO_FLOATING_POINT` compiles out every public float API. That covers `channelr` and the other float pixel accessors and constructors, float blend overloads, `pointf`/`rectf`/`pathf`, `matrixr`, `geometryr`, the float overloads of the draw routines, and float gradient and texture constructors. The integer and fixed-point core (`fast_*`, the integer overloads and `gfx_draw_common`) is unaffected, because it never uses floats.
 
 ### Math (`gfx_math.hpp`)
 
@@ -296,7 +293,7 @@ So every anti-aliased routine uses the cell rasterizer, with a cheap stroke (see
 
 **`draw::rasterize` at the bottom.** It takes an edge source, a style (fill with a `fill_rule`, or stroke with a `stroke_style`), a paint, an optional `draw_cache*` and a clip. Every named shape is a thin layer on top of it. As landed in session 6 it is `draw::rasterize(dst, source, color, fill_rule, cache, clip)`: fills only, solid color. An edge source has `bool bounds(srect16*) const` and `template <typename Sink> void edges(Sink&) const`, which calls `sink.line(x0, y0, x1, y1)` (24.8) for every edge of closed contours and stops when it returns false. `edges` must produce the same edges each call (it is walked once for the estimate and once per band). A source may also have `uint32_t cells_estimate() const`, an upper bound on its cells, which replaces the estimate walk (the shape generators have it).
 
-- **Edges come from a source, not only an array.** Preflattened contours (`flattened_path`) are one kind of source. Ellipses, arcs and rounded rectangles are generators that produce their edges as the rasterizer asks, so a big ellipse needs no point array. Banding still works, because a generator can be walked again per band.
+- **Edges come from a source, not only an array.** A `geometry` (recorded commands, curves cut as they're walked) is one kind of source. Ellipses, arcs and rounded rectangles are generators that produce their edges as the rasterizer asks, so a big ellipse needs no point array. Banding still works, because a generator can be walked again per band.
 - **Fill rules stay choosable** (non-zero and even-odd, as in SVG) for every fill.
 
 ### 2.x benchmark: distance field vs cell rasterizer
@@ -388,7 +385,7 @@ There is no fixed intermediate pixel format: `vector_pixel` (BGRA) goes away. Ev
 ### Public routines
 
 - **Stroke and fill are separate calls.** `ellipse` strokes and `filled_ellipse` fills. Every shape is split the same way: `rectangle`/`filled_rectangle`, `rounded_rectangle`/`filled_rounded_rectangle`, `ellipse`/`filled_ellipse` and `arc`/`filled_arc` (a pie slice). `line` is stroke only. To draw an outlined shape, make two calls, fill first. The `fast_*` family uses the same pairs.
-- Simple point lists work the way they do in 2.x; flattened paths get their own pair. `polygon`, `filled_polygon` and `polyline` each take one path, integer (`const_spath16`) or float (`const_pathf`), as they do in 2.x. A flattened path is a different kind of thing: several contours, each one open or closed, which together can make holes. It is drawn with `path` (stroke, capping open contours and joining closed ones) and `filled_path` (fill all contours together under the `fill_rule`). Both accept a `const_flattened_path` or a `const path_builder&` (flattened into the cache first).
+- Simple point lists work the way they do in 2.x. `polygon`, `filled_polygon` and `polyline` each take one path, integer (`const_spath16`) or float (`const_pathf`), as they do in 2.x. A `geometry` is a different kind of thing: several subpaths with curves, each open or closed, which together can make holes. It fills through `draw::rasterize` under the `fill_rule` (session 8); its stroke comes with the stroke phase.
 - **Strokes follow gfx 2.x's signatures (decided Dec 18, session 7b).** Order: destination, geometry, color, shape parameters (angles, radius), `int16_t width`, then `line_cap cap = line_cap::butt` where the shape has open ends, `line_join join = line_join::miter` and `int16_t miter_limit = 4` where it has corners, then `draw_cache* cache = nullptr` and `const srect16* clip = nullptr`. A line is an `srect16` from (x1, y1) to (x2, y2), as in 2.x, so the rect tools (offset, crop, flip, normalize) apply to it. For example: `line(dst, srect16 line, color, int16_t width, line_cap cap = butt, cache, clip)`, `polyline(dst, const_spath16, color, width, cap, join, miter_limit, cache, clip)`, `polygon(dst, const_spath16, color, width, join, miter_limit, cache, clip)`, `ellipse(dst, srect16, color, width, cache, clip)`, `arc(dst, srect16, color, start_angle, end_angle, width, cap, cache, clip)` and `rounded_rectangle(dst, srect16, color, radius, width, cache, clip)`. Each also has an overload with `const stroke_style&` in place of width, cap, join and miter limit. `stroke_style` has 2.x's fields (width, cap, join, miter limit) plus an optional dash: a view over the caller's array of on/off lengths plus a start offset, copied nowhere. Dashes come only through `stroke_style`. The AA fills and the `fast_*` family follow the same order (color right after the geometry, as in 2.x `aa_filled_arc` and `aa_filled_rounded_rectangle`; clip last), and every routine has a `rect16`/`point16` overload beside its signed one, as in 2.x (session 7c). `filled_polygon` and `filled_path` take a `fill_rule`.
 - **Shape clips (decided and built Dec 18, session 7c; `draw::clip_to` and `shape_clip` in `gfx_draw_raster.hpp`).** Every routine keeps its `const srect16* clip`. Each rasterized draw also gets an overload that takes, in the clip slot, a compound clip object: an optional clip rect plus a clip shape, which is any edge source (a flattened path, a polygon, or a generator such as `rounded_rectangle_edges`) with its `fill_rule`. Something like `draw::clip_to(shape, &rect)`, with the shape's type a template parameter. The rasterizer walks the clip shape's cells alongside the drawn shape's in each band and multiplies the two coverages per pixel, anti-aliased, as SVG `clip-path` does. Edges the two shapes share come out slightly faint (conflation), as in every library that clips this way. **No cost when unused:** calls with a rect or `nullptr` resolve to today's overload and compile to today's code, and the clip code is instantiated only for the shape types actually clipped with. **Per call:** the clip shape is rasterized on each draw, with nothing held between calls; a reusable clip that keeps its cells in the cache can come later behind the same overload if profiling asks for it. Only rasterized draws take shape clips. Images clip by being a texture paint over a shape, and text by being flattened and rasterized; the `fast_*` family keeps rect clips only.
 - **Matrix parameter on the rasterized draws (decided Dec 18, session 7c; replaces "no matrix parameter").** Every rasterized draw (`rasterize`, `filled_polygon`, `filled_ellipse`, `filled_arc`, `filled_rounded_rectangle`, and strokes when they land) has overloads taking a transform after the color, shape parameters and fill rule, before the cache and clip. The transform is `matrix` (16.16 fixed point, whole degrees), `matrixr` (float, angles in radians as in 2.x; each vertex is mapped in float straight to the rasterizer's 24.8 coordinates, so its precision survives a big scale-down, and only vertices pay for the float math, never pixels) or `identity_matrix`. `matrix::identity` and `matrixr::identity` are static fields of type `identity_matrix`, so passing one compiles to the plain draw (each overload forwards to it); a `matrix` that equals identity at runtime takes the plain path after one check. **The matrix moves the drawn shape only (revised Dec 18, session 7c, for SVG):** a clip rect and a clip shape both stay in destination coordinates, since an SVG `clip-path` has its own coordinate system. A clip shape is placed with its own matrix through `draw::transform(shape, m)`, a public edge-source wrapper (nothing stored; `matrix::identity` returns the shape itself). Gradients and textures carry their own transforms too, independent of the shape's. The `fast_*` family takes no matrix. `transform_in_place(matrix)` on paths stays, for transforming points ahead of time.
@@ -407,47 +404,38 @@ There is no fixed intermediate pixel format: `vector_pixel` (BGRA) goes away. Ev
   - `fill-opacity` and `stroke-opacity` fold into the paint's alpha. **Group `opacity` belongs to the SVG renderer (parked, session 7c):** fading each shape's color would show overlaps inside the group darker, so the group is drawn into a temporary bitmap with alpha (only as big as the group's bounds) and composited once with `draw::copy`'s opacity overloads (done, session 7c). A group with one shape can fold its opacity into the paint instead, which is exact. The memory for layers is the open question on small parts.
   - Matrix precision (done, session 7c): `matrixr` maps vertices in float, so a large `viewBox` scaled down keeps its precision (a 30000x20000 shape scaled by 0.0032 lands within a pixel's worth of coverage; through 16.16 it grows about 0.14% per axis).
 
-## Paths and curve flattening
+## Geometry: paths and curves {#paths}
 
-The rasterizer only understands straight edges, so curves become many short lines before they reach it. That conversion is called *flattening*. Your measure-then-execute idea is the right shape for doing it without allocation.
+The rasterizer only understands straight edges, so curves become many short lines before they reach it. That conversion is called *flattening*. gfx3 does it as the rasterizer walks the shape, so nothing flattened is ever stored.
 
-### The two kinds of path
+### What a geometry is (built Dec 19, session 8, `gfx_geometry.hpp`)
 
-- **A command path** is what SVG, TVG, TrueType and hand-written drawing code produce: “move to here, line to there, cubic curve through these two control points to that point, close”. A quad takes 2 points and a cubic takes 3. An arc takes its own parameters, and it is converted to cubics when it is recorded.
-- **A flattened path** is what the rasterizer eats: one or more contours, each just a series of `pointf`. That is exactly `pathf`. Several contours are needed for shapes with holes, like the letter “O” or a donut.
-
-### How it works with no heap
-
-1. `path_builder` records commands into storage you hand it. Each command’s size is known up front (a cubic is one tag byte plus 3 points), so `path_builder::size_for(commands, points)` is exact, and a static buffer works.
-2. `measure(tolerance, &point_count, &contour_count)` walks the commands and works out how many line segments each curve needs at that tolerance. Tolerance is the maximum allowed distance between the curve and its straight-line approximation, for example 0.25 px. Curves that bend more get more points.
-3. `flatten(tolerance, points, point_capacity, contours, contour_capacity)` runs the same calculation again and writes the points, plus one `path_contour` (first point, count, open or closed) per subpath. It returns a `flattened_path` view over those arrays, or `out_of_memory` if the capacity was too small. Because it uses the same math as `measure`, the counts always match.
-4. The `flattened_path` goes to `draw::path` or `draw::filled_path`. Any single contour of it can also be taken out as a `const_pathf` and passed to `polygon`, `filled_polygon` or `polyline`.
+- **One object records the shape and is the edge source.** It isn't called a path, so it isn't confused with `pathx` and its views, which it doesn't build. It works with `draw::rasterize`, `draw::clip_to` and `draw::transform` directly.
+- **Commands:** `move_to`, `line_to`, `horizontal_line_to`, `vertical_line_to`, `quad_to`, `smooth_quad_to`, `cubic_to`, `smooth_cubic_to`, `arc_to` and `close`, as in SVG and gfx2's canvas. Each takes its coordinates as separate values, then `bool absolute = true`; false makes the command relative, as SVG's lowercase commands are. The smooth forms reflect the last control point.
+- **Shapes:** `rectangle` (x, y, width, height, rx, ry), `circle`, `ellipse`, `line`, `polyline` and `polygon`, as in SVG's basic shapes. Each stands alone: it ends the open subpath and doesn't move the current point. Circles, ellipses and rounded rectangles are stored as themselves and drawn with the same chords as `filled_ellipse` and `filled_rounded_rectangle`, so they match those pixel for pixel.
+- **An SVG parser hands it what it reads.** It doesn't parse anything itself. SVG's "auto" radius on rect stays the parser's to resolve.
+- **Arcs** become cubics when recorded: 90 degree pieces, or 45 past 448 pixels of radius, so a piece stays within the 1/8 pixel tolerance. Radii too small are scaled up, a zero radius is a line, and equal ends add nothing, all as SVG says.
+- **Types:** `basic_geometry<Coord>`, where `Coord` is a signed `gfx::math::fixed` or `float`. `geometry` (24.8, int32), `geometry16` (12.4, int16, within +-2047 px) and `geometryr` (float, compiled out by `GFX_NO_FLOATING_POINT`). Arguments convert from integers, any `math::fixed`, and floats when floats are on. Everything is drawn in 24.8.
+- **Memory:** like `draw_cache`: a caller buffer, an allocator with an optional limit, or a buffer first and then an allocator. A command that doesn't fit fails with `out_of_memory` and leaves the geometry as it was. A command costs one value per coordinate plus one for its tag (a cubic is 7 values: 28 bytes in `geometry`, 14 in `geometry16`).
+- **Flattening:** at most 1/8 pixel off the curve by default (`tolerance()` changes it), 1 to 256 lines per curve, chosen from the curve's second differences, and more under a matrix that stretches it. Points are evaluated with Horner's rule in 32-bit fixed point, and `t` steps exactly, so every walk emits the same edges.
+- **Bands:** the rasterizer's band tells a geometry which rows it is collecting, and a curve or shape wholly above or below them isn't flattened at all.
 
 ```cpp
-uint8_t cmd_buf[256];
-path_builder pb(cmd_buf, sizeof(cmd_buf));
-pb.move_to({10, 10});
-pb.cubic_to({40, 0}, {60, 40}, {90, 10});
-pb.line_to({90, 60});
-pb.close();
-
-size_t npts, ncont;
-pb.measure(0.25f, &npts, &ncont);
-pointf pts[64];          // or from an arena, sized by npts
-path_contour conts[4];   // or sized by ncont
-flattened_path fp;
-pb.flatten(0.25f, pts, 64, conts, 4, &fp);
-draw::filled_path(bmp, fp, fill_rule::non_zero, color<rgb_pixel<16>>::purple);
-draw::path(bmp, fp, stroke_style{1.5f}, color<rgb_pixel<16>>::black);
+uint8_t buf[256];
+geometry g(buf, sizeof(buf));
+g.move_to(10, 10);
+g.cubic_to(40, 0, 60, 40, 90, 10);
+g.arc_to(20, 20, 0, false, true, 90, 60);
+g.line_to(-80, 0, false);  // relative
+g.close();
+draw::rasterize(bmp, g, color<rgb_pixel<16>>::purple, fill_rule::non_zero, &cache);
 ```
 
-### Convenience overloads
+### Still to come
 
-Two-pass code is tedious for everyday drawing, so ` path and  ``filled_path` also accept a `const path_builder&` directly. They measure it, flatten it into the cache, and then stroke or fill. With no cache, they flatten in bands from a stack buffer. To transform a path, call `path_builder::transform_in_place(matrix)` first. It rewrites the recorded points, including curve control points, which is exact for affine transforms.
-
-### Precision
-
-Flattening runs in float, because the commands are floats. That is allowed, since it happens before `draw_common`. The flattened points are converted to 24.8 fixed point when they enter the rasterizer. Text and TrueType skip the float step: glyph outlines are integer font units, so they flatten straight to fixed point.
+- Strokes of a geometry (with the stroke phase): open subpaths, caps and joins. Ellipses and rounded rectangles emit their chords in quadrant order today, which a stroke can't use, so they'll need a contour-order walk.
+- Text: glyph outlines are quads and cubics, so the TrueType decoder can feed a geometry.
+- Getting the flattened points out into caller arrays, if something needs them.
 
 ## TrueType and retiring plutovg
 
@@ -468,12 +456,12 @@ Yes: stb\_truetype can be cut down to a TTF/OTF decoder. Both callers already us
 | `plutovg-ft-raster.cpp` | Not ported: gfx3's rasterizer was written fresh (`gfx_draw_raster.hpp`, see Draw architecture) |
 | `plutovg-ft-stroker.cpp` | Not ported: strokes are emitted as pieces (see Strokes) |
 | `plutovg-ft-math.cpp` | Kept as fixed-point math helpers (trigonometry, vector length) |
-| `plutovg-path.cpp` | Its arc-to-cubic and rounded-rectangle math moves into `path_builder` |
+| `plutovg-path.cpp` | Not ported: `geometry` has its own arc-to-cubic (fixed point and float) and stores rounded rectangles as themselves |
 | `plutovg-matrix.cpp` | Becomes `gfx::matrix` (16.16) and `gfx::matrixr` (float) in `gfx_matrix.hpp`, with 2.x's API (`create_*` factories, operations with `_in_place` variants, `invert`, `map*`, fit helpers) and `identity` as a static field. Taken by the rasterized draws, by `transform_in_place` on paths, and later for gradient and texture placement |
 | `plutovg-paint.cpp`, `plutovg-blend.cpp` | Replaced by gfx3 paint and composite. The gradient spread logic is reused |
 | `plutovg-canvas.cpp`, `plutovg-rasterize.cpp`, `plutovg-font.cpp`, `gfx_canvas*.cpp` | Removed |
 
-SVG and TVG rendering (`gfx_svg.cpp`, `gfx_tvg.cpp`) are rewritten later as clients of `path_builder` and the float draw overloads, and they bring back the htcw\_data and htcw\_ml dependencies.
+SVG and TVG rendering (`gfx_svg.cpp`, `gfx_tvg.cpp`) are rewritten later as clients of `geometry` and the float draw overloads, and they bring back the htcw\_data and htcw\_ml dependencies.
 
 There shouldn't be anything left of plutovg in 3. All of the functionality will have been subsumed by the new engine
 
@@ -499,7 +487,7 @@ Each phase ends with green tests in `gfx3_test` on your Windows machine and on L
    - **PROGMEM (done, session 5).** Flash-aware bitmaps, palettes, paths and `progmem_stream`; gfx's tables in flash; 32-bit offsets and far flash on AVR. Tested under `GFX3_TEST_PROGMEM_EMULATE` and on an ATmega1284 in simavr (`test_avr/`).
 4. **Common rasterizer and solid paint (done, sessions 6 and 7b).** A fresh 24.8 cell raster, `draw::rasterize` over edge sources, span output, the compositor with fast paths, and banding under a deliberately tiny cache. *Exit (met):* `filled_polygon` with non-zero and even-odd fill, holes (a two-contour edge source in the tests), and identical output from caches of 16 bytes to unlimited. The ellipse, pie-wedge and rounded-rectangle generators landed in session 7b (`gfx_draw_shapes.hpp`): edges generated on demand from one mirrored chord grid, (pi/2)·sqrt(r) chords per quarter, 32-bit, with `draw::filled_ellipse`, `filled_arc` and `filled_rounded_rectangle`.
 5. Anti-aliased integer overloads on the common pipeline, strokes as pieces. Exit: reference-image tests in gfx3\_test, and each routine at or above its 2.x `aa_` timing in gfx\_bench.
-6. `path_builder`, flattening and the float overloads. Includes dashes, joins, caps and the fixed-point matrix.
+6. **Geometry (fills done, session 8):** `geometry`, `geometry16` and `geometryr`, with SVG's commands and shapes, as edge sources. Still to come: strokes of a geometry (with dashes, joins and caps) and the float overloads of the named shapes.
 7. Gradients and textures in `gfx_draw_paint`, usable by every anti-aliased routine.
 8. **Fonts.** The `ttf_decoder` cut-down of stb\_truetype, `tt_font` on the common rasterizer, then the win/vlw fonts and text layout. Fonts read through streams, so a font in flash works on AVR through `progmem_stream` (see the htcw_io notes: fix its 64 KB limits and move text encoding there first).
 9. Images and vector documents. PNG and JPG ported, then SVG and TVG as clients of the float overloads.

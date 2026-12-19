@@ -124,6 +124,47 @@ bool raster_quad_chords(Sink& sink, const int32_t* cx, const int32_t* cy, int32_
            sink.line(cx[2] - dx0, cy[2] - dy0, cx[2] - dx1, cy[2] - dy1) &&  // 180..270
            sink.line(cx[3] + dx1, cy[3] - dy1, cx[3] + dx0, cy[3] - dy0);    // 270..360
 }
+// Emits the chords of first-quadrant grid steps 0..n around four centers
+// (one per quadrant, as raster_quad_chords). false if the sink stopped.
+template <typename Sink>
+bool raster_emit_grid(Sink& sink, const int32_t* cx, const int32_t* cy, int32_t rx, int32_t ry, int n) {
+    int32_t c, s;
+    raster_grid_unit(0, n, &c, &s);
+    int32_t dx0 = raster_mul_q15(rx, c), dy0 = raster_mul_q15(ry, s);
+    for (int j = 1; j <= n; ++j) {
+        raster_grid_unit(j, n, &c, &s);
+        const int32_t dx1 = raster_mul_q15(rx, c), dy1 = raster_mul_q15(ry, s);
+        if (!raster_quad_chords(sink, cx, cy, dx0, dy0, dx1, dy1)) return false;
+        dx0 = dx1;
+        dy0 = dy1;
+    }
+    return true;
+}
+// Emits an ellipse with center (cx, cy) and radii (rx, ry), all 24.8 (radii
+// at most 2^23), with n chords per quarter. Shared by ellipse_edges and
+// gfx::geometry. false if the sink stopped.
+template <typename Sink>
+bool raster_emit_ellipse(Sink& sink, int32_t cx, int32_t cy, int32_t rx, int32_t ry, int n) {
+    const int32_t xs[4] = {cx, cx, cx, cx}, ys[4] = {cy, cy, cy, cy};
+    return raster_emit_grid(sink, xs, ys, rx, ry, n);
+}
+// Emits a rounded rectangle with outer corners (x1, y1) and (x2, y2), x1 <=
+// x2, y1 <= y2, and corner radii (rx, ry) already clamped to half the size
+// (both 0 for square corners), all 24.8, with n chords per corner. Shared by
+// rounded_rectangle_edges and gfx::geometry. false if the sink stopped.
+template <typename Sink>
+bool raster_emit_rounded_rectangle(Sink& sink, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t rx, int32_t ry, int n) {
+    // the sides (horizontal ones carry no cover, but keep the contour whole)
+    if (!sink.line(x1 + rx, y1, x2 - rx, y1) || !sink.line(x2, y1 + ry, x2, y2 - ry) || !sink.line(x2 - rx, y2, x1 + rx, y2) ||
+        !sink.line(x1, y2 - ry, x1, y1 + ry)) {
+        return false;
+    }
+    if (rx == 0) return true;
+    // corner centers: bottom right, bottom left, top left, top right
+    const int32_t cx[4] = {x2 - rx, x1 + rx, x1 + rx, x2 - rx};
+    const int32_t cy[4] = {y2 - ry, y2 - ry, y1 + ry, y1 + ry};
+    return raster_emit_grid(sink, cx, cy, rx, ry, n);
+}
 }  // namespace helpers
 
 /// The edges of a filled ellipse inscribed in a pixel rectangle, for
@@ -163,17 +204,7 @@ class ellipse_edges final {
     /// edges come in quadrant order, not around the contour.
     template <typename Sink>
     void edges(Sink& sink) const {
-        const int32_t cx[4] = {m_cx, m_cx, m_cx, m_cx}, cy[4] = {m_cy, m_cy, m_cy, m_cy};
-        int32_t c, s;
-        helpers::raster_grid_unit(0, m_n, &c, &s);
-        int32_t dx0 = helpers::raster_mul_q15(m_rx, c), dy0 = helpers::raster_mul_q15(m_ry, s);
-        for (int j = 1; j <= m_n; ++j) {
-            helpers::raster_grid_unit(j, m_n, &c, &s);
-            const int32_t dx1 = helpers::raster_mul_q15(m_rx, c), dy1 = helpers::raster_mul_q15(m_ry, s);
-            if (!helpers::raster_quad_chords(sink, cx, cy, dx0, dy0, dx1, dy1)) return;
-            dx0 = dx1;
-            dy0 = dy1;
-        }
+        helpers::raster_emit_ellipse(sink, m_cx, m_cy, m_rx, m_ry, m_n);
     }
 };
 
@@ -309,25 +340,7 @@ class rounded_rectangle_edges final {
     /// chord mirrored into all four).
     template <typename Sink>
     void edges(Sink& sink) const {
-        // the sides (horizontal ones carry no cover, but keep the contour whole)
-        if (!sink.line(m_x1 + m_rx, m_y1, m_x2 - m_rx, m_y1) || !sink.line(m_x2, m_y1 + m_ry, m_x2, m_y2 - m_ry) ||
-            !sink.line(m_x2 - m_rx, m_y2, m_x1 + m_rx, m_y2) || !sink.line(m_x1, m_y2 - m_ry, m_x1, m_y1 + m_ry)) {
-            return;
-        }
-        if (m_rx == 0) return;
-        // corner centers: bottom right, bottom left, top left, top right
-        const int32_t cx[4] = {m_x2 - m_rx, m_x1 + m_rx, m_x1 + m_rx, m_x2 - m_rx};
-        const int32_t cy[4] = {m_y2 - m_ry, m_y2 - m_ry, m_y1 + m_ry, m_y1 + m_ry};
-        int32_t c, s;
-        helpers::raster_grid_unit(0, m_n, &c, &s);
-        int32_t dx0 = helpers::raster_mul_q15(m_rx, c), dy0 = helpers::raster_mul_q15(m_ry, s);
-        for (int j = 1; j <= m_n; ++j) {
-            helpers::raster_grid_unit(j, m_n, &c, &s);
-            const int32_t dx1 = helpers::raster_mul_q15(m_rx, c), dy1 = helpers::raster_mul_q15(m_ry, s);
-            if (!helpers::raster_quad_chords(sink, cx, cy, dx0, dy0, dx1, dy1)) return;
-            dx0 = dx1;
-            dy0 = dy1;
-        }
+        helpers::raster_emit_rounded_rectangle(sink, m_x1, m_y1, m_x2, m_y2, m_rx, m_ry, m_n);
     }
 };
 

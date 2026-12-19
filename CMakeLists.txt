@@ -24,6 +24,7 @@ add_executable(gfx3_test
     src/test_draw_raster.cpp
     src/test_draw_shapes.cpp
     src/test_matrix.cpp
+    src/test_geometry.cpp
 )
 
 if(MSVC)
