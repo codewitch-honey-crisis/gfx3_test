@@ -68,14 +68,15 @@ namespace gfx {
     /// @brief Provides facilities for laying out text
     class text_layout {
          text_layout_cache& m_cache;
+    public:
+        virtual uint16_t tab_stops() const = 0; // not sure about this, also if you want to support things like form feed, backspace and page feed etc be my guest
          /// @brief Advances the cursor to the next position
          /// @param info The information about the text and the font
          /// @param bounds The bounding box of layout on the draw destination
          /// @param position The position in bytes within the text (codepoints is cleaner but i think slower)
          /// @param in_out_x The position of the x coord, in = current, out = next = supports subpixels
          /// @param in_out_y The position of the y coord, in = current, out = next = supports subpixels
-         /// @return true if there's more room to advance, otherwise false 
-         // TODO: return might be true if advanced, otherwise false (subtle difference)
+         /// @return true if there's more room to advance, otherwise false // TODO: return might be true if advanced, otherwise false (subtle difference)
          virtual bool advance(const text_info* info, const srect16& bounds, unsigned int position, math::fixed24_8* in_out_x, math::fixed24_8* in_out_y) = 0;
          // look at gfx2's text layouting for an example. i think it's in gfx_font. it doesn't do justification or anything tho
     };
