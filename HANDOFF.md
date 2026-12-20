@@ -8,7 +8,7 @@ We need more complete benchmarks now. we're not benching gfx2 canvas with textur
 
 Redo all the comments to use doxygen style /// markup such as `@brief`, `@param`, `@return` etc, and make sure public apis have doc comments
 
-Take a look at the todos, in the files changed in the latest commit. also see anywhere for // TODOs (remove the todo comments when finished with the associated thing)
+Take a look at the proposals also see anywhere for // TODOs (remove the todo comments when finished with the associated thing)
 
 Nothing is nailed down in the new code. It's all proposal and may need significant adjustments. It's intended as a kind of direction.
 
