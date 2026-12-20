@@ -1,5 +1,6 @@
 #ifndef GFX_DRAW_FAST_HPP
 #define GFX_DRAW_FAST_HPP
+
 /// @file gfx_draw_fast.hpp
 /// draw::fast_* : aliased (hard-edged), integer-only drawing.
 ///
@@ -1225,6 +1226,11 @@ gfx_result fast_filled_polygon(Destination& destination, progmem_spath16 path, P
     return helpers::fast_filled_polygon(destination, path, color, rule, clip);
 }
 #endif
+//#include "gfx_text.hpp"
+//#include "gfx_font.hpp"
+// not entirely sure about the sig, but something like this
+//template <typename Destination, typename PixelType>
+//gfx_result fast_text(Destination& destination, const srect16& bounds, text_info& info, text_layout& layout, uint8_t rotation, PixelType color, font_glyph_cache* font_cache = nullptr, const srect16* clip = nullptr)
 }  // namespace draw
 }  // namespace gfx
 #endif

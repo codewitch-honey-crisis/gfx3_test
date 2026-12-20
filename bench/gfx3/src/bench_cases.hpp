@@ -417,17 +417,17 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
              [](bmp_t& b, draw_cache* c) {
                  const bitmap<px_t> t = paint_texture();
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194),
-                                                       texture(t, matrix::create_rotate(30, spoint16(16, 16)), spread_method::repeat, texture_sampler::bilinear), int16_t(24), c);
+                                                       texture(t, matrix::create_rotate(30, spoint16(16, 16)), spread_method::repeat, resample_mode::bilinear), int16_t(24), c);
              }},
             {"paint stretch 32x32 to 200x150 bicubic",
              [](bmp_t& b, draw_cache* c) {
                  const bitmap<px_t> t = paint_texture();
-                 return draw::stretch(b, srect16(60, 45, 259, 194), t, texture_sampler::bicubic, c);
+                 return draw::stretch(b, srect16(60, 45, 259, 194), t, resample_mode::bicubic, c);
              }},
             {"paint stretch 32x32 to 200x150 bilinear",
              [](bmp_t& b, draw_cache* c) {
                  const bitmap<px_t> t = paint_texture();
-                 return draw::stretch(b, srect16(60, 45, 259, 194), t, texture_sampler::bilinear, c);
+                 return draw::stretch(b, srect16(60, 45, 259, 194), t, resample_mode::bilinear, c);
              }},
             {"stroke circle r100 w3", [](bmp_t& b, draw_cache* c) { return draw::ellipse(b, srect16(60, 20, 259, 219), k_ink, 3, c); }},
             {"stroke polyline 32pt w3 dashed 8 4",

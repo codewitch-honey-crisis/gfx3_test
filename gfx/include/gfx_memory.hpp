@@ -18,6 +18,15 @@
 #include "gfx_core.hpp"
 
 namespace gfx {
+// TODO: add caps to allocators. we can use them in routines like font caches so we know when we can/have to recycle old memory vs freeing it.
+struct allocator_caps final {
+    int free : 1;
+    int fixed_size : 1; // can only grow to a fixed amount
+    int reallocate_recent : 1;
+    int reallocate_any : 1;
+};
+// TODO: add an allocator wrapper like stats_allocator that can gather valuable data for performance optimizing
+
 /// The alignment the standard heap (malloc) guarantees: C's max_align_t.
 /// Define GFX_MAX_ALIGN to set it on a toolchain whose <stddef.h> lacks
 /// max_align_t.
@@ -31,6 +40,7 @@ constexpr size_t max_align = alignof(::max_align_t);
 #endif
 
 namespace helpers {
+// TODO: move these to gfx_math
 // true if a is a power of two (and not zero)
 constexpr bool is_pow2(size_t a) { return a != 0 && (a & (a - 1)) == 0; }
 // p rounded up to align (a power of two); 0 if that overflows

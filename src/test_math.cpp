@@ -111,7 +111,7 @@ TEST(math_fixed_type) {
     const f8 d(f16::from_raw(0x18080));
     CHECK(d.raw == 0x181);
     CHECK(f16(d).raw == 0x18100);
-    CHECK(math::ufixed16(math::fixed<int64_t, 20>(1)).raw == 65536u);
+    CHECK(math::ufixed16_16(math::fixed<int64_t, 20>(1)).raw == 65536u);
 #ifndef GFX_NO_FLOATING_POINT
     CHECK(f16(1.25f).raw == 0x14000 && f16(-0.5f).to_float() == -0.5f);
 #endif

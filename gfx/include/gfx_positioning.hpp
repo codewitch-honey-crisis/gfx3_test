@@ -729,5 +729,6 @@ inline constexpr sizex<float> sizex<float>::zero{float(0), float(0)};
 template <>
 inline constexpr sizex<float> sizex<float>::max_{helpers::pos_limits<float>::max, helpers::pos_limits<float>::max};
 #endif
+
 }  // namespace gfx
 #endif

@@ -40,8 +40,8 @@ void save(const char* name, const cbmp& b) {
     });
 }
 // stop offsets in fixed point, so the tests build without floats too
-const math::ufixed16 half_way = math::ufixed16::from_raw(32768);
-const math::ufixed16 three_tenths = math::ufixed16::from_raw(19661);
+const math::ufixed16_16 half_way = math::ufixed16_16::from_raw(32768);
+const math::ufixed16_16 three_tenths = math::ufixed16_16::from_raw(19661);
 int iabs(int v) { return v < 0 ? -v : v; }
 // a test pattern: every pixel different along x and y
 using pbmp = static_bitmap<gray, 16, 12>;
@@ -347,10 +347,10 @@ TEST(paint_samplers) {
         for (int x = 0; x < 16; ++x) {
             gray n, l, c, want;
             (void)p.point(point16(uint16_t(x), uint16_t(y)), &want);
-            CHECK(sample(p, x * 65536 / 65536 * 1, y, &n, texture_sampler::nearest) == gfx_result::success);  // integers are corners
-            CHECK(sample(p, math::fixed16_16::from_raw(x * 65536 + 32768), math::fixed16_16::from_raw(y * 65536 + 32768), &l, texture_sampler::bilinear) ==
+            CHECK(sample(p, x * 65536 / 65536 * 1, y, &n, resample_mode::nearest) == gfx_result::success);  // integers are corners
+            CHECK(sample(p, math::fixed16_16::from_raw(x * 65536 + 32768), math::fixed16_16::from_raw(y * 65536 + 32768), &l, resample_mode::bilinear) ==
                   gfx_result::success);
-            CHECK(sample(p, math::fixed24_8::from_raw(x * 256 + 128), math::fixed24_8::from_raw(y * 256 + 128), &c, texture_sampler::bicubic) ==
+            CHECK(sample(p, math::fixed24_8::from_raw(x * 256 + 128), math::fixed24_8::from_raw(y * 256 + 128), &c, resample_mode::bicubic) ==
                   gfx_result::success);
             CHECK(n == want);
             CHECK(l == want);
@@ -361,13 +361,13 @@ TEST(paint_samplers) {
     gray m, a0, a1;
     (void)p.point(point16(3, 2), &a0);
     (void)p.point(point16(4, 2), &a1);
-    CHECK(sample(p, 4.0f, 2.5f, &m, texture_sampler::bilinear) == gfx_result::success);
+    CHECK(sample(p, 4.0f, 2.5f, &m, resample_mode::bilinear) == gfx_result::success);
     CHECK(iabs(int(m.channel<0>()) - (int(a0.channel<0>()) + int(a1.channel<0>()) + 1) / 2) <= 1);
 #endif
     // stretched 2x with nearest: each pixel doubled
     static gbmp a;
     clear(a);
-    CHECK(draw::stretch(a, srect16(0, 0, 31, 23), p, texture_sampler::nearest) == gfx_result::success);
+    CHECK(draw::stretch(a, srect16(0, 0, 31, 23), p, resample_mode::nearest) == gfx_result::success);
     bool ok = true;
     for (int y = 0; y < 24; ++y)
         for (int x = 0; x < 32; ++x) {
@@ -378,7 +378,7 @@ TEST(paint_samplers) {
     CHECK(ok);
     // 2x bilinear and bicubic stay within the source's range, and match
     // nearest-of-pixel at the 2x grid's anchors within rounding
-    for (texture_sampler sm : {texture_sampler::bilinear, texture_sampler::bicubic, texture_sampler::automatic}) {
+    for (resample_mode sm : {resample_mode::bilinear, resample_mode::bicubic, resample_mode::automatic}) {
         clear(a);
         CHECK(draw::stretch(a, srect16(0, 0, 63, 47), p, sm) == gfx_result::success);
         // monotonic along rows, as the pattern is
@@ -388,7 +388,7 @@ TEST(paint_samplers) {
     // shrinking by 2 with bilinear: the mean of 2x2 blocks
     static static_bitmap<gray, 8, 6> small;
     small.fill(small.bounds(), black);
-    CHECK(draw::stretch(small, srect16(0, 0, 7, 5), p, texture_sampler::bilinear) == gfx_result::success);
+    CHECK(draw::stretch(small, srect16(0, 0, 7, 5), p, resample_mode::bilinear) == gfx_result::success);
     for (int y = 0; y < 6; ++y)
         for (int x = 0; x < 8; ++x) {
             gray o, q00, q11;

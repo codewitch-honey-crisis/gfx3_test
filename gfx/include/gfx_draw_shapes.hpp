@@ -167,6 +167,8 @@ bool raster_emit_rounded_rectangle(Sink& sink, int32_t x1, int32_t y1, int32_t x
 }
 }  // namespace helpers
 
+// TODO: text_edges i think? 
+
 /// The edges of a filled ellipse inscribed in a pixel rectangle, for
 /// draw::rasterize(). The curve runs through the rectangle's outer pixel
 /// corners. Edges are generated on each walk; nothing is stored.

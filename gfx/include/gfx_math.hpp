@@ -505,7 +505,7 @@ using fixed16_16 = fixed<int32_t, 16>;
 /// 24.8, signed: the precision of subpixel geometry.
 using fixed24_8 = fixed<int32_t, 8>;
 /// Q16 unsigned: 0..65536 is 0..1, the intermediate of color conversion.
-using ufixed16 = fixed<uint32_t, 16>;
+using ufixed16_16 = fixed<uint32_t, 16>;
 }  // namespace math
 }  // namespace gfx
 #endif

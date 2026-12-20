@@ -77,12 +77,12 @@ static bool draw_case(int k, bitmap<rgb16>& b, draw_cache* c) {
             const progmem_bitmap<rgb16> t(size16(4, 4), (const uint8_t*)ptex);
 #endif
             const matrix place = matrix::create_scale(math::fixed16_16(5), math::fixed16_16(5)).rotate(20);
-            return draw::filled_ellipse(b, srect16(2, 2, 61, 45), texture(t, place, spread_method::reflect, texture_sampler::bilinear), c) ==
+            return draw::filled_ellipse(b, srect16(2, 2, 61, 45), texture(t, place, spread_method::reflect, resample_mode::bilinear), c) ==
                    gfx_result::success;
         }
         case 5: {
             const bitmap<gsc_pixel<8>> t(size16(8, 6), gray_tex);
-            return draw::stretch(b, srect16(3, 2, 60, 44), t, texture_sampler::bicubic, c) == gfx_result::success;
+            return draw::stretch(b, srect16(3, 2, 60, 44), t, resample_mode::bicubic, c) == gfx_result::success;
         }
         default:
             // a gradient on a polygon fill (strokes are the stroke program's;

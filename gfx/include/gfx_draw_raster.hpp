@@ -2276,6 +2276,7 @@ helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_polygon(Desti
         return helpers::rasterize_xf(destination, helpers::polygon_edges<const_spath16>(path), color, rule, m, cache, clip);
     }
 }
+// TODO: text() // which should take a text info, a matrix, etc like the above. if a raster font is passed to it use the texture facilities or something fast to draw it as raster. it may be worthwhile to do that in some cases, leveraging the font glyph cache even for vector fonts so you don't need to rerasterize the glyphs. obv only works if rotations/size exactly match
 #ifdef GFX_HAS_PROGMEM
 /// The same, for a path over a PROGMEM array.
 template <typename Destination, typename PixelType, typename Transform>

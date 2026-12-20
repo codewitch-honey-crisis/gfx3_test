@@ -37,6 +37,7 @@
 #endif
 #include <htcw_bits.hpp>
 #include <io_stream.hpp>
+#include <io_text_encoding.hpp>
 #ifndef GFX_NO_STL
 #ifdef __has_include
 #if __has_include(<iterator>)
@@ -319,6 +320,11 @@ using const_buffer_stream = io::const_buffer_stream;
 #ifndef IO_NO_FS
 using file_stream = io::file_stream;
 #endif
+// from io::text_XXXXX
+using text_encoding = io::text_encoding;
+using text_encoder = io::text_encoder;
+using text_handle = io::text_handle;
+using text_result = io::text_result;
 
 /// A read-only, seekable stream over bytes in flash (PROGMEM), at
 /// GFX_PROGMEM_ADDRESS(array): the way to feed fonts and images stored in
@@ -414,6 +420,8 @@ enum struct GFX_RESULT_NODISCARD gfx_result {
     unknown_error
 };
 
+// TODO: I'm wondering if this data in spans shouldn't be specified in pixels, and returned from all bitmaps, so it can return things like monochrome and 3-bit
+
 /// A run of mutable pixel memory: a pointer and a length in bytes. Empty
 /// (null data, zero length) when the memory isn't available.
 struct gfx_span final {
@@ -434,7 +442,21 @@ struct gfx_cspan final {
     /// True if the span holds memory.
     constexpr explicit operator bool() const { return cdata != nullptr && length != 0; }
 };
-
+/// The resample mode for stretching, and font interpolation
+enum struct resample_mode {
+    /// Do not resample
+    none = 0, // TODO: this might? not be valid everywhere, and the current code that uses this does not handle it yet. check over any code that uses resample_mode to make sure it handles "none". with font_decoders this gets the nearest native font size
+    /// Nearest when the placement moves by whole pixels, bilinear when
+    /// shrinking, bicubic when enlarging.
+    automatic,
+    /// The nearest source pixel.
+    nearest,
+    /// The four nearest source pixels, weighted by distance.
+    bilinear,
+    /// Sixteen source pixels (Catmull-Rom). Falls back to bilinear when
+    /// shrinking, where it rings without being sharper.
+    bicubic
+};
 #ifdef GFX_HAS_PROGMEM
 /// A run of pixel memory in flash (PROGMEM), read through pgmspace: an
 /// address and a length in bytes. Empty (null, zero length) when the memory

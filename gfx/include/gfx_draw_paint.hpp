@@ -41,19 +41,6 @@ enum struct spread_method {
     /// Nothing is drawn outside (transparent): an image through a shape.
     none
 };
-/// How a texture is resampled when it isn't drawn one to one.
-enum struct texture_sampler {
-    /// Nearest when the placement moves by whole pixels, bilinear when
-    /// shrinking, bicubic when enlarging.
-    automatic = 0,
-    /// The nearest source pixel.
-    nearest,
-    /// The four nearest source pixels, weighted by distance.
-    bilinear,
-    /// Sixteen source pixels (Catmull-Rom). Falls back to bilinear when
-    /// shrinking, where it rings without being sharper.
-    bicubic
-};
 
 namespace helpers {
 // ---------------------------------------------------------------------------
@@ -329,19 +316,19 @@ GFX_FORCE_INLINE int32_t paint_coord_raw(Coord c) {
 }
 }  // namespace helpers
 
-/// Samples a draw source at a point, with any sampler and spread: the same
+/// Samples a draw source at a point, with any interpolation and spread: the same
 /// resampling the textures use, for code of your own (fonts, scalers).
 /// Coordinates are in source pixels, where pixel i covers [i, i + 1) and its
 /// center is i + 0.5; they can be integers, any math::fixed, or floats.
-/// texture_sampler::automatic is bilinear here (there's no scale to judge).
+/// resample_mode::automatic is bilinear here (there's no scale to judge).
 /// @param source the draw source
 /// @param x the horizontal position
 /// @param y the vertical position
 /// @param out_pixel receives the sample, converted to OutPixel (not indexed)
-/// @param sampler how to resample
+/// @param interpolation how to resample
 /// @param spread what lies outside the source
 template <typename Source, typename Coord, typename OutPixel>
-gfx_result sample(const Source& source, Coord x, Coord y, OutPixel* out_pixel, texture_sampler sampler = texture_sampler::bilinear,
+gfx_result sample(const Source& source, Coord x, Coord y, OutPixel* out_pixel, resample_mode interpolation = resample_mode::bilinear,
                   spread_method spread = spread_method::pad) {
     static_assert(is_draw_source_v<Source>, "source must be a draw source (see gfx_target.hpp)");
     static_assert(is_pixel_v<OutPixel> && !OutPixel::is_indexed, "the sample's pixel type must be a non-indexed pixel");
@@ -350,11 +337,11 @@ gfx_result sample(const Source& source, Coord x, Coord y, OutPixel* out_pixel, t
     if (dim.width == 0 || dim.height == 0) return gfx_result::invalid_state;
     const int32_t u = helpers::paint_coord_raw(x), v = helpers::paint_coord_raw(y);
     uint32_t c;
-    switch (sampler) {
-        case texture_sampler::nearest:
+    switch (interpolation) {
+        case resample_mode::nearest:
             c = helpers::paint_sample_nearest(source, u, v, dim.width, dim.height, spread);
             break;
-        case texture_sampler::bicubic:
+        case resample_mode::bicubic:
             c = helpers::paint_sample_bicubic(source, u, v, dim.width, dim.height, spread);
             break;
         default:
@@ -397,41 +384,41 @@ class texture final {
     /// What lies past the source's edges.
     spread_method spread;
     /// How the source is resampled.
-    texture_sampler sampler;
+    resample_mode interpolation;
     /// The paint's opacity, 0 to 255 (SVG's fill-opacity).
     uint8_t opacity;
 
     /// A texture at the shape's origin.
-    texture(const Source& src, spread_method spread_ = spread_method::repeat, texture_sampler sampler_ = texture_sampler::automatic, uint8_t opacity_ = 255)
-        : source(src), placement(matrix::create_translate(math::fixed16_16(0), math::fixed16_16(0))), spread(spread_), sampler(sampler_), opacity(opacity_) {}
+    texture(const Source& src, spread_method spread_ = spread_method::repeat, resample_mode interpolation_mode = resample_mode::automatic, uint8_t opacity_ = 255)
+        : source(src), placement(matrix::create_translate(math::fixed16_16(0), math::fixed16_16(0))), spread(spread_), interpolation(interpolation_mode), opacity(opacity_) {}
     /// A texture whose top left is at offset in the shape's coordinates.
-    texture(const Source& src, spoint16 offset, spread_method spread_ = spread_method::repeat, texture_sampler sampler_ = texture_sampler::automatic,
+    texture(const Source& src, spoint16 offset, spread_method spread_ = spread_method::repeat, resample_mode interpolation_mode = resample_mode::automatic,
             uint8_t opacity_ = 255)
         : source(src),
           placement(matrix::create_translate(math::fixed16_16(offset.x), math::fixed16_16(offset.y))),
           spread(spread_),
-          sampler(sampler_),
+          interpolation(interpolation_mode),
           opacity(opacity_) {}
     /// A texture placed by a matrix (texture pixels to the shape's coordinates).
-    texture(const Source& src, const matrix& placement_, spread_method spread_ = spread_method::repeat, texture_sampler sampler_ = texture_sampler::automatic,
+    texture(const Source& src, const matrix& placement_, spread_method spread_ = spread_method::repeat, resample_mode interpolation_mode = resample_mode::automatic,
             uint8_t opacity_ = 255)
-        : source(src), placement(placement_), spread(spread_), sampler(sampler_), opacity(opacity_) {}
+        : source(src), placement(placement_), spread(spread_), interpolation(interpolation_mode), opacity(opacity_) {}
 #ifndef GFX_NO_FLOATING_POINT
     /// A texture placed by a float matrix (held as 16.16).
     texture(const Source& src, const matrixr& placement_, spread_method spread_ = spread_method::repeat,
-            texture_sampler sampler_ = texture_sampler::automatic, uint8_t opacity_ = 255)
+            resample_mode interpolation_mode = resample_mode::automatic, uint8_t opacity_ = 255)
         : source(src),
           placement(matrix::from_raw(helpers::paint_float_raw(placement_.a), helpers::paint_float_raw(placement_.b), helpers::paint_float_raw(placement_.c),
                                      helpers::paint_float_raw(placement_.d), helpers::paint_float_raw(placement_.e), helpers::paint_float_raw(placement_.f))),
           spread(spread_),
-          sampler(sampler_),
+          interpolation(interpolation_mode),
           opacity(opacity_) {}
 #endif
     /// A texture mapping the source rectangle src_rect onto dst_rect in the
     /// shape's coordinates (pixel corners: the rectangles' outer edges meet).
     texture(const Source& src, const rect16& src_rect, const srect16& dst_rect, spread_method spread_ = spread_method::pad,
-            texture_sampler sampler_ = texture_sampler::automatic, uint8_t opacity_ = 255)
-        : source(src), placement(), spread(spread_), sampler(sampler_), opacity(opacity_) {
+            resample_mode interpolation_mode = resample_mode::automatic, uint8_t opacity_ = 255)
+        : source(src), placement(), spread(spread_), interpolation(interpolation_mode), opacity(opacity_) {
         const srect16 d = dst_rect.normalize();
         const rect16 s = src_rect.normalize();
         const int32_t sw = int32_t(s.width()), sh = int32_t(s.height());
@@ -462,7 +449,7 @@ struct gradient_stop final {
     /// A stop at 0 in the pixel type's default color.
     constexpr gradient_stop() : offset(0), color() {}
     /// A stop at a fixed-point position (0 to 1, clamped).
-    constexpr gradient_stop(math::ufixed16 offset_, PixelType color_) : offset(offset_.raw > 65536u ? 65536u : offset_.raw), color(color_) {}
+    constexpr gradient_stop(math::ufixed16_16 offset_, PixelType color_) : offset(offset_.raw > 65536u ? 65536u : offset_.raw), color(color_) {}
 #ifndef GFX_NO_FLOATING_POINT
     /// A stop at a position from 0 to 1 (clamped).
     constexpr gradient_stop(float offset_, PixelType color_)
@@ -1401,7 +1388,7 @@ class texture_context final {
     paint_mapper m_map;
     int32_t m_w, m_h;
     spread_method m_spread;
-    texture_sampler m_sampler;
+    resample_mode m_sampler;
     uint8_t m_opacity;
     bool m_valid;
     bool m_shift;           // a whole-pixel move: read pixels directly
@@ -1447,7 +1434,7 @@ class texture_context final {
           m_w(t.source.dimensions().width),
           m_h(t.source.dimensions().height),
           m_spread(t.spread),
-          m_sampler(t.sampler),
+          m_sampler(t.interpolation),
           m_opacity(t.opacity),
           m_valid(false),
           m_shift(false),
@@ -1462,14 +1449,14 @@ class texture_context final {
         m_valid = m_w > 0 && m_h > 0 && m_opacity != 0 && paint_inverse(t.placement, m, &inv);
         if (!m_valid) return;
         m_map.set(inv);
-        // a whole-pixel move samples the same with every sampler
+        // a whole-pixel move samples the same with every interpolation
         m_shift = m_map.is_translation() && (m_map.e & 0xFFFF) == 0 && (m_map.f & 0xFFFF) == 0;
         m_dx = m_map.e >> 16;
         m_dy = m_map.f >> 16;
-        if (m_sampler == texture_sampler::automatic) {
-            m_sampler = m_shift ? texture_sampler::nearest : (m_map.max_step() > 65536u ? texture_sampler::bilinear : texture_sampler::bicubic);
-        } else if (m_sampler == texture_sampler::bicubic && m_map.max_step() > 65536u) {
-            m_sampler = texture_sampler::bilinear;  // shrinking: bicubic rings, no sharper
+        if (m_sampler == resample_mode::automatic) {
+            m_sampler = m_shift ? resample_mode::nearest : (m_map.max_step() > 65536u ? resample_mode::bilinear : resample_mode::bicubic);
+        } else if (m_sampler == resample_mode::bicubic && m_map.max_step() > 65536u) {
+            m_sampler = resample_mode::bilinear;  // shrinking: bicubic rings, no sharper
         }
         m_last_c = 0xFFu;
         m_last_w = paint_from_rgba<W>(0);
@@ -1499,10 +1486,10 @@ class texture_context final {
         m_map.at(x, y, &u, &v);
         uint32_t c[GFX_PAINT_CHUNK];
         switch (m_sampler) {
-            case texture_sampler::nearest:
+            case resample_mode::nearest:
                 for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) c[i] = paint_sample_nearest(m_src, u, v, m_w, m_h, m_spread);
                 break;
-            case texture_sampler::bicubic:
+            case resample_mode::bicubic:
                 for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) c[i] = paint_sample_bicubic(m_src, u, v, m_w, m_h, m_spread);
                 break;
             default:
@@ -1554,7 +1541,7 @@ struct paint_context_select<W, texture<Source>, enable_if_t<!is_gradient_v<Sourc
     }
 };
 // a texture over a gradient: the gradient placed by the texture, so it keeps
-// its fast path under any matrix (a texture's spread and sampler don't apply
+// its fast path under any matrix (a texture's spread and interpolation don't apply
 // to a gradient, which has its own spread and needs no resampling)
 template <typename W, typename G>
 struct paint_context_select<W, texture<G>, enable_if_t<is_gradient_v<G>>> {
@@ -1780,10 +1767,10 @@ class any_paint final {
         erased_source<PixelType, PaletteType> source;
         matrix placement;
         spread_method spread;
-        texture_sampler sampler;
+        resample_mode interpolation;
         uint8_t opacity;
         template <typename Source>
-        explicit tex_data(const texture<Source>& t) : source(t.source), placement(t.placement), spread(t.spread), sampler(t.sampler), opacity(t.opacity) {}
+        explicit tex_data(const texture<Source>& t) : source(t.source), placement(t.placement), spread(t.spread), interpolation(t.interpolation), opacity(t.opacity) {}
     };
     kind m_kind;
     union {
@@ -1831,7 +1818,7 @@ class any_paint_context final {
         ctx(conic_tag, const paint_t& p, const Xf& m, draw_cache* c) : conic(p.m_conic, unplaced(), 255, m, c) {}
         template <typename Xf>
         ctx(tex_tag, const paint_t& p, const Xf& m, draw_cache* c)
-            : tex(texture<tsrc>(p.m_tex.source, p.m_tex.placement, p.m_tex.spread, p.m_tex.sampler, p.m_tex.opacity), m, c) {}
+            : tex(texture<tsrc>(p.m_tex.source, p.m_tex.placement, p.m_tex.spread, p.m_tex.interpolation, p.m_tex.opacity), m, c) {}
         ~ctx() {}
     };
     static matrix unplaced() { return matrix::create_translate(math::fixed16_16(0), math::fixed16_16(0)); }
@@ -1905,23 +1892,23 @@ namespace draw {
 ///        outer edges)
 /// @param source the draw source
 /// @param source_rect the part of the source to draw
-/// @param sampler how to resample (automatic: nearest one to one, bilinear
+/// @param interpolation how to resample (automatic: nearest one to one, bilinear
 ///        shrinking, bicubic enlarging)
 /// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip optional clipping rectangle
 template <typename Destination, typename Source>
 gfx_result stretch(Destination& destination, const srect16& destination_rect, const Source& source, const rect16& source_rect,
-                   texture_sampler sampler = texture_sampler::automatic, draw_cache* cache = nullptr, const srect16* clip = nullptr) {
+                   resample_mode interpolation = resample_mode::automatic, draw_cache* cache = nullptr, const srect16* clip = nullptr) {
     const srect16 d = destination_rect.normalize();
-    const texture<Source> t(source, source_rect, d, spread_method::pad, sampler);
+    const texture<Source> t(source, source_rect, d, spread_method::pad, interpolation);
     // the rectangle's outer edges: pixel corners x1 to x2 + 1
     return rasterize(destination, rounded_rectangle_edges(d, ssize16(0, 0)), t, fill_rule::non_zero, cache, clip);
 }
 /// The same, for the whole source.
 template <typename Destination, typename Source>
-gfx_result stretch(Destination& destination, const srect16& destination_rect, const Source& source, texture_sampler sampler = texture_sampler::automatic,
+gfx_result stretch(Destination& destination, const srect16& destination_rect, const Source& source, resample_mode interpolation = resample_mode::automatic,
                    draw_cache* cache = nullptr, const srect16* clip = nullptr) {
-    return stretch(destination, destination_rect, source, source.bounds(), sampler, cache, clip);
+    return stretch(destination, destination_rect, source, source.bounds(), interpolation, cache, clip);
 }
 }  // namespace draw
 }  // namespace gfx

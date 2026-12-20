@@ -118,7 +118,10 @@ struct blend_tag {
     static constexpr bool is565 = mem && P::bit_depth == 16 && P::channels == 3 && channel_at<P, n::R>(5, 11) && channel_at<P, n::G>(6, 5) && channel_at<P, n::B>(5, 0);
     static constexpr bool is888 = mem && P::bit_depth == 24 && P::channels == 3 && channel_at<P, n::R>(8, 16) && channel_at<P, n::G>(8, 8) && channel_at<P, n::B>(8, 0);
     static constexpr bool is8888 = mem && P::bit_depth == 32 && P::channels == 4 && channel_at<P, n::R>(8, 24) && channel_at<P, n::G>(8, 16) && channel_at<P, n::B>(8, 8) && channel_at<P, n::A>(8, 0);
+    // TODO: fast path for monochrome and gray4 (common with e-paper and may be used as font glyphs to save memory)
+    static constexpr bool ismono = mem && P::bit_depth == 1 && P::channels == 1 && channel_at<P, n::L>(1, 0);
     static constexpr bool isgray8 = mem && P::bit_depth == 8 && P::channels == 1 && channel_at<P, n::L>(8, 0);
+    static constexpr bool isgray4 = mem && P::bit_depth == 4 && P::channels == 1 && channel_at<P, n::L>(4, 0);
 
    public:
     using type = conditional_t<is565, blend_rgb565,
@@ -478,6 +481,7 @@ gfx_result blend_row_impl(blend_generic, Destination& dst, int x, int y, int wid
 // destinations blend in rgba and map back to the palette. Anything else goes
 // through point(). Each path caches its last result, so a run over a uniform
 // background blends once.
+// TODO: I want 4 bit and 1 bit *cov handling which will be used as fast paths by draw::icon like gfx v2 does with 8-bit icons. A big reason is font glyph caching, as this can save significant memory and is no loss, on say, 8-gray e-paper or monochrome displays
 template <typename Destination>
 gfx_result blend_row(Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
     static_assert(is_draw_source_v<Destination>, "blending reads the destination: it must be a draw source too");

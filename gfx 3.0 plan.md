@@ -93,7 +93,7 @@ All the arithmetic that isn't specific to one module lives in `gfx::math`, so th
 
 - **Integer helpers:** `clamp`, `abs`, `trunc_div`, `floor_div`, `ceil_div`, `round_div`, `mul_div` (a rounded a·b/c in a wider type) and `isqrt`.
 - **Fixed point on plain integers**, with the fraction bits as a template argument: `fx_one`, `fx_half`, `fx_from_int`, `fx_floor`, `fx_ceil`, `fx_round`, `fx_frac`, `fx_mul`, `fx_div`, `fx_rescale<From, To>`, `fx_lerp` and `fx_sqrt`, plus the float conversions (compiled out by `GFX_NO_FLOATING_POINT`). The pixel conversions and the fast draws use these.
-- **`fixed<T, Frac>`**, a value type built on those functions, with operators and explicit conversions between precisions. Aliases: `fixed16_16`, `fixed24_8` and `ufixed16`. It is meant for the anti-aliased overloads and public geometry.
+- **`fixed<T, Frac>`**, a value type built on those functions, with operators and explicit conversions between precisions. Aliases: `fixed16_16`, `fixed24_8` and `ufixed16_16`. It is meant for the anti-aliased overloads and public geometry.
 - **Trig in whole degrees:** `sin_deg` and `cos_deg`, scaled by 32767. They use the 2.x/LVGL table, stored once as an inline variable.
 - **Rounding is chosen for code size.** Fixed-point results round halves up with one add and a shift, and have no sign branch. Integer division rounds halves away from zero.
 - **No 64-bit divides on the hot paths.** They are a slow library call on ESP32 and other 32-bit MCUs.

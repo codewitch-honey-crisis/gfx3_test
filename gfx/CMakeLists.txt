@@ -7,9 +7,9 @@ include(FetchContent)
 # htcw_io brings in htcw_bits (1.4.7) on its own
 FetchContent_Declare(htcw_io
     GIT_REPOSITORY https://github.com/codewitch-honey-crisis/htcw_io.git
-    GIT_TAG 1.4.9
+    GIT_TAG 2.0.0
     GIT_SHALLOW ON
-    FIND_PACKAGE_ARGS 1.4.9
+    FIND_PACKAGE_ARGS 2.0.0
 )
 FetchContent_MakeAvailable(htcw_io)
 
