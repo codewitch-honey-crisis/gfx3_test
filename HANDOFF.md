@@ -40,7 +40,11 @@ What the cloud workspace allowed in session 5:
 | 5 AA strokes | Done (session 9): `gfx_draw_stroke.hpp`. `line`, `polyline`, `polygon`, `rectangle`, `ellipse`, `arc`, `rounded_rectangle`, `path` (a geometry), with caps, joins, miter limits and dashes, plus `filled_path` and `draw::stroke()`. See Session 9. |
 | 6 Geometry | Done: fills (session 8) and strokes (session 9). The float overloads of the named shapes are still to come. |
 | 7 Paints | Done (session 12): `gfx_draw_paint.hpp`. Textures, gradients (linear, radial with SVG's focal form, conic), `solid_paint`, `any_paint`, gradient sources, `draw::stretch`. See Session 12. |
+
+Paints are basically done but i noticed in gfx_draw_paint.hpp you are converting to rgba_pixel<32>. In draw_common you'll note we go through great lengths to convert in-place rather than to a fixed pixel format, at least for common ones like rgb565 (hopefully both endians, if not, add them for common paths)
+
 | 8+ Fonts, images | Not started. |
+
 | Rasterizer perf (session 11) | Thin strokes reach 2.x `aa_` with a cache (the polyline 1.3-1.5x, Espmon's graph 1.2-4.3x); no-cache wide strokes and tiny shapes still lose. See Session 11. |
 | Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop, ESP32 and ESP8266 (ESP-01, sram group only), with collatable CSV. The user considers perf good for now (end of session 5). |
 
