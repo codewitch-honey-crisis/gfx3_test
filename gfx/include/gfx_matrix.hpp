@@ -35,12 +35,7 @@ namespace helpers {
 // floor(a * b / 65536) for 16.16 raws (or a 16.16 raw times a 24.8 value, for
 // a 24.8 result), in 32-bit: both are split into 16-bit halves, and the sum
 // is taken mod 2^32, which is exact whenever the true result fits
-GFX_FORCE_INLINE int32_t fx16_mul(int32_t a, int32_t b) {
-    const uint32_t al = uint32_t(a) & 0xFFFFu, bl = uint32_t(b) & 0xFFFFu;
-    const uint32_t ah = uint32_t(a >> 16), bh = uint32_t(b >> 16);
-    const uint32_t r = ((ah * bh) << 16) + ah * bl + al * bh + ((al * bl) >> 16);
-    return int32_t(r);
-}
+GFX_FORCE_INLINE int32_t fx16_mul(int32_t a, int32_t b) { return math::mul16(a, b); }
 // a Q15 trig value (32767 = 1.0) as a 16.16 raw, with 32767 exactly 1.0
 GFX_FORCE_INLINE int32_t q15_to_fx16(int32_t q) {
     const bool neg = q < 0;
@@ -119,9 +114,12 @@ struct matrix final {
         const int32_t det = fx16_mul(m.a.raw, m.d.raw) - fx16_mul(m.b.raw, m.c.raw);
         const uint32_t ad = uint32_t(det < 0 ? -det : det);
         if (ad < 2u) return false;
-        // 1 / det in 16.16 is 2^32 / det: one 32-bit divide (one ulp short of
-        // exact at most). Under 2^31 so it stays a positive int32.
-        const uint32_t inv = 0xFFFFFFFFu / ad;
+        // 1 / det in 16.16 is 2^32 / det: one 32-bit divide of 2^32 - 1, then
+        // the remainder says whether det divides 2^32 itself (a translation,
+        // a power-of-two scale), so the result is floor(2^32 / det) exactly.
+        // Under 2^31 so it stays a positive int32.
+        uint32_t inv = 0xFFFFFFFFu / ad;
+        if (0xFFFFFFFFu - inv * ad == ad - 1u) ++inv;
         if (inv > 0x7FFFFFFFu) return false;
         if (out_inverted == nullptr) return true;
         const int32_t s = det < 0 ? -int32_t(inv) : int32_t(inv);

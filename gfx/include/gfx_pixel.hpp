@@ -155,9 +155,14 @@ constexpr size_t channel_shift(size_t index) {
     return total - left - depths[index];
 }
 // true if one of the channels is named Name and carries color
+template <typename Name, typename Channel>
+constexpr bool is_color_name_of() {
+    return is_same_v<Name, typename Channel::name_type> && Channel::color_channel;
+}
 template <typename Name, typename... Channels>
 constexpr bool is_color_name_in() {
-    return ((is_same_v<Name, typename Channels::name_type> && Channels::color_channel) || ...);
+    // one call per channel: gcc 7 (AVR) warns on && inside a || fold
+    return (is_color_name_of<Name, Channels>() || ...);
 }
 // the index of Name among Names, or -1
 template <typename Name, typename... Names>

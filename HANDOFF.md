@@ -1,4 +1,4 @@
-# gfx 3.0 handoff (2026-12-19, sessions 2-11)
+# gfx 3.0 handoff (2026-12-19, sessions 2-12)
 
 ## Repositories
 
@@ -20,7 +20,7 @@ cmake -S . -B build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build build_pg
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr
 ```
 
-Expect 134 tests, 193,500 checks, 0 failures in the normal build (135 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 132 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.` and `12 passed, 0 failed.` from the AVR test (four programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 146 tests, 214,780 checks, 0 failures in the normal build (147 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 144 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.` and `14 passed, 0 failed.` from the AVR test (five programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -39,7 +39,8 @@ What the cloud workspace allowed in session 5:
 | 4 Cell rasterizer, solid paint | Done (sessions 6 and 7b): `draw::rasterize` over edge sources and `draw::filled_polygon` (`gfx_draw_raster.hpp`); the ellipse, pie-wedge and rounded-rectangle generators and `draw::filled_ellipse`, `filled_arc`, `filled_rounded_rectangle` (`gfx_draw_shapes.hpp`). |
 | 5 AA strokes | Done (session 9): `gfx_draw_stroke.hpp`. `line`, `polyline`, `polygon`, `rectangle`, `ellipse`, `arc`, `rounded_rectangle`, `path` (a geometry), with caps, joins, miter limits and dashes, plus `filled_path` and `draw::stroke()`. See Session 9. |
 | 6 Geometry | Done: fills (session 8) and strokes (session 9). The float overloads of the named shapes are still to come. |
-| 7+ Paints, fonts, images | Not started. |
+| 7 Paints | Done (session 12): `gfx_draw_paint.hpp`. Textures, gradients (linear, radial with SVG's focal form, conic), `solid_paint`, `any_paint`, gradient sources, `draw::stretch`. See Session 12. |
+| 8+ Fonts, images | Not started. |
 | Rasterizer perf (session 11) | Thin strokes reach 2.x `aa_` with a cache (the polyline 1.3-1.5x, Espmon's graph 1.2-4.3x); no-cache wide strokes and tiny shapes still lose. See Session 11. |
 | Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop, ESP32 and ESP8266 (ESP-01, sram group only), with collatable CSV. The user considers perf good for now (end of session 5). |
 
@@ -666,12 +667,61 @@ The other `aa` cases are unchanged or a little faster. New bench cases in both p
 
 **Checked:** desktop (134 tests), PROGMEM emulate (135), `GFX_NO_FLOATING_POINT` (132), forced `GFX_RASTER_SMALL` + `GFX_RASTER_MERGED_ACC` + `GFX_RASTER_ONE_SWEEP` on desktop (134), ASan/UBSan, `-m32`, `GFX_STRICT`, clang `-Wpedantic -Wconversion -Wsign-conversion` and gcc `-Wconversion -Wsign-conversion` over every test source (no header warnings), the four AVR programs (25/10/5/12), the Cortex-M0 probe, the gfx3 bench under `GFX_NO_FLOATING_POINT`. Not built with MSVC or xtensa.
 
+## Session 12: paints (phase 7)
+
+**The user's decisions (all in the plan's "Paint decisions"):**
+- The paint follows the draw's matrix (SVG's model: the element's transform moves the shape and its fill); a paint's own matrix sits on top. Clips still don't follow it.
+- Textures over any draw source, in the source's own pixel type and palette; gradients templated on the stops' pixel type **and palette type**; every paint, source and texture exposes `pixel_type` and `palette_type` (draw targets already did, and `is_draw_source_v` enforces both).
+- Radial gradients in SVG's full focal form, with a fast path; a conic gradient too.
+- Samplers nearest, bilinear, bicubic, all templated on the coordinate type (for fonts later). `texture_sampler::automatic` (the default): nearest for whole-pixel moves, bilinear shrinking, bicubic enlarging; explicit bicubic falls back to bilinear when shrinking. The mode lives on the texture (and `draw::stretch`).
+- Spread modes pad, repeat, reflect and none (transparent outside).
+- Gradients are draw sources (`point()`), so `texture()` takes any source and gradients go through that abstraction; `texture(gradient, m)` keeps the gradient's own fast path. **They keep no memory of their own.** A first version had `grad.source()` returning a source that owned a row buffer, with `rspan()` and source-factory traits; the user didn't like the gradient keeping its own cache, and nothing on the draw path used it, so it was removed (as was `copy`'s rendered-row path).
+- **No tables on the stack** (plutovg's 256-entry stack table failed on embedded stacks, which is why 2.x went to 64). A table comes from caller memory (the draw cache), or is opt-in by a define.
+- `any_paint<P, Pal>` for runtime paint; the SVG renderer will use `any_paint<rgba_pixel<32>>`.
+- Generalizable math goes in `gfx_math.hpp`.
+
+**What was built (`gfx_draw_paint.hpp`, in `gfx.hpp`):**
+- **Wiring:** `helpers::span_renderer_t<Destination, Paint>` (`gfx_draw_raster.hpp`) picks `solid_span_renderer` for a pixel (unchanged code: the 134 old tests and all AVR hashes are identical) and `paint_span_renderer` for anything else (specialized in the paint header; without it a readable `static_assert`). The 7 renderer sites pass the draw's matrix (`identity_matrix` where there is none), so every AA draw, stroke, geometry and shape clip takes any paint with no new overloads.
+- **`paint_span_renderer`:** renders `GFX_PAINT_CHUNK` (32) pixels at a time into stack buffers (colors in the destination's type, or rgba for indexed destinations, plus alphas), then composites through `draw::copy`'s `row_writer` and `blend_px` (565, 888, 8888, gray8, generic; indexed blends in rgba and maps back through the palette; write-only destinations get alpha >= 128). About 160 bytes of stack at most.
+- **Placement:** `helpers::paint_inverse` composes the paint's matrix with the draw's (identity, `matrix`, or `matrixr` in float) and inverts once per draw; `paint_mapper` maps pixel centers to paint space in 16.16 and steps by adds (exact: `mul16(a, X + 65536) == mul16(a, X) + a`).
+- **Textures (`texture<Source>`):** by offset, matrix, `matrixr`, or source rect to destination rect. A whole-pixel move reads pixels directly (cspan or point) with a last-conversion cache; otherwise nearest, bilinear (premultiplied, 8-bit weights) or bicubic (Catmull-Rom, Q16 weights, premultiplied, clamped). `math`-style `sample(source, x, y, &out, sampler, spread)` takes integer, any `math::fixed` or float coordinates. A texture over a gradient is the gradient placed (keeps its fast path under any matrix).
+- **Gradients:** `gradient_stop<P>` (offset Q16 from int 0/1, `math::ufixed16` or float), `linear_gradient`, `radial_gradient`, `conic_gradient<P, Pal, Space>` with `progmem_*` aliases (stops in flash, read through `memory_at`), `gradient_coord` (int, any fixed, float: mixable), deduction guides, `transformed(m)`, `opacity`, `size` as a source. Stops out of order clamp up (SVG). **Colors: 256 entries.** Entry k is the color at k / 255. With a draw cache, `gradient_context` bakes them into a table in the destination's type (plus alphas only when a stop is translucent: 512 bytes for 565) held at the cache's front with `draw_cache::hold_front()` for the draw; the rasterizer uses the rest. Without one, each pixel computes its entry's color from the stops (a ramp caching the current segment). The quantizing lives in `gradient_walker`, which every path shares (draws, `point()`, copies), so output never depends on the cache. Entries next to a hard stop are marked (a 32-byte mask) and their pixels computed exactly. Linear t is an exact Q20 integer affine form over destination pixels (falls back per pixel for gradients a few pixels long); radial uses an exact Q16 affine form of the normalized point and, inside the circle, finds the pixel's entry by comparing its squared distance with the entries' squared bounds from the neighbor's entry (no root; `walker_t::entry_code()` hands the entry straight to the context), with exact roots (`math::isqrt32_near`) only for hard-stop entries and past the circle under repeat or reflect; the focal form solves SVG's two-circle quadratic with `math::umul_wide`/`isqrt_wide` (no 64-bit calls) and takes the largest t with r(t) >= 0 (SVG 2 cones: unreached pixels are transparent); conic uses `math::atan2_turn`.
+- **`draw_cache::hold_front(bytes)` / `front()` / `release_front()`:** a paint holds the cache's first bytes for a draw; `data()`/`size()`/`reserve()` then describe the rest, so the rasterizer is unchanged. When the cache grows during the draw, the held part is copied to the new block, so the context finds its table through `front()` every chunk (a test grows a heap cache mid-draw; an earlier version kept a stale pointer, which that test caught). `reserve()`'s two growth paths are one now, for AVR flash. The renderers take the draw's cache (the 7 sites pass it).
+- **`solid_paint<P, Pal>`** (an indexed color in its own palette), **`erased_source<P, Pal>`** and **`any_paint<P, Pal>`** (tagged union, no heap, no placement new: each kind's context is built in place through a tagged union constructor and C++17's guaranteed elision).
+- **`draw::stretch(dst, dst_rect, src[, src_rect], sampler, cache, clip)`.**
+
+**Changes elsewhere:**
+- **`matrix::invert` was one ulp short for every power-of-two determinant** (a translation inverted to a scale of 0.99998): it now checks the remainder of `0xFFFFFFFF / det`, giving floor(2^32 / det) exactly, same cost. No existing test or AVR hash changed.
+- **`gfx_math.hpp` gained** `bit_length` (`__builtin_clzl` where `int` is 16-bit), `uabs`, `isqrt32`, `isqrt32_near`, `mul16`, `mul16_sat`, `div_shift`, `u64_parts`/`umul_wide`/`wide_*`/`isqrt_wide`, `atan2_turn`. `helpers::fx16_mul`, `geometry_isqrt` and `geometry_div_shift` forward to them (one copy in flash).
+- `is_color_name_in` (`gfx_pixel.hpp`) is written so gcc 7 (AVR) doesn't warn on its fold.
+
+**Tests (`src/test_draw_paint.cpp`, 12):** uniform paints equal the solid color pixel for pixel (fills and strokes); 1:1 textures equal `draw::copy`, with repeat, reflect, pad and none; the paint follows the draw matrix (translation exactly, a half turn, `matrixr` within 3); linear values, diagonals, hard stops, spreads, degenerate ends, long gradients; radial values and symmetry, the focal form, focal path against the plain one; conic quarters; 565 alpha, indexed stops through their palette, indexed destinations, `solid_paint` palettes, rgba textures; samplers exact at centers with int/fixed/float coordinates, bilinear means, nearest 2x stretch, monotonic upscales, 2x bilinear shrink; a gradient as a source (copied, painted and textured agree, same and converted type, texture over a gradient); identical output with any cache (16 B to 64 KB, the stack, a heap cache growing mid-draw), banded, clipped, rotated, hard stops included; shape clips and every stroke kind; `any_paint` equals each paint it holds, and the type exposure. AVR: `test_avr/avr_test_paint.cpp`, a fifth simavr program (14 checks: PROGMEM stops, radial, focal, conic, a rotated bilinear PROGMEM texture, a bicubic stretch, a gradient polygon; stack buffer and 64-byte cache, against desktop hashes); 104 KB. It caught two AVR-only bugs on its first runs: `int`-width shifts (`360 << 16`) and `__builtin_clz` on a 16-bit `unsigned int`.
+
+**Checked:** release (146), PROGMEM emulate (147), `GFX_NO_FLOATING_POINT` (144), ASan/UBSan, `-m32`, gcc `-Wconversion -Wsign-conversion` and clang `-Wpedantic -Wconversion -Wsign-conversion` (no gfx header warnings), the five AVR programs, and a Cortex-M0 `-Os` probe of every paint kind: the only 64-bit calls are `raster_jump`'s old fallback. Per-pixel 32-bit divides remain (M0 library calls): `isqrt32_near`'s Newton step (radial), `atan2_turn` (conic), texture repeat/reflect outside the source, unpremultiplying translucent bilinear/bicubic samples. Not built with MSVC or xtensa.
+
+**Bench (`aa` group, both programs; desktop VM, gcc -O3, 565, 2.x canvas time over gfx3+cache):**
+
+| case | 2.x canvas | gfx3 (no cache) | gfx3 + cache | canvas / gfx3+cache |
+| --- | ---: | ---: | ---: | ---: |
+| paint rrect 200x150 linear | 100.0 us | 174.9 us | 78.2 us | 1.28x |
+| paint rrect 200x150 radial | 124.0 us | 354.5 us | 250.3 us | 0.50x |
+| paint rrect 200x150 texture | 103.2 us | 98.2 us | 95.1 us | 1.09x |
+
+gfx3 only: radial focal 5.1 ms, conic 179 us, texture rotated 30deg bilinear 1.30 ms, stretch 32x32 to 200x150 bicubic 3.28 ms and bilinear 979 us. History: the first version (no table) had linear 0.69x and radial 0.08x; the affine forms, `isqrt32_near` and `atan2_turn` brought the radial to 0.37x; the table, the entry search and handing entries over directly to 0.50x and linear to 1.28x. A direct-store path for opaque interior chunks was tried and measured slower (the composite loop was already tight); removed.
+
+**Still behind (open; ask the user):**
+- **Radial 0.50x against 2.x's canvas** (desktop, where the canvas has a hardware float sqrt; on parts without an FPU it should look different: measure on the devices). About 95 instructions per pixel with no hot spot left: the entry search (~20%), the pass over the positions, the table lookups and the composite. Options: an opt-in table (`GFX_FAST_RADIALS`: squared distance straight to a starting entry, ~1 KB of flash, maybe 10-15%), or fusing the walker and the table lookup into one pass. A faster sqrt wouldn't help now; roots are taken once per run.
+- **Without a cache gradients are slower than before the table** (linear 175 us; 150 us in the first version): each pixel computes its entry's color so the output matches the table's. Pass a cache.
+- **The focal radial (5.1 ms)** does a wide multiply, a wide root and two shift-and-subtract divides per pixel. Rare (SVG only); an incremental form would cut it a lot.
+- **Bicubic (16 taps, each a spread, read, convert and premultiply)** and bilinear could read rows once per run instead of per tap.
+- **AVR flash:** the first AVR program has 72 bytes left (230 before; the cache's hold logic is in every draw).
+- Device runs of all of it.
 ## Next steps
 
 1. **Device runs of sessions 9-11:** the `sram` and `aa` groups on the Core2 and S3 with the 2.x columns, especially the new `graph` cases and the polylines. Watch whether the gains hold on Xtensa (the counting sort and the inline pieces are new code there).
 2. **Espmon on gfx3 + new UIX:** port the graph and bar controls (`aa_polyline` becomes `draw::polyline` with `line_cap::butt, line_join::bevel`, and a `draw_cache` over an allocator in place of `mask_draw_cache`), then measure the whole frame on a device.
 3. **If no-cache draws matter:** decide with the user between a per-pixel thin-stroke path and leaving it to caches.
-4. **Then** paints (fixed-point matrix placement, gradients, textures) per the plan's phase list. Ask before big design changes; the user wants to talk through the texture and gradient APIs (adapted from 2.x's vector code, no required floats).
+4. **Paint perf (session 12 left these behind 2.x's canvas on desktop):** see Session 12's "Still behind". Then fonts (phase 8): the user has written requirements in the plan; talk them through first.
 5. **Possible rasterizer perf work:** small shapes' per-call setup (short line, r8 circle); the per-row divides in `row()` on M0.
 
 When convenient, not blocking:

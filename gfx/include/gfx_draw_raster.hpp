@@ -1785,6 +1785,9 @@ class solid_span_renderer final {
 
    public:
     solid_span_renderer(Destination& dst, PixelType color, const srect16* clip) : m_dst(dst), m_w(dst, color, clip) {}
+    // the draw's transform and cache don't matter to one color
+    template <typename Transform>
+    solid_span_renderer(Destination& dst, PixelType color, const srect16* clip, const Transform&, draw_cache*) : m_dst(dst), m_w(dst, color, clip) {}
     bool visible() const { return m_w.visible(); }
     const srect16& clip() const { return m_w.clip(); }
     // len pixels from x, each at its own coverage
@@ -1818,10 +1821,31 @@ class solid_span_renderer final {
     }
 };
 
+// The renderer for a draw's paint: one color (any pixel) goes to
+// solid_span_renderer, exactly as before paints existed. Gradients, textures
+// and other paints get paint_span_renderer, from gfx_draw_paint.hpp, which
+// specializes this for them.
+template <typename T>
+struct paint_requires_header {
+    static constexpr bool value = false;
+};
+template <typename Destination, typename Paint, typename = void>
+struct span_renderer_select {
+    static_assert(paint_requires_header<Paint>::value,
+                  "not a pixel or paint type (gradients and textures need gfx_draw_paint.hpp, which gfx.hpp includes)");
+    using type = void;
+};
+template <typename Destination, typename PixelType>
+struct span_renderer_select<Destination, PixelType, enable_if_t<is_pixel_v<PixelType>>> {
+    using type = solid_span_renderer<Destination, PixelType>;
+};
+template <typename Destination, typename Paint>
+using span_renderer_t = typename span_renderer_select<Destination, Paint>::type;
+
 template <typename Destination, typename PixelType, typename Path>
 gfx_result filled_polygon(Destination& destination, const Path& path, PixelType color, fill_rule rule, draw_cache* cache, const srect16* clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    solid_span_renderer<Destination, PixelType> rn(destination, color, clip);
+    span_renderer_t<Destination, PixelType> rn(destination, color, clip, identity_matrix(), cache);
     if (!rn.visible()) return gfx_result::success;
     const polygon_edges<Path> src(path);
     return rasterize(src, rule, rn.clip(), cache, rn);
@@ -1849,7 +1873,7 @@ namespace helpers {
 template <typename Destination, typename Source, typename PixelType, typename Shape>
 gfx_result rasterize_clipped(Destination& destination, const Source& source, PixelType color, fill_rule rule, draw_cache* cache, const shape_clip<Shape>& clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    solid_span_renderer<Destination, PixelType> rn(destination, color, clip.rect);
+    span_renderer_t<Destination, PixelType> rn(destination, color, clip.rect, identity_matrix(), cache);
     if (!rn.visible()) return gfx_result::success;
     return rasterize_clipped(source, rule, clip.shape, clip.rule, rn.clip(), cache, rn);
 }
@@ -2036,7 +2060,7 @@ GFX_FORCE_INLINE const Source& raster_plain(const transformed_source_ref<Source>
 template <typename Destination, typename Source, typename PixelType, typename Transform>
 gfx_result rasterize_xf(Destination& destination, const Source& source, PixelType color, fill_rule rule, const Transform& m, draw_cache* cache, const srect16* clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    solid_span_renderer<Destination, PixelType> rn(destination, color, clip);
+    span_renderer_t<Destination, PixelType> rn(destination, color, clip, m, cache);
     if (!rn.visible()) return gfx_result::success;
     const auto x = make_raster_xform(m);
     if (x.is_identity()) return rasterize(raster_plain(source), rule, rn.clip(), cache, rn);
@@ -2046,7 +2070,7 @@ template <typename Destination, typename Source, typename PixelType, typename Tr
 gfx_result rasterize_xf(Destination& destination, const Source& source, PixelType color, fill_rule rule, const Transform& m, draw_cache* cache,
                         const shape_clip<Shape>& clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    solid_span_renderer<Destination, PixelType> rn(destination, color, clip.rect);
+    span_renderer_t<Destination, PixelType> rn(destination, color, clip.rect, m, cache);
     if (!rn.visible()) return gfx_result::success;
     const auto x = make_raster_xform(m);
     if (x.is_identity()) return rasterize_clipped(raster_plain(source), rule, clip.shape, clip.rule, rn.clip(), cache, rn);
@@ -2068,7 +2092,7 @@ template <typename Destination, typename Source, typename PixelType>
 gfx_result rasterize(Destination& destination, const Source& source, PixelType color, fill_rule rule = fill_rule::non_zero, draw_cache* cache = nullptr,
                      const srect16* clip = nullptr) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    helpers::solid_span_renderer<Destination, PixelType> rn(destination, color, clip);
+    helpers::span_renderer_t<Destination, PixelType> rn(destination, color, clip, identity_matrix(), cache);
     if (!rn.visible()) return gfx_result::success;
     return helpers::rasterize(source, rule, rn.clip(), cache, rn);
 }

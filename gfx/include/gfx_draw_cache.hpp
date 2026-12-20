@@ -1,8 +1,8 @@
 #ifndef GFX_DRAW_CACHE_HPP
 #define GFX_DRAW_CACHE_HPP
 /// @file gfx_draw_cache.hpp
-/// draw_cache: scratch memory for the anti-aliased draws (rasterizer cells
-/// and, later, the gradient table). A draw never allocates on its own; it
+/// draw_cache: scratch memory for the anti-aliased draws (rasterizer cells,
+/// and a gradient's color table held at its front for the draw). A draw never allocates on its own; it
 /// works in the cache it is given, or in a small stack buffer when it is given
 /// none. A cache only buys speed: when a shape doesn't fit, the rasterizer
 /// splits it into bands, so every draw succeeds with any cache.
@@ -20,6 +20,8 @@
 /// big draws those shapes without banding.
 ///
 /// A cache serves one draw at a time; it is not thread safe.
+#include <string.h>
+
 #include "gfx_memory.hpp"
 
 namespace gfx {
@@ -38,6 +40,7 @@ class draw_cache {
     size_t m_size;
     size_t m_max;  // growth limit in bytes (0: none)
     size_t m_high_water;
+    size_t m_front;  // bytes held at the front for this draw (a paint's table)
 
     bool owns_block() const { return m_data != nullptr && m_data != m_first; }
     void free_block() {
@@ -61,7 +64,7 @@ class draw_cache {
     /// don't fit are drawn in bands.
     /// @param buffer the memory (any alignment; it is aligned to max_align inside)
     /// @param size the buffer's size in bytes
-    draw_cache(void* buffer, size_t size) : m_alloc(nullptr), m_first(nullptr), m_first_size(size), m_data(nullptr), m_size(0), m_max(0), m_high_water(0) {
+    draw_cache(void* buffer, size_t size) : m_alloc(nullptr), m_first(nullptr), m_first_size(size), m_data(nullptr), m_size(0), m_max(0), m_high_water(0), m_front(0) {
         m_first = aligned(buffer, &m_first_size);
         m_data = m_first;
         m_size = m_first_size;
@@ -74,7 +77,7 @@ class draw_cache {
     /// @param initial_size bytes to allocate now (0: on first use)
     /// @param max_size the most it may grow to (0: no limit)
     explicit draw_cache(allocator& alloc, size_t initial_size = 0, size_t max_size = 0)
-        : m_alloc(&alloc), m_first(nullptr), m_first_size(0), m_data(nullptr), m_size(0), m_max(max_size), m_high_water(0) {
+        : m_alloc(&alloc), m_first(nullptr), m_first_size(0), m_data(nullptr), m_size(0), m_max(max_size), m_high_water(0), m_front(0) {
         if (initial_size != 0) (void)reserve(initial_size);
     }
     /// Constructs a cache that uses a caller buffer first and takes memory
@@ -84,7 +87,7 @@ class draw_cache {
     /// @param alloc the allocator for anything bigger
     /// @param max_size the most it may grow to (0: no limit)
     draw_cache(void* buffer, size_t size, allocator& alloc, size_t max_size = 0)
-        : m_alloc(&alloc), m_first(nullptr), m_first_size(size), m_data(nullptr), m_size(0), m_max(max_size), m_high_water(0) {
+        : m_alloc(&alloc), m_first(nullptr), m_first_size(size), m_data(nullptr), m_size(0), m_max(max_size), m_high_water(0), m_front(0) {
         m_first = aligned(buffer, &m_first_size);
         m_data = m_first;
         m_size = m_first_size;
@@ -94,10 +97,11 @@ class draw_cache {
     /// Returns any memory taken from the allocator.
     ~draw_cache() { free_block(); }
 
-    /// The cache's memory, aligned to max_align (null when it has none yet).
-    void* data() const { return m_data; }
+    /// The cache's memory, aligned to max_align (null when it has none yet),
+    /// after any part held by hold_front().
+    void* data() const { return m_data == nullptr || m_size <= m_front ? nullptr : m_data + m_front; }
     /// The size of data() in bytes.
-    size_t size() const { return m_size; }
+    size_t size() const { return m_size > m_front ? m_size - m_front : 0; }
     /// True if the cache can take more memory from an allocator.
     bool can_grow() const { return m_alloc != nullptr && (m_max == 0 || m_size < m_max); }
     /// The most bytes any one draw wanted (whether it got them or not).
@@ -107,36 +111,62 @@ class draw_cache {
         if (bytes > m_high_water) m_high_water = bytes;
     }
     /// Makes size() at least bytes if it can, growing through the allocator.
-    /// The contents are not kept. Growing is capped by the cache's limit; a
-    /// fixed cache never grows.
+    /// The contents are not kept, except a part held by hold_front(), which
+    /// moves with the memory. Growing is capped by the cache's limit; a fixed
+    /// cache never grows.
     /// @return true if size() is now at least bytes
     bool reserve(size_t bytes) {
-        note_wanted(bytes);
-        if (bytes <= m_size) return true;
+        const size_t total = bytes + m_front;
+        note_wanted(total);
+        if (total <= m_size) return true;
         if (m_alloc == nullptr) return false;
-        size_t want = bytes;
+        size_t want = total;
         if (m_max != 0) {
             if (m_size >= m_max) return false;
             if (want > m_max) want = m_max;
         }
-        // contents don't matter: free first, so the allocator can reuse the space
-        free_block();
+        // with nothing held the contents don't matter: free first, so the
+        // allocator can reuse the space
+        if (m_front == 0) free_block();
         void* const p = m_alloc->allocate(m_alloc->state, want, max_align);
-        if (p == nullptr) {
-            // keep what can still be had: the caller's buffer (free_block put it back)
-            return bytes <= m_size;
+        if (p == nullptr || want <= m_size) {
+            // failed, or no bigger than what's here (the caller's buffer, which
+            // free_block() put back): keep what's here
+            if (p != nullptr) m_alloc->deallocate(m_alloc->state, p, want);
+            return total <= m_size;
         }
-        if (m_first != nullptr && want <= m_first_size) {
-            // never trade the caller's buffer for something no bigger
-            m_alloc->deallocate(m_alloc->state, p, want);
-            return bytes <= m_size;
+        // a held front part moves to the new block
+        if (m_front != 0) {
+            memcpy(p, m_data, m_front);
+            free_block();
         }
         m_data = (uint8_t*)p;
         m_size = want;
-        return bytes <= m_size;
+        return total <= m_size;
     }
+    /// Holds the first bytes of the cache for the rest of a draw (a paint's
+    /// color table), growing it if it must. data() and size() then describe
+    /// what's left, which the rasterizer uses; if the cache grows during the
+    /// draw, the held part moves with it. One hold at a time.
+    /// @param bytes how much to hold (rounded up to max_align)
+    /// @return the held memory, or null if the cache can't give it
+    void* hold_front(size_t bytes) {
+        if (m_front != 0 || bytes == 0) return nullptr;
+        bytes = size_t(helpers::align_up(uintptr_t(bytes), max_align));
+        if (!reserve(bytes)) return nullptr;
+        m_front = bytes;
+        return m_data;
+    }
+    /// Where the part held by hold_front() is now (it moves when the cache
+    /// grows), or null when nothing is held.
+    void* front() const { return m_front != 0 ? m_data : nullptr; }
+    /// Gives back what hold_front() held.
+    void release_front() { m_front = 0; }
     /// Returns memory taken from the allocator (keeping a caller buffer).
-    void release() { free_block(); }
+    void release() {
+        m_front = 0;
+        free_block();
+    }
 };
 
 /// A draw_cache with its own storage of Size bytes, for a static or global

@@ -79,20 +79,7 @@ GFX_FORCE_INLINE uint32_t geometry_abs(int32_t v) { return v < 0 ? 0u - uint32_t
 enum : uint8_t { geometry_move = 0, geometry_line, geometry_quad, geometry_cubic, geometry_close, geometry_ellipse, geometry_rrect };
 
 // floor(sqrt(v)), 32-bit
-inline uint32_t geometry_isqrt(uint32_t v) {
-    uint32_t res = 0, bit = uint32_t(1) << 30;
-    while (bit > v) bit >>= 2;
-    while (bit != 0) {
-        if (v >= res + bit) {
-            v -= res + bit;
-            res = (res >> 1) + bit;
-        } else {
-            res >>= 1;
-        }
-        bit >>= 2;
-    }
-    return res;
-}
+inline uint32_t geometry_isqrt(uint32_t v) { return math::isqrt32(v); }
 // v (>= 0) stretched by s (16.16), at least v, saturating at 2^30
 inline uint32_t geometry_scale(uint32_t v, uint32_t s) {
     if (s <= 65536u) return v;
@@ -126,20 +113,7 @@ inline int32_t geometry_m15(int32_t a, int32_t q) {
     return neg ? -int32_t(r) : int32_t(r);
 }
 // floor(n * 2^shift / d), saturating at cap (d > 0, n and cap below 2^31)
-inline uint32_t geometry_div_shift(uint32_t n, uint32_t d, int shift, uint32_t cap) {
-    uint32_t q = n / d, r = n % d;
-    if (q > cap) return cap;
-    for (int i = 0; i < shift; ++i) {
-        q <<= 1;
-        r <<= 1;
-        if (r >= d) {
-            r -= d;
-            ++q;
-        }
-        if (q > cap) return cap;
-    }
-    return q;
-}
+inline uint32_t geometry_div_shift(uint32_t n, uint32_t d, int shift, uint32_t cap) { return math::div_shift(n, d, shift, cap); }
 // cosine and sine of an angle in Q16 degrees (any value), 32768 = 1.0
 inline void geometry_sincos(int32_t a, int32_t* c, int32_t* s) {
     constexpr int32_t turn = 4 * raster_q90;

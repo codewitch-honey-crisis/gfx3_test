@@ -153,6 +153,145 @@ constexpr uint32_t isqrt(uint64_t v) {
 }
 
 // ---------------------------------------------------------------------------
+// 32-bit helpers for hot paths: nothing here multiplies or divides in 64 bits
+// (both are library calls on Xtensa and Cortex-M0)
+
+/// The number of bits v needs (0 for 0).
+GFX_FORCE_INLINE int bit_length(uint32_t v) {
+#if defined(__GNUC__) || defined(__clang__)
+    if (v == 0) return 0;
+    // __builtin_clz takes an unsigned int, which is 16 bits on AVR
+    if constexpr (sizeof(unsigned int) >= 4) {
+        return 32 - __builtin_clz(v);
+    } else {
+        return 32 - __builtin_clzl(v);
+    }
+#else
+    int n = 0;
+    while (v != 0) {
+        v >>= 1;
+        ++n;
+    }
+    return n;
+#endif
+}
+/// |v| as unsigned (exact for INT32_MIN too).
+constexpr uint32_t uabs(int32_t v) { return v < 0 ? 0u - uint32_t(v) : uint32_t(v); }
+/// floor(sqrt(v)), 32-bit.
+constexpr uint32_t isqrt32(uint32_t v) {
+    uint32_t res = 0, bit = uint32_t(1) << 30;
+    while (bit > v) bit >>= 2;
+    while (bit != 0) {
+        if (v >= res + bit) {
+            v -= res + bit;
+            res = (res >> 1) + bit;
+        } else {
+            res >>= 1;
+        }
+        bit >>= 2;
+    }
+    return res;
+}
+/// floor(sqrt(v)) (v below 2^31) from a guess near it, such as the root of a
+/// neighboring value: one Newton step (one 32-bit divide), then exact
+/// corrections, so the result never depends on the guess. Much faster than
+/// isqrt32() when roots change slowly, as along a row of a radial gradient.
+inline uint32_t isqrt32_near(uint32_t v, uint32_t guess) {
+    if (v < 2u) return v;
+    if (guess < 1u || guess > 46340u) return isqrt32(v);
+    uint32_t r = (guess + v / guess) >> 1;
+    if (r > 46340u) r = 46340u;  // floor(sqrt(2^31))
+    while (r * r > v) --r;
+    while ((r + 1u) * (r + 1u) <= v) ++r;
+    return r;
+}
+/// floor(a * b / 65536) for 16.16 raws (or a 16.16 raw times any fixed
+/// value, keeping the other's precision), in 32-bit: both are split into
+/// 16-bit halves and the sum taken mod 2^32, which is exact whenever the true
+/// result fits.
+GFX_FORCE_INLINE int32_t mul16(int32_t a, int32_t b) {
+    const uint32_t al = uint32_t(a) & 0xFFFFu, bl = uint32_t(b) & 0xFFFFu;
+    const uint32_t ah = uint32_t(a >> 16), bh = uint32_t(b >> 16);
+    const uint32_t r = ((ah * bh) << 16) + ah * bl + al * bh + ((al * bl) >> 16);
+    return int32_t(r);
+}
+/// mul16(), saturating at +-2^30 instead of wrapping.
+GFX_FORCE_INLINE int32_t mul16_sat(int32_t a, int32_t b) {
+    if (bit_length(uabs(a)) + bit_length(uabs(b)) > 46) return ((a < 0) != (b < 0)) ? -(int32_t(1) << 30) : (int32_t(1) << 30);
+    return mul16(a, b);
+}
+/// floor(n * 2^shift / d), 32-bit (one divide, then shift and subtract),
+/// saturating at cap. d must be above 0.
+inline uint32_t div_shift(uint32_t n, uint32_t d, int shift, uint32_t cap) {
+    uint32_t q = n / d, r = n % d;
+    if (q > cap) return cap;
+    for (int i = 0; i < shift; ++i) {
+        q <<= 1;
+        r <<= 1;
+        if (r >= d) {
+            r -= d;
+            ++q;
+        }
+        if (q > cap) return cap;
+    }
+    return q;
+}
+/// An unsigned 64-bit value as two 32-bit halves, for the rare places that
+/// need one without 64-bit library calls.
+struct u64_parts final {
+    /// The high and low halves.
+    uint32_t hi, lo;
+};
+/// a * b, full width, from 16-bit products.
+GFX_FORCE_INLINE u64_parts umul_wide(uint32_t a, uint32_t b) {
+    const uint32_t al = a & 0xFFFFu, ah = a >> 16, bl = b & 0xFFFFu, bh = b >> 16;
+    const uint32_t ll = al * bl, lh = al * bh, hl = ah * bl, hh = ah * bh;
+    const uint32_t mid = (ll >> 16) + (lh & 0xFFFFu) + (hl & 0xFFFFu);
+    u64_parts r;
+    r.lo = (ll & 0xFFFFu) | (mid << 16);
+    r.hi = hh + (lh >> 16) + (hl >> 16) + (mid >> 16);
+    return r;
+}
+/// a < b.
+constexpr bool wide_less(u64_parts a, u64_parts b) { return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo); }
+/// a + b (mod 2^64).
+constexpr u64_parts wide_add(u64_parts a, u64_parts b) {
+    return u64_parts{a.hi + b.hi + ((a.lo + b.lo) < a.lo ? 1u : 0u), a.lo + b.lo};
+}
+/// a - b (mod 2^64).
+constexpr u64_parts wide_sub(u64_parts a, u64_parts b) { return u64_parts{a.hi - b.hi - (a.lo < b.lo ? 1u : 0u), a.lo - b.lo}; }
+/// sqrt(v), to the precision of its top 32 bits.
+inline uint32_t isqrt_wide(u64_parts v) {
+    if (v.hi == 0) return isqrt32(v.lo);
+    const int k = (bit_length(v.hi) + 1) / 2;  // a shift of 2k brings v under 2^32
+    const uint32_t top = (v.hi << (32 - 2 * k)) | (v.lo >> (2 * k));
+    return isqrt32(top) << k;
+}
+/// The direction of (x, y) as a fraction of a turn, Q16 (65536 is a full
+/// turn), in [0, 65536): 0 is east, and it grows toward +y (clockwise on a
+/// screen, as gfx's arcs). An octant polynomial with one 32-bit divide,
+/// within about 0.25 degrees: for gradients and other places where speed
+/// matters more than the last fraction of a degree.
+inline uint32_t atan2_turn(int32_t y, int32_t x) {
+    uint32_t ax = uabs(x), ay = uabs(y);
+    if (ax == 0 && ay == 0) return 0;
+    while ((ax | ay) >= 65536u) {
+        ax >>= 1;
+        ay >>= 1;
+    }
+    const bool steep = ay > ax;
+    const uint32_t lo = steep ? ax : ay, hi = steep ? ay : ax;
+    const uint32_t z = (lo << 15) / hi;  // tan, Q15, 0..32768
+    // atan(z) / 2 pi ~= z / 8 + 0.04345 z (1 - z)
+    const uint32_t zz = (z * (32768u - z)) >> 15;
+    uint32_t a = (z >> 2) + ((zz * 2848u) >> 15);  // Q16 turns, 0..8192
+    if (steep) a = 16384u - a;
+    if (x < 0) a = 32768u - a;
+    if (y < 0) a = 65536u - a;
+    return a & 0xFFFFu;
+}
+
+// ---------------------------------------------------------------------------
 // fixed point on plain integers. Frac is the number of fraction bits.
 
 /// 1.0 with Frac fraction bits.

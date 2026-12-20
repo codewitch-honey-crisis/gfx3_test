@@ -438,6 +438,74 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                 ctx.run("aa", pc.name, "canvas", fill_star);
                 image(pc.name, "canvas", fill_star);
             }
+            // paints: 2.x fills with gradients and textures only on its canvas
+            // (gfx3 draws them with its paints under the same names)
+            {
+                static gradient_stop lin_stops[3] = {{0.f, color<vector_pixel>::red}, {0.5f, color<vector_pixel>::lime}, {1.f, color<vector_pixel>::blue}};
+                static gradient_stop rad_stops[2] = {{0.f, color<vector_pixel>::white}, {1.f, color<vector_pixel>::royal_blue}};
+                static uint8_t tex_buf[32 * 32 * 2];
+                static bmp_t tex_bmp(size16(32, 32), tex_buf);
+                for (int y = 0; y < 32; ++y)
+                    for (int x = 0; x < 32; ++x) tex_bmp.point(point16(uint16_t(x), uint16_t(y)), px_t(uint8_t(x), uint8_t(y * 2), uint8_t((x + y) & 31)));
+                static texture tex;
+                texture::create_from(tex_bmp, &tex);
+                tex.type = texture_type::tiled;
+                const struct {
+                    const char* name;
+                    void (*fn)(canvas& v);
+                } paints[] = {
+                    {"paint rrect 200x150 linear",
+                     [](canvas& v) {
+                         gradient g;
+                         g.type = gradient_type::linear;
+                         g.spread = spread_method::pad;
+                         g.transform = matrix::create_identity();
+                         g.linear.x1 = 60;
+                         g.linear.y1 = 45;
+                         g.linear.x2 = 260;
+                         g.linear.y2 = 195;
+                         g.stops = lin_stops;
+                         g.stops_size = 3;
+                         v.stroke_paint_type(paint_type::none);
+                         v.fill_paint_type(paint_type::gradient);
+                         v.fill_gradient(g);
+                         v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
+                         v.render();
+                     }},
+                    {"paint rrect 200x150 radial",
+                     [](canvas& v) {
+                         gradient g;
+                         g.type = gradient_type::radial;
+                         g.spread = spread_method::pad;
+                         g.transform = matrix::create_identity();
+                         g.radial.cx = g.radial.fx = 160;
+                         g.radial.cy = g.radial.fy = 120;
+                         g.radial.cr = 100;
+                         g.radial.fr = 0;
+                         g.stops = rad_stops;
+                         g.stops_size = 2;
+                         v.stroke_paint_type(paint_type::none);
+                         v.fill_paint_type(paint_type::gradient);
+                         v.fill_gradient(g);
+                         v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
+                         v.render();
+                     }},
+                    {"paint rrect 200x150 texture",
+                     [](canvas& v) {
+                         v.stroke_paint_type(paint_type::none);
+                         v.fill_paint_type(paint_type::texture);
+                         v.fill_texture(tex);
+                         v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
+                         v.render();
+                     }},
+                };
+                for (const auto& pc : paints) {
+                    bmp.fill(bmp.bounds(), white);
+                    ctx.run("aa", pc.name, "canvas", [&] { pc.fn(cvs); });
+                    image(pc.name, "canvas", [&] { pc.fn(cvs); });
+                }
+                cv_fill(cvs);
+            }
             // filled paths with curves: 2.x fills them only on its canvas
             // (gfx3 times a geometry, recorded on each call, under the same names)
             const struct {

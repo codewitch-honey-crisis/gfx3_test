@@ -40,3 +40,10 @@ avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS 
 avr-size "$out/avr_test_stroke.elf"
 simavr -m atmega1284 -f 16000000 "$out/avr_test_stroke.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log_stroke.txt"
 grep -q ' 0 failed' "$out/log_stroke.txt"
+# the paint checks: a program of their own too
+avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS \
+    -I"$root/gfx/include" -I"$deps/htcw_io-src/src" -I"$deps/htcw_bits-src" \
+    "$here/avr_test_paint.cpp" "$root/gfx/source/gfx_core.cpp" -o "$out/avr_test_paint.elf"
+avr-size "$out/avr_test_paint.elf"
+simavr -m atmega1284 -f 16000000 "$out/avr_test_paint.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log_paint.txt"
+grep -q ' 0 failed' "$out/log_paint.txt"

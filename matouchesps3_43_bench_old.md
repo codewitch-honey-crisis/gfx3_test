@@ -6,14 +6,14 @@ Time per call, lower is better. The last column is gfx2 time over gfx3 time: abo
 |---|---|---|---:|---:|---:|
 | sram | bitmap fill 320x48 |  | 69.9 us | 64.9 us | 1.08x |
 | sram | point x1000 |  | 318.5 us | 230.5 us | 1.38x |
-| sram | line vertical 40 |  | 4006 ns | 3071 ns | 1.30x |
+| sram | line vertical 40 |  | 4006 ns | 3067 ns | 1.31x |
 | sram | line diagonal 300x40 |  | 67.6 us | 49.4 us | 1.37x |
-| sram | rectangle 200x40 |  | 12.8 us | 8408 ns | 1.52x |
+| sram | rectangle 200x40 |  | 12.8 us | 8404 ns | 1.53x |
 | sram | filled rectangle 200x40 |  | 38.6 us | 38.6 us | 1.00x |
-| sram | filled rectangle 200x40 alpha |  | 1.02 ms | 689.6 us | 1.48x |
+| sram | filled rectangle 200x40 alpha |  | 1.02 ms | 689.5 us | 1.48x |
 | sram | ellipse 120x40 |  | 109.3 us | 67.5 us | 1.62x |
 | sram | filled ellipse 120x40 |  | 87.2 us | 61.2 us | 1.42x |
-| sram | filled ellipse 120x40 alpha |  | 564.1 us | 369.8 us | 1.53x |
+| sram | filled ellipse 120x40 alpha |  | 564.1 us | 369.7 us | 1.53x |
 | sram | rounded rectangle 200x40 r20x4 |  | 91.3 us | 20.7 us | 4.40x |
 | sram | filled rounded rect 200x40 r20x4 |  | 98.3 us | 62.1 us | 1.58x |
 | sram | arc quarter 60x20 |  | 54.0 us | 31.9 us | 1.69x |
@@ -28,22 +28,22 @@ Time per call, lower is better. The last column is gfx2 time over gfx3 time: abo
 | sram | copy 888 to 565 64x40 |  | 1.55 ms | 279.7 us | 5.55x |
 | sram | copy rgba8888 to 565 64x40 alpha |  | 505.9 us | 470.3 us | 1.08x |
 | sram | copy scroll 300x40 within |  | 78.4 us | 71.7 us | 1.09x |
-| sram | aa line w1 300x40 | aa |  | 972.7 us |  |
-| sram | aa line w1 300x40 | aa+cache |  | 707.1 us |  |
-| sram | aa line w3 short 20x6 | aa |  | 220.1 us |  |
-| sram | aa line w3 short 20x6 | aa+cache |  | 143.4 us |  |
-| sram | aa polyline 32pt w3 round | aa |  | 22.74 ms |  |
-| sram | aa polyline 32pt w3 round | aa+cache |  | 6.63 ms |  |
-| sram | aa polygon star small w2 miter | aa |  | 1.21 ms |  |
-| sram | aa polygon star small w2 miter | aa+cache |  | 784.0 us |  |
-| sram | aa rrect stroke 200x40 r12 w3 | aa |  | 770.7 us |  |
-| sram | aa rrect stroke 200x40 r12 w3 | aa+cache |  | 582.2 us |  |
-| sram | aa arc 270deg r20 w4 | aa |  | 1.18 ms |  |
-| sram | aa arc 270deg r20 w4 | aa+cache |  | 593.9 us |  |
-| sram | aa filled circle r8 | aa |  | 159.5 us |  |
-| sram | aa filled circle r8 | aa+cache |  | 134.6 us |  |
-| sram | aa filled rrect 200x40 r12 | aa |  | 320.6 us |  |
-| sram | aa filled rrect 200x40 r12 | aa+cache |  | 339.2 us |  |
+| sram | aa line w1 300x40 | aa |  | 865.7 us |  |
+| sram | aa line w1 300x40 | aa+cache |  | 466.8 us |  |
+| sram | aa line w3 short 20x6 | aa |  | 98.1 us |  |
+| sram | aa line w3 short 20x6 | aa+cache |  | 98.2 us |  |
+| sram | aa polyline 32pt w3 round | aa |  | 21.66 ms |  |
+| sram | aa polyline 32pt w3 round | aa+cache |  | 3.35 ms |  |
+| sram | aa polygon star small w2 miter | aa |  | 1.14 ms |  |
+| sram | aa polygon star small w2 miter | aa+cache |  | 481.3 us |  |
+| sram | aa rrect stroke 200x40 r12 w3 | aa |  | 727.6 us |  |
+| sram | aa rrect stroke 200x40 r12 w3 | aa+cache |  | 388.9 us |  |
+| sram | aa arc 270deg r20 w4 | aa |  | 1.20 ms |  |
+| sram | aa arc 270deg r20 w4 | aa+cache |  | 410.4 us |  |
+| sram | aa filled circle r8 | aa |  | 119.8 us |  |
+| sram | aa filled circle r8 | aa+cache |  | 119.9 us |  |
+| sram | aa filled rrect 200x40 r12 | aa |  | 302.6 us |  |
+| sram | aa filled rrect 200x40 r12 | aa+cache |  | 277.9 us |  |
 | draw | point x1000 |  | 318.5 us | 234.7 us | 1.36x |
 | draw | line horizontal 300 |  | 2677 ns | 2048 ns | 1.31x |
 | draw | line vertical 220 |  | 16.1 us | 13.6 us | 1.18x |
@@ -81,7 +81,7 @@ Time per call, lower is better. The last column is gfx2 time over gfx3 time: abo
 | pixel | bitmap clear 320x240 |  | 251.2 us | 252.2 us | 1.00x |
 | gfx3 | arc 270deg 200x150 |  |  | 234.5 us |  |
 | gfx3 | filled arc 270deg 200x150 |  |  | 249.2 us |  |
-| gfx3 | filled arc 30deg 200x150 |  |  | 140.5 us |  |
+| gfx3 | filled arc 30deg 200x150 |  |  | 144.7 us |  |
 | gfx3 | polyline zigzag 32pt |  |  | 664.6 us |  |
 | gfx3 | polygon star 10pt alpha |  |  | 424.0 us |  |
 | gfx3 | filled polygon star 10pt nonzero |  |  | 640.5 us |  |
@@ -93,68 +93,72 @@ Time per call, lower is better. The last column is gfx2 time over gfx3 time: abo
 | gfx3 | math trunc_div int64 wide x1024 |  |  | 701.9 us |  |
 | gfx3 | math sin_deg x1024 |  |  | 154.9 us |  |
 | gfx3 | ega 4bpp filled ellipse 200x150 |  |  | 885.2 us |  |
-| aa | line w1 290x190 | aa | 12.37 ms | 1.51 ms | 8.19x |
-| aa | line w1 290x190 | aa+cache | 12.36 ms | 1.44 ms | 8.61x |
+| aa | line w1 290x190 | aa | 12.37 ms | 1.36 ms | 9.08x |
+| aa | line w1 290x190 | aa+cache | 12.36 ms | 1.09 ms | 11.33x |
 | aa | line w1 290x190 | canvas | 2.16 ms |  |  |
-| aa | line w5 290x190 | aa | 13.01 ms | 1.84 ms | 7.09x |
-| aa | line w5 290x190 | aa+cache | 13.00 ms | 1.84 ms | 7.08x |
+| aa | line w5 290x190 | aa | 13.01 ms | 1.71 ms | 7.61x |
+| aa | line w5 290x190 | aa+cache | 13.00 ms | 1.48 ms | 8.78x |
 | aa | line w5 290x190 | canvas | 2.70 ms |  |  |
-| aa | line w3 short 20x6 | aa | 127.5 us | 218.3 us | 0.58x |
-| aa | line w3 short 20x6 | aa+cache | 115.6 us | 144.5 us | 0.80x |
+| aa | line w3 short 20x6 | aa | 127.5 us | 98.1 us | 1.30x |
+| aa | line w3 short 20x6 | aa+cache | 115.6 us | 98.2 us | 1.18x |
 | aa | line w3 short 20x6 | canvas | 526.4 us |  |  |
-| aa | polyline 32pt w3 round | aa | 13.90 ms | 55.46 ms | 0.25x |
-| aa | polyline 32pt w3 round | aa+cache | 13.88 ms | 16.13 ms | 0.86x |
+| aa | polyline 32pt w3 round | aa | 13.90 ms | 52.82 ms | 0.26x |
+| aa | polyline 32pt w3 round | aa+cache | 13.88 ms | 9.08 ms | 1.53x |
 | aa | polyline 32pt w3 round | canvas | 79.58 ms |  |  |
-| aa | polygon star w2 miter | aa | 5.30 ms | 5.49 ms | 0.97x |
-| aa | polygon star w2 miter | aa+cache | 5.29 ms | 3.33 ms | 1.59x |
+| aa | polygon star w2 miter | aa | 5.30 ms | 5.07 ms | 1.04x |
+| aa | polygon star w2 miter | aa+cache | 5.29 ms | 2.13 ms | 2.48x |
 | aa | polygon star w2 miter | canvas | 8.67 ms |  |  |
-| aa | filled rrect 24x24 r6 | aa | 482.0 us | 164.8 us | 2.92x |
-| aa | filled rrect 24x24 r6 | aa+cache | 470.0 us | 164.9 us | 2.85x |
+| aa | filled rrect 24x24 r6 | aa | 482.0 us | 136.0 us | 3.54x |
+| aa | filled rrect 24x24 r6 | aa+cache | 470.0 us | 136.0 us | 3.46x |
 | aa | filled rrect 24x24 r6 | canvas | 298.6 us |  |  |
-| aa | filled rrect 200x150 r24 | aa | 6.98 ms | 1.20 ms | 5.82x |
-| aa | filled rrect 200x150 r24 | aa+cache | 6.97 ms | 969.8 us | 7.18x |
+| aa | filled rrect 200x150 r24 | aa | 6.98 ms | 1.16 ms | 6.00x |
+| aa | filled rrect 200x150 r24 | aa+cache | 6.97 ms | 851.2 us | 8.18x |
 | aa | filled rrect 200x150 r24 | canvas | 6.47 ms |  |  |
-| aa | rrect stroke 200x150 r24 w3 | aa | 17.52 ms | 3.11 ms | 5.64x |
-| aa | rrect stroke 200x150 r24 w3 | aa+cache | 17.51 ms | 1.69 ms | 10.35x |
+| aa | rrect stroke 200x150 r24 w3 | aa | 17.52 ms | 2.98 ms | 5.87x |
+| aa | rrect stroke 200x150 r24 w3 | aa+cache | 17.51 ms | 1.17 ms | 15.02x |
 | aa | rrect stroke 200x150 r24 w3 | canvas | 2.87 ms |  |  |
-| aa | filled circle r8 | aa | 180.6 us | 159.5 us | 1.13x |
-| aa | filled circle r8 | aa+cache | 168.7 us | 134.6 us | 1.25x |
+| aa | filled circle r8 | aa | 180.6 us | 119.9 us | 1.51x |
+| aa | filled circle r8 | aa+cache | 168.7 us | 119.9 us | 1.41x |
 | aa | filled circle r8 | canvas | 234.9 us |  |  |
-| aa | filled circle r100 | aa | 8.17 ms | 3.11 ms | 2.62x |
-| aa | filled circle r100 | aa+cache | 8.15 ms | 1.90 ms | 4.28x |
+| aa | filled circle r100 | aa | 8.17 ms | 3.00 ms | 2.72x |
+| aa | filled circle r100 | aa+cache | 8.15 ms | 1.53 ms | 5.32x |
 | aa | filled circle r100 | canvas | 8.05 ms |  |  |
-| aa | arc 270deg r60 w4 | aa | 4.66 ms | 4.66 ms | 1.00x |
-| aa | arc 270deg r60 w4 | aa+cache | 4.65 ms | 1.59 ms | 2.93x |
+| aa | arc 270deg r60 w4 | aa | 4.66 ms | 4.51 ms | 1.03x |
+| aa | arc 270deg r60 w4 | aa+cache | 4.65 ms | 1.06 ms | 4.39x |
 | aa | arc 270deg r60 w4 | canvas | 3.21 ms |  |  |
 | aa | filled polygon star 10pt | canvas | 5.49 ms |  |  |
 | aa | filled polygon star 10pt evenodd | canvas | 5.51 ms |  |  |
-| aa | filled arc 270deg r60 | aa |  | 1.74 ms |  |
-| aa | filled arc 270deg r60 | aa+cache |  | 965.2 us |  |
-| aa | filled polygon star 10pt | aa |  | 2.19 ms |  |
-| aa | filled polygon star 10pt | aa+cache |  | 1.97 ms |  |
-| aa | filled polygon star 10pt evenodd | aa |  | 2.21 ms |  |
-| aa | filled polygon star 10pt evenodd | aa+cache |  | 2.03 ms |  |
-| aa | stroke circle r100 w3 | aa |  | 7.83 ms |  |
-| aa | stroke circle r100 w3 | aa+cache |  | 3.11 ms |  |
-| aa | stroke polyline 32pt w3 dashed 8 4 | aa |  | 292.04 ms |  |
-| aa | stroke polyline 32pt w3 dashed 8 4 | aa+cache |  | 31.60 ms |  |
-| aa | stroke path heart 2 cubics w3 | aa |  | 8.92 ms |  |
-| aa | stroke path heart 2 cubics w3 | aa+cache |  | 3.81 ms |  |
-| aa | filled path heart 2 cubics | aa |  | 3.98 ms |  |
-| aa | filled path heart 2 cubics | aa+cache |  | 1.58 ms |  |
-| aa | filled path circle r100 2 arcs | aa |  | 3.38 ms |  |
-| aa | filled path circle r100 2 arcs | aa+cache |  | 6.75 ms |  |
-| aa | filled path cloud 7 quads | aa |  | 1.71 ms |  |
-| aa | filled path cloud 7 quads | aa+cache |  | 4.07 ms |  |
-| aa | filled polygon star 10pt alpha | aa+cache |  | 8.21 ms |  |
-| aa | filled circle r100 alpha | aa+cache |  | 9.09 ms |  |
-| aa | filled path heart 2 cubics geometryr | aa+cache |  | 1.59 ms |  |
-| aa | filled path circle r100 2 arcs prerecorded | aa+cache |  | 6.60 ms |  |
-| aa | filled circle r100 clipped to rrect | aa+cache |  | 1.16 ms |  |
-| aa | filled polygon star 10pt rotated 30deg | aa+cache |  | 2.05 ms |  |
-| aa | filled rrect 200x150 r24 rotated 30deg | aa+cache |  | 2.05 ms |  |
-| aa | filled rrect 200x150 r24 rotated 30.5deg matrixr | aa+cache |  | 2.04 ms |  |
-| aa | filled polygon star 10pt clipped to circle | aa+cache |  | 1.22 ms |  |
+| aa | filled arc 270deg r60 | aa |  | 1.69 ms |  |
+| aa | filled arc 270deg r60 | aa+cache |  | 790.8 us |  |
+| aa | filled polygon star 10pt | aa |  | 2.04 ms |  |
+| aa | filled polygon star 10pt | aa+cache |  | 1.56 ms |  |
+| aa | filled polygon star 10pt evenodd | aa |  | 2.07 ms |  |
+| aa | filled polygon star 10pt evenodd | aa+cache |  | 1.60 ms |  |
+| aa | graph 101pt w4 bevel alpha | aa |  | 14.91 ms |  |
+| aa | graph 101pt w4 bevel alpha | aa+cache |  | 2.92 ms |  |
+| aa | graph tail 5pt clipped | aa |  | 142.4 us |  |
+| aa | graph tail 5pt clipped | aa+cache |  | 142.5 us |  |
+| aa | stroke circle r100 w3 | aa |  | 7.46 ms |  |
+| aa | stroke circle r100 w3 | aa+cache |  | 1.98 ms |  |
+| aa | stroke polyline 32pt w3 dashed 8 4 | aa |  | 285.98 ms |  |
+| aa | stroke polyline 32pt w3 dashed 8 4 | aa+cache |  | 22.81 ms |  |
+| aa | stroke path heart 2 cubics w3 | aa |  | 8.53 ms |  |
+| aa | stroke path heart 2 cubics w3 | aa+cache |  | 2.33 ms |  |
+| aa | filled path heart 2 cubics | aa |  | 3.90 ms |  |
+| aa | filled path heart 2 cubics | aa+cache |  | 1.25 ms |  |
+| aa | filled path circle r100 2 arcs | aa |  | 3.29 ms |  |
+| aa | filled path circle r100 2 arcs | aa+cache |  | 1.72 ms |  |
+| aa | filled path cloud 7 quads | aa |  | 1.66 ms |  |
+| aa | filled path cloud 7 quads | aa+cache |  | 934.8 us |  |
+| aa | filled polygon star 10pt alpha | aa+cache |  | 2.78 ms |  |
+| aa | filled circle r100 alpha | aa+cache |  | 4.08 ms |  |
+| aa | filled path heart 2 cubics geometryr | aa+cache |  | 1.26 ms |  |
+| aa | filled path circle r100 2 arcs prerecorded | aa+cache |  | 1.58 ms |  |
+| aa | filled circle r100 clipped to rrect | aa+cache |  | 1.13 ms |  |
+| aa | filled polygon star 10pt rotated 30deg | aa+cache |  | 1.64 ms |  |
+| aa | filled rrect 200x150 r24 rotated 30deg | aa+cache |  | 1.68 ms |  |
+| aa | filled rrect 200x150 r24 rotated 30.5deg matrixr | aa+cache |  | 1.69 ms |  |
+| aa | filled polygon star 10pt clipped to circle | aa+cache |  | 1.19 ms |  |
 
 ### aa: gfx3 against each 2.x rasterizer
 
@@ -162,33 +166,35 @@ One row per shape. Ratios are 2.x time over gfx3 time: above 1 means gfx3 is fas
 
 | case | 2.x aa_ | 2.x aa_+cache | 2.x canvas | gfx3 | gfx3+cache | aa_ / gfx3 | aa_+cache / gfx3+cache | canvas / gfx3+cache |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| line w1 290x190 | 12.37 ms | 12.36 ms | 2.16 ms | 1.51 ms | 1.44 ms | 8.19x | 8.61x | 1.51x |
-| line w5 290x190 | 13.01 ms | 13.00 ms | 2.70 ms | 1.84 ms | 1.84 ms | 7.09x | 7.08x | 1.47x |
-| line w3 short 20x6 | 127.5 us | 115.6 us | 526.4 us | 218.3 us | 144.5 us | 0.58x | 0.80x | 3.64x |
-| polyline 32pt w3 round | 13.90 ms | 13.88 ms | 79.58 ms | 55.46 ms | 16.13 ms | 0.25x | 0.86x | 4.93x |
-| polygon star w2 miter | 5.30 ms | 5.29 ms | 8.67 ms | 5.49 ms | 3.33 ms | 0.97x | 1.59x | 2.60x |
-| filled rrect 24x24 r6 | 482.0 us | 470.0 us | 298.6 us | 164.8 us | 164.9 us | 2.92x | 2.85x | 1.81x |
-| filled rrect 200x150 r24 | 6.98 ms | 6.97 ms | 6.47 ms | 1.20 ms | 969.8 us | 5.82x | 7.18x | 6.67x |
-| rrect stroke 200x150 r24 w3 | 17.52 ms | 17.51 ms | 2.87 ms | 3.11 ms | 1.69 ms | 5.64x | 10.35x | 1.70x |
-| filled circle r8 | 180.6 us | 168.7 us | 234.9 us | 159.5 us | 134.6 us | 1.13x | 1.25x | 1.75x |
-| filled circle r100 | 8.17 ms | 8.15 ms | 8.05 ms | 3.11 ms | 1.90 ms | 2.62x | 4.28x | 4.23x |
-| arc 270deg r60 w4 | 4.66 ms | 4.65 ms | 3.21 ms | 4.66 ms | 1.59 ms | 1.00x | 2.93x | 2.02x |
-| filled polygon star 10pt |  |  | 5.49 ms | 2.19 ms | 1.97 ms |  |  | 2.78x |
-| filled polygon star 10pt evenodd |  |  | 5.51 ms | 2.21 ms | 2.03 ms |  |  | 2.71x |
-| filled arc 270deg r60 |  |  |  | 1.74 ms | 965.2 us |  |  |  |
-| stroke circle r100 w3 |  |  |  | 7.83 ms | 3.11 ms |  |  |  |
-| stroke polyline 32pt w3 dashed 8 4 |  |  |  | 292.04 ms | 31.60 ms |  |  |  |
-| stroke path heart 2 cubics w3 |  |  |  | 8.92 ms | 3.81 ms |  |  |  |
-| filled path heart 2 cubics |  |  |  | 3.98 ms | 1.58 ms |  |  |  |
-| filled path circle r100 2 arcs |  |  |  | 3.38 ms | 6.75 ms |  |  |  |
-| filled path cloud 7 quads |  |  |  | 1.71 ms | 4.07 ms |  |  |  |
-| filled polygon star 10pt alpha |  |  |  |  | 8.21 ms |  |  |  |
-| filled circle r100 alpha |  |  |  |  | 9.09 ms |  |  |  |
-| filled path heart 2 cubics geometryr |  |  |  |  | 1.59 ms |  |  |  |
-| filled path circle r100 2 arcs prerecorded |  |  |  |  | 6.60 ms |  |  |  |
-| filled circle r100 clipped to rrect |  |  |  |  | 1.16 ms |  |  |  |
-| filled polygon star 10pt rotated 30deg |  |  |  |  | 2.05 ms |  |  |  |
-| filled rrect 200x150 r24 rotated 30deg |  |  |  |  | 2.05 ms |  |  |  |
-| filled rrect 200x150 r24 rotated 30.5deg matrixr |  |  |  |  | 2.04 ms |  |  |  |
-| filled polygon star 10pt clipped to circle |  |  |  |  | 1.22 ms |  |  |  |
+| line w1 290x190 | 12.37 ms | 12.36 ms | 2.16 ms | 1.36 ms | 1.09 ms | 9.08x | 11.33x | 1.98x |
+| line w5 290x190 | 13.01 ms | 13.00 ms | 2.70 ms | 1.71 ms | 1.48 ms | 7.61x | 8.78x | 1.82x |
+| line w3 short 20x6 | 127.5 us | 115.6 us | 526.4 us | 98.1 us | 98.2 us | 1.30x | 1.18x | 5.36x |
+| polyline 32pt w3 round | 13.90 ms | 13.88 ms | 79.58 ms | 52.82 ms | 9.08 ms | 0.26x | 1.53x | 8.77x |
+| polygon star w2 miter | 5.30 ms | 5.29 ms | 8.67 ms | 5.07 ms | 2.13 ms | 1.04x | 2.48x | 4.07x |
+| filled rrect 24x24 r6 | 482.0 us | 470.0 us | 298.6 us | 136.0 us | 136.0 us | 3.54x | 3.46x | 2.19x |
+| filled rrect 200x150 r24 | 6.98 ms | 6.97 ms | 6.47 ms | 1.16 ms | 851.2 us | 6.00x | 8.18x | 7.60x |
+| rrect stroke 200x150 r24 w3 | 17.52 ms | 17.51 ms | 2.87 ms | 2.98 ms | 1.17 ms | 5.87x | 15.02x | 2.46x |
+| filled circle r8 | 180.6 us | 168.7 us | 234.9 us | 119.9 us | 119.9 us | 1.51x | 1.41x | 1.96x |
+| filled circle r100 | 8.17 ms | 8.15 ms | 8.05 ms | 3.00 ms | 1.53 ms | 2.72x | 5.32x | 5.26x |
+| arc 270deg r60 w4 | 4.66 ms | 4.65 ms | 3.21 ms | 4.51 ms | 1.06 ms | 1.03x | 4.39x | 3.03x |
+| filled polygon star 10pt |  |  | 5.49 ms | 2.04 ms | 1.56 ms |  |  | 3.53x |
+| filled polygon star 10pt evenodd |  |  | 5.51 ms | 2.07 ms | 1.60 ms |  |  | 3.45x |
+| filled arc 270deg r60 |  |  |  | 1.69 ms | 790.8 us |  |  |  |
+| graph 101pt w4 bevel alpha |  |  |  | 14.91 ms | 2.92 ms |  |  |  |
+| graph tail 5pt clipped |  |  |  | 142.4 us | 142.5 us |  |  |  |
+| stroke circle r100 w3 |  |  |  | 7.46 ms | 1.98 ms |  |  |  |
+| stroke polyline 32pt w3 dashed 8 4 |  |  |  | 285.98 ms | 22.81 ms |  |  |  |
+| stroke path heart 2 cubics w3 |  |  |  | 8.53 ms | 2.33 ms |  |  |  |
+| filled path heart 2 cubics |  |  |  | 3.90 ms | 1.25 ms |  |  |  |
+| filled path circle r100 2 arcs |  |  |  | 3.29 ms | 1.72 ms |  |  |  |
+| filled path cloud 7 quads |  |  |  | 1.66 ms | 934.8 us |  |  |  |
+| filled polygon star 10pt alpha |  |  |  |  | 2.78 ms |  |  |  |
+| filled circle r100 alpha |  |  |  |  | 4.08 ms |  |  |  |
+| filled path heart 2 cubics geometryr |  |  |  |  | 1.26 ms |  |  |  |
+| filled path circle r100 2 arcs prerecorded |  |  |  |  | 1.58 ms |  |  |  |
+| filled circle r100 clipped to rrect |  |  |  |  | 1.13 ms |  |  |  |
+| filled polygon star 10pt rotated 30deg |  |  |  |  | 1.64 ms |  |  |  |
+| filled rrect 200x150 r24 rotated 30deg |  |  |  |  | 1.68 ms |  |  |  |
+| filled rrect 200x150 r24 rotated 30.5deg matrixr |  |  |  |  | 1.69 ms |  |  |  |
+| filled polygon star 10pt clipped to circle |  |  |  |  | 1.19 ms |  |  |  |
 

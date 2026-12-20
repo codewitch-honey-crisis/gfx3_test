@@ -44,6 +44,21 @@ static spoint16 g_graph[101];  // espmon's graph (see init_geometry)
 static spoint16 g_star[10];
 static spoint16 g_star_s[10];  // the star, small enough for the 48-row strip
 static spoint16 g_zig_s[32];   // the zigzag, in the strip
+// the paint cases' texture: 32x32 rgb565, every pixel different
+static uint8_t g_tex_buf[32 * 32 * 2];
+static inline bitmap<px_t> paint_texture() {
+    bitmap<px_t> t(size16(32, 32), g_tex_buf);
+    static bool done = false;
+    if (!done) {
+        for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 32; ++x) (void)t.point(point16(uint16_t(x), uint16_t(y)), px_t(uint8_t(x), uint8_t(y * 2), uint8_t((x + y) & 31)));
+        done = true;
+    }
+    return t;
+}
+// the paint cases' stops: rgba, as 2.x's canvas takes them
+static const gradient_stop<rgba_pixel<32>> g_lin_stops[] = {{0, rgba_pixel<32>(255, 0, 0, 255)}, {0.5f, rgba_pixel<32>(0, 255, 0, 255)}, {1, rgba_pixel<32>(0, 0, 255, 255)}};
+static const gradient_stop<rgba_pixel<32>> g_rad_stops[] = {{0, rgba_pixel<32>(255, 255, 255, 255)}, {1, rgba_pixel<32>(65, 105, 225, 255)}};
 // copy sources: 64x40 sprites in three formats. They share one buffer (in
 // internal RAM on a device), filled just before the cases that use each one,
 // so a small-RAM board (ESP8266) has room for the strip too.
@@ -374,7 +389,46 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             {"polygon star w2 miter", [](bmp_t& b, draw_cache* c) { return draw::polygon(b, const_spath16(10, g_star), k_ink, 2, line_join::miter, 4, c); }},
             {"rrect stroke 200x150 r24 w3", [](bmp_t& b, draw_cache* c) { return draw::rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, int16_t(24), 3, c); }},
             {"arc 270deg r60 w4", [](bmp_t& b, draw_cache* c) { return draw::arc(b, srect16(100, 60, 219, 179), k_ink, 0, 270, 4, line_cap::butt, c); }},
+            // paints (phase 7): 2.x fills these on its canvas (fill_gradient,
+            // fill_texture) under the same names
+            {"paint rrect 200x150 linear",
+             [](bmp_t& b, draw_cache* c) {
+                 return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), linear_gradient(spoint16(60, 45), spoint16(260, 195), g_lin_stops), int16_t(24), c);
+             }},
+            {"paint rrect 200x150 radial",
+             [](bmp_t& b, draw_cache* c) {
+                 return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), radial_gradient(spoint16(160, 120), 100, g_rad_stops), int16_t(24), c);
+             }},
+            {"paint rrect 200x150 texture",
+             [](bmp_t& b, draw_cache* c) {
+                 const bitmap<px_t> t = paint_texture();
+                 return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), texture(t), int16_t(24), c);
+             }},
             // gfx3 only
+            {"paint rrect 200x150 radial focal",
+             [](bmp_t& b, draw_cache* c) {
+                 return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), radial_gradient(160, 120, 100, 120, 90, 0, g_rad_stops, 2), int16_t(24), c);
+             }},
+            {"paint rrect 200x150 conic",
+             [](bmp_t& b, draw_cache* c) {
+                 return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), conic_gradient(spoint16(160, 120), 0, g_lin_stops), int16_t(24), c);
+             }},
+            {"paint rrect 200x150 texture rotated 30deg bilinear",
+             [](bmp_t& b, draw_cache* c) {
+                 const bitmap<px_t> t = paint_texture();
+                 return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194),
+                                                       texture(t, matrix::create_rotate(30, spoint16(16, 16)), spread_method::repeat, texture_sampler::bilinear), int16_t(24), c);
+             }},
+            {"paint stretch 32x32 to 200x150 bicubic",
+             [](bmp_t& b, draw_cache* c) {
+                 const bitmap<px_t> t = paint_texture();
+                 return draw::stretch(b, srect16(60, 45, 259, 194), t, texture_sampler::bicubic, c);
+             }},
+            {"paint stretch 32x32 to 200x150 bilinear",
+             [](bmp_t& b, draw_cache* c) {
+                 const bitmap<px_t> t = paint_texture();
+                 return draw::stretch(b, srect16(60, 45, 259, 194), t, texture_sampler::bilinear, c);
+             }},
             {"stroke circle r100 w3", [](bmp_t& b, draw_cache* c) { return draw::ellipse(b, srect16(60, 20, 259, 219), k_ink, 3, c); }},
             {"stroke polyline 32pt w3 dashed 8 4",
              [](bmp_t& b, draw_cache* c) {

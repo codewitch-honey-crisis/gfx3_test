@@ -1264,7 +1264,7 @@ inline constexpr bool is_draw_clip_v = is_draw_clip<T>::value;
 template <typename Destination, typename Source, typename PixelType>
 gfx_result stroke_draw(Destination& destination, const Source& source, PixelType color, draw_cache* cache, const srect16* clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    solid_span_renderer<Destination, PixelType> rn(destination, color, clip);
+    span_renderer_t<Destination, PixelType> rn(destination, color, clip, identity_matrix(), cache);
     if (!rn.visible()) return gfx_result::success;
     return rasterize(source, fill_rule::non_zero, rn.clip(), cache, rn);
 }
