@@ -32,7 +32,8 @@ namespace gfx {
         virtual math::fixed16_16 line_advance(math::fixed16_16 size) const = 0;
         virtual math::fixed16_16 em(math::fixed16_16 size) const = 0;
         virtual bool monospace() const = 0;
-        virtual GFX_RESULT_NODISCARD gfx_result initialize() = 0;
+        virtual gfx_result initialize() = 0;
+        virtual bool initialized() = 0;
         virtual void deinitialize()  = 0;
     };
     // hard implementations probably need allocators
