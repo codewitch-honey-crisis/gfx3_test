@@ -275,6 +275,50 @@ TEST(paint_radial_gradient) {
     CHECK(worst <= 2);
 }
 
+// The focal form with fr 0 and the focal point inside the circle takes
+// radial_eval::focal_fast(): within half an entry (257 Q16 units) of the
+// general solver at every pixel inside the outer circle, exactly 1 past it
+// when padded, and only where set() allows it.
+TEST(paint_radial_focal_fast_path) {
+    const gradient_stop<gray> st[] = {{0, white}, {1, black}};
+    const int offs[][2] = {{0, 0}, {-40, -30}, {60, 0}, {0, -80}, {-90, 10}, {-95, 0}, {96, 10}, {-66, -66}, {50, 50}, {3, -2}};
+    for (const auto& o : offs) {
+        const radial_gradient<gray> g(160, 120, 100, 160 + o[0], 120 + o[1], 0, st, 2);
+        helpers::radial_eval e;
+        e.set(g);
+        CHECK(e.fast);
+        uint32_t hint = 0;
+        int worst = 0;
+        bool padded_ok = true;
+        for (int y = 0; y < 240; y += 1) {
+            for (int x = 0; x < 320; x += 1) {
+                int32_t nu, nv, te, tf;
+                e.norm((int32_t(x) << 16) + 32768, (int32_t(y) << 16) + 32768, &nu, &nv);
+                const bool ae = e.focal(nu, nv, &te);
+                if (!e.focal_fast(nu, nv, &tf, &hint, true)) padded_ok = false;
+                if (tf == 65536 && (!ae || te >= 65536 - 160)) continue;  // padded past the circle
+                if (!ae) {
+                    padded_ok = false;
+                    continue;
+                }
+                const int d = iabs(int(te - tf));
+                worst = d > worst ? d : worst;
+            }
+        }
+        CHECK(padded_ok);
+        CHECK(worst <= 160);
+    }
+    // the general solver keeps the rest: fr above 0, the focal point near the
+    // edge (|A| under 1/16 of r^2) or outside the circle
+    helpers::radial_eval e;
+    e.set(radial_gradient<gray>(160, 120, 100, 150, 120, 4, st, 2));
+    CHECK(!e.fast);
+    e.set(radial_gradient<gray>(160, 120, 100, 258, 120, 0, st, 2));
+    CHECK(!e.fast);
+    e.set(radial_gradient<gray>(160, 120, 100, 300, 120, 0, st, 2));
+    CHECK(!e.fast);
+}
+
 TEST(paint_conic_gradient) {
     static gbmp a;
     const gradient_stop<gray> st[] = {{0, black}, {1, white}};

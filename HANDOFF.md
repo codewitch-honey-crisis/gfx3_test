@@ -1,8 +1,18 @@
-# gfx 3.0 handoff (2026-12-21, sessions 2-15)
+# gfx 3.0 handoff (2026-12-21, sessions 2-16)
 
 ## NOTES from user after review.
 
-(Session 15 did the first two paragraphs and the rotation enum: `free_bitmap`, 1/2/4-bit coverage blends with invert, `draw::fast_icon`, `draw::icon` and its internal glyph-window form. Fonts are next. See Session 15.)
+draw:: functions that take draw_cache should take it as a reference, and maybe default to some kind of draw_cache_none or something in lieu of nullptr. overloads removing it if they don't already exist.
+
+all the projects build but CMakeTools extension still has the problem where VS Code first sees the header, then once CMake is done configuring the project it can't find it in the editor anymore (red squiggle) but again it builds. It's kind of frustrating because i have to use the platformio projects to review the API from a usability standpoint. PIO is the only thing smart enough not to bodge it. I don't want to burn too much usage on it right now, but fixing it would be helpful just the sa,e
+
+Teensy 4.1 crashes on gfx2 right after one of the aa polyline functions. maybe out of mem. gfx2 didn't catch all those in part because plutovg didn't. i'd just as soon recover if possible but i don't know if C++ exceptions work on that platform.
+
+Check the // TODO comments, esp gfx_memory since those would be helpful
+
+## Previous notes (remove if not necessary)
+
+(Session 15 did the first two paragraphs and the rotation enum: `free_bitmap`, 1/2/4-bit coverage blends with invert, `draw::fast_icon`, `draw::icon` and its internal glyph-window form. Session 16 did the last paragraph: the focal radial is about 12x faster, and Teensy 4.1 envs are in the device bench. Fonts are next, after the questions in Session 16. See Sessions 15 and 16.)
 
 we definitely need a convenience method, free_bitmap that takes an allocator and defaults to the default. man that current model is cumbersome. Do that and then continue with draw::icon and draw::fast_icon so we can get to the fonts. use gfx2 as a reference. Note how there's a fast path that calls into the row blending for 8-bit alpha glyphs.
 I also want that for 1 bit and 4 bit so we'll have to modify the blend methods in draw_common in order to accept 4 bit and 1 bit coverage spans. See the todos in that file.
@@ -11,11 +21,6 @@ We'll be using that functionality for font drawing. We probably need a way to dr
 fast_icon should take the usual fast_ parameters, like gfx2 draw icon. I'm debating about it taking a uint8_t or enum struct rotation parameter that can rotate in increments of 90 degrees. It will take a PixelColor and the Source is an alpha transparency map like 2. the reason for the rotation is i could potentially save font_cache space by not having to cache font glyphs at each different rotation. the tradeoff is the draw itself is slower. but either way when we get to fonts they should still be able to produce glyphs at any rotation. If you can thing of enum struct for rotation to put in gfx_core do so, but i don't have the verbage to articulate what rotation 0-7 means in english. 0-3 are increments of 90 degrees from top dead. 4-7 are flipped versions of 0-3. it's weird. but since i want to potentially use backward text, i want all 8. Bodmer/TFT_eSPI at github if you need it as a reference. it's the screen rotations. rotation&1 dictates portrait vs landscape basically
 
 draw::icon doesn't take the rotation. instead, it takes a draw cache, a matrix, a gradient/texture/color, potential dithering, clip regions etc like the other first class draw:: methods
-______________________________________________________________
-New: | paint rrect 200x150 radial focal |  |  | 26.36 ms | 104.56 ms | 95.59 ms |  |  | 0.28x |
-
-This above is terrible. is there a way to improve it? if it's a lot of work skip it as it probably won't be used that often. it just seems bad, while most of the benchmarks are otherwise quite good (excepting PC which is hamstrung by not using the FPU - that's fine. I want it to run on PC, but PCs are so fast i don't want to optimize for PC necessarily - i would be interested in checking this on an Arm with an FPU. I have a teensy 4.1 and if you added that to the esp32 benchmarks pio ini and made any necessary code compatibility changes i wouldn't complain)
-
 
 ## Repositories
 
@@ -37,10 +42,11 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits)
 ```
 
-Expect 157 tests, 214,996 checks, 0 failures in the normal build (158 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 155 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.` and `6 passed, 0 failed.` from the AVR test (six programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 158 tests, 215,029 checks, 0 failures in the normal build (159 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 156 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.` and `6 passed, 0 failed.` from the AVR test (six programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
+- **Worked (session 16):** cloning Teensy's core (github.com/PaulStoffregen/cores) and compiling and linking the bench against `cores/teensy4` with `arm-none-eabi-g++ -mcpu=cortex-m7 -mfloat-abi=hard -mfpu=fpv5-d16` plus `-D__IMXRT1062__ -DARDUINO_TEENSY41 -DTEENSYDUINO=159 -DARDUINO=10813 -DF_CPU=600000000 -DUSB_SERIAL -DLAYOUT_US_ENGLISH`, with `cores/teensy4/imxrt1062_t41.ld`. gfx 2.11.9 builds from its GitHub tag with htcw_data 1.4.9, htcw_ml 0.2.15 and htcw_io 1.4.9 (what PlatformIO resolves; master htcw_ml is 0.3.0).
 - **Blocked:** the PlatformIO registry, so no PIO builds here; the user runs the device envs. Downloading the xtensa-lx106 toolchain from GitHub releases was refused. ESP8266 code was checked as a 32-bit host build against stub Arduino/pgmspace headers instead (stubs not committed; easy to rewrite: `Serial.printf`, `ESP.getMaxFreeBlockSize()`, `ESP.getCpuFreqMHz()`, `micros64()`, `yield()`, `memcpy_P`, `pgm_read_byte/word/dword`).
 
 ## Where it stands
@@ -60,7 +66,8 @@ What the cloud workspace allowed in session 5:
 | API cleanup (session 13) | Done: one raster entry point, clips by reference, `bounds`, fixed aliases in `gfx`, the palette model, shape clips and transforms on `copy`, Doxygen comments. See Session 13. |
 
 | 8 Icons (session 15) | Done: `draw::fast_icon`, `draw::icon`, 1/2/4/8-bit coverage blends (`gfx_draw_icon.hpp`, `blend_row_cov`), `gfx::rotation`. |
-| 8+ Fonts, images | Not started. Icons are their glyph path. |
+| 8+ Fonts, images | Not started. Icons are their glyph path. Open questions in Session 16. |
+| Focal radial perf (session 16) | 6.1 ms to 0.53 ms on desktop (0.03x to 0.28x the canvas's hardware-float sqrt). Device runs pending. |
 
 | Rasterizer perf (session 11) | Thin strokes reach 2.x `aa_` with a cache (the polyline 1.3-1.5x, Espmon's graph 1.2-4.3x); no-cache wide strokes and tiny shapes still lose. See Session 11. |
 | Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop, ESP32 and ESP8266 (ESP-01, sram group only), with collatable CSV. The user considers perf good for now (end of session 5). |
@@ -812,11 +819,36 @@ The user's review notes at the top, in their order. Decided with the user at the
 - **Removed:** the commented `fast_icon` sketch in `gfx_draw_fast.hpp`; the old `gfx_draw_icon.hpp` proposal (replaced); the rotation TODO in `gfx_text.hpp` (now points at `gfx::rotation`). `gfx.hpp` includes `gfx_draw_icon.hpp`.
 - **Checked:** release (157 tests, 214,996 checks), PROGMEM emulate (158), `GFX_NO_FLOATING_POINT` (155), ASan/UBSan, `GFX_STRICT`, gcc `-Wconversion -Wsign-conversion`, clang `-Wpedantic -Wconversion -Wsign-conversion` (only htcw_bits warns), the six AVR programs. Not checked: `-m32` (no multilib package in this workspace), MSVC, xtensa.
 
+## Session 16: focal radial speed, Teensy 4.1 bench
+
+The user's review notes, last paragraph. The user, mid-session: the PC will lag because gfx doesn't use the FPU; embedded matters far more. So the work was judged by the hot loop's operations on the devices (32-bit only, one divide), not by desktop time.
+
+**Focal radial (`radial_eval::focal_fast`, `gfx_draw_paint.hpp`).** The general solver (`focal()`) costs two wide multiplies, a wide square root and two 16-step `div_shift` loops per pixel. For SVG's common form (fr 0, the focal point inside the circle with |A| at least 1/16 of r^2, i.e. not within about 3% of the edge) `set()` sets `fast`, and `at()` takes a 32-bit path:
+- past the outer circle (a multiply-and-compare against the circle around the center) a padded gradient is exactly 1 with no root, as the plain radial does;
+- inside, t = (s - B) / |A| with s = sqrt(B^2 + |A| C): `isqrt32_near` from the last pixel's root (one divide) and a multiply by 2^32/|A| (computed once). B and C are scaled per pixel from C's own bit length (Q(24 - a), a from 5 to 11, `bit_length` is one instruction on Xtensa and M3+), so near the focal point they keep their precision. A first version with one fixed Q14 scale was 4.5 entries off next to the focal point. The hint carries its scale in its top byte.
+- Accuracy against a double-precision root over 320x240 pixels and nine focal positions: within 0.04 entries of the general solver's own error everywhere (at most 1.06 entries, at a focal point 96% out, where the general solver is 1.02); fast and general agree within 125 Q16 units (half an entry).
+- Desktop, 200x150 rounded rectangle, 565: 6.13 ms to 0.53 ms with a cache (0.68 ms without); the canvas is 148 us there (hardware double sqrt). The Core2 had spent about 100 ms on the focal part (142.8 vs 44.3 ms for the plain radial); if it shrinks as on desktop, the Core2 should land near 45-50 ms against the canvas's 35 ms (an estimate: rerun the devices).
+- Cortex-M0 `-Os`: the loop calls only `__aeabi_uidiv` and `__clzsi2`, no 64-bit helpers. Cortex-M7: no calls at all. Not built for Xtensa (no toolchain here).
+- `GFX_PAINT_SMALL` (AVR's default) leaves the fast form out: it cost 2.7 KB on AVR and the paint program had 340 bytes left. With it out the paint program has 3,048 bytes left (was 3,104) and the AVR hashes are unchanged (the AVR focal case has fr 2, the general path anyway).
+- Test: `paint_radial_focal_fast_path` (fast against general at every pixel for ten focal positions, padding past the circle, and the cases that must stay general: fr above 0, focal near the edge, focal outside).
+
+**Teensy 4.1 in the device bench** (`esp32/platformio.ini`, `esp32/src/main.cpp`). Envs `gfx2-teensy41` and `gfx3-teensy41` (platform `teensy`, default uploader, `monitor_filters = default` since `[env]` sets the ESP32 decoder; `-std=gnu++14` added to the unflags). The runner's Teensy branch: the sram strip is a static 48 KB buffer in RAM1 (DTCM, uncached, the fastest RAM), the 320x240 bitmap is `malloc()` in RAM2 (OCRAM, behind the 32 KB data cache, where frame buffers usually live), so the target reads `teensy41@600MHz-ram2`; `micros()` is carried into 64 bits; `F_CPU_ACTUAL` for the clock. EXTMEM (the optional PSRAM chips) isn't used. Checked here without PlatformIO (registry blocked): both runners and gfx 2.11.9's sources compile for the M7 against Teensy's real core headers, and the gfx3 firmware links with the T4.1 linker script (RAM1: 228 KB ITCM code, 88 KB data and bss). Not run on hardware. Teensy's `Arduino.h` defines `min()` and `max()` as function-like macros; gfx3, htcw_io and htcw_bits have no calls by those names (keep it that way: the Gotchas' Windows note now covers Teensy too).
+
+**Checked:** release (158 tests, 215,029 checks), PROGMEM emulate (159), `GFX_NO_FLOATING_POINT` (156), ASan/UBSan, gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` with `GFX_STRICT` (no warnings from gfx headers), the six AVR programs (25/10/5/12/14/6). Not checked: MSVC, xtensa, `-m32`.
+
+**Fonts: questions for the user before building** (from `gfx_font.hpp`, `gfx_text.hpp` and the plan), asked at the end of session 16:
+1. Which decoder first: a raster one (win 3.x `.fon` / vlw, through `fast_icon` and the glyph cache) to settle the cache and layout, or TTF first?
+2. Vector glyphs as a streaming edge source: the rasterizer walks an edge source once per band, so a glyph straight from the file is re-read (re-seeked) per band. Is flattening one glyph's outline into the draw cache (arena) acceptable, falling back to re-reading the stream when the cache is too small?
+3. The glyph cache's memory: its own `allocator&` (LRU with max bytes and max entries, as 2.x), separate from `draw_cache`? And the hash table: internal to gfx (dropping htcw_data), as the proposal suggests?
+4. htcw_io 2.0.0 (with text encoding moved in): switch gfx3's FetchContent from 1.4.9 now, before the text code?
+5. `draw::fast_text`: rotation as a parameter, or carried in the layout/text_info?
+
 ## Next steps
 
+0. **Fonts:** get the user's answers to Session 16's questions first.
 1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
 2. **Dithering and drop shadows** (designs in the plan; open questions there: AA versus threshold by default, how a dithered copy is spelled, whether the named draws take a `shadow_style`).
-3. **Paint perf:** the focal radial (0.03x the canvas) and the plain radial (0.54x); see Session 12's "Still behind". Device runs of the new paint cases (the canvas has a hardware float sqrt on desktop only).
+3. **Paint perf:** device runs of the paint cases, the focal radial above all (session 16 made it about 12x faster on desktop; the Core2 and S3 numbers predate it), and the first Teensy 4.1 run (`gfx2-teensy41`, `gfx3-teensy41`). The plain radial is 0.98x the canvas on the Core2, 0.54x on desktop. If the focal radial still loses on devices: entry tracking (as the plain radial does, testing t against an entry's bound with A t^2 - 2 B t + C instead of taking a root) is the next step.
 4. **Fonts (phase 8):** icons are done (session 15); glyphs draw through `helpers::icon_draw` (a color, untransformed: `fast_icon_impl` with a rotation). Talk the font decoders and the glyph cache through with the user first (`gfx_font.hpp`, `gfx_text.hpp` are their proposals). Open: does `draw::fast_text` take a `rotation` or carry it in the layout; the glyph cache's allocator (the plan's sub-allocator note).
    - Icon follow-ups if wanted: bench cases in `bench/` (gfx2 `draw::icon` vs `fast_icon` at 8/4/1 bits); a mono/gray4 destination fast path (the `blend_tag` TODO); `draw::icon` taking a rotation without a matrix.
 5. **Espmon on gfx3 + new UIX** (unchanged from before): port the graph and bar controls, then measure the whole frame on a device.
@@ -828,7 +860,7 @@ When convenient, not blocking:
 - **Geometry follow-ups, if wanted:** SVG's "auto" rect radius is the parser's today; getting flattened points out into arrays isn't built.
 - **Device runs:** `gfx2-esp01_1m` / `gfx3-esp01_1m` (never collated yet), and the S3 with PSRAM enabled (`board_build.arduino.memory_type = qio_opi`, `-DBOARD_HAS_PSRAM`) to confirm the scroll fix. Rerun the Core2 if its "new" run predates session 4.
 - **Perf leftovers:** the ellipse outline and the 100x75 quarter arc (0.85x on desktop: `solid_writer`'s per-run overhead and the row loop; a midpoint-style outline would be the next step), and the Core2's `aa+cache` being slower than `aa` for the star (5.18 vs 4.09 ms in session 7: the heap cache is probably in PSRAM there).
-- **AVR flash:** the first AVR program has 529 bytes left (session 13), the paint program 3,104. New features go in new AVR programs, as sessions 7c-9 did.
+- **AVR flash:** the first AVR program has 528 bytes left, the paint program 3,048 (session 16). New features go in new AVR programs, as sessions 7c-9 did.
 - **gfx 2.x:** `gfx2_ega_progmem_fix.patch` was handed to the user. If a fixed 2.x (2.11.10) is published, bump `[gfx2] lib_deps` in `bench/esp32/platformio.ini` and drop the EGA skip in `bench/src/bench_cases.hpp`. The plutovg stroker's out-of-memory bug was not patched, since gfx3 drops plutovg.
 - **htcw_io, when it's open for changes:** see the plan's "Notes for htcw_io" (64 KB limits in `const_buffer_stream`, move `progmem_stream` there, move text encoding there when fonts land).
 - **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC. const_buffer_stream bug is still in there. need to fix it on revision. otherwise some bugfixes and text_encoding was moved there for 2.0.0. htcw_ml has been updated as well.
@@ -869,7 +901,7 @@ When convenient, not blocking:
 - **MSVC C4146:** don't negate a value that might be unsigned, even in a branch that can't run. `math::abs`/`round_div` branch on `helpers::is_signed_v` with `if constexpr`.
 - **Left shift of a negative value is undefined in C++17.** Multiply by `(1 << n)` instead; `fx_from_int`, `fx_rescale` and `fx_div` do.
 - **MSVC treats `false` as a null pointer constant.** An overload taking a pointer where another takes a `bool` is viable for `false` there; with forwarding references elsewhere it can tie (C2666, session 15's `draw::icon` guard). Test such overload sets on gcc with a literal `0`, which converts to both everywhere.
-- **Avoid the names `min`/`max` in headers:** Windows defines them as macros.
+- **Avoid the names `min`/`max` in headers:** Windows defines them as macros, and so does Teensy's `Arduino.h` (function-like: any `min(` or `max(` call breaks, `std::min(a, b)` included).
 - **Most vexing parse:** `point16 p(uint16_t(x), uint16_t(y));` declares a function. Use braces.
 - **Check warnings with a Release build.** gcc's `-Warray-bounds` and `-Wmaybe-uninitialized` only show up at -O2.
 - **Commas inside `CHECK_EQ`** (`fx_mul<16, uint32_t>(...)`) split the macro arguments. Wrap that argument in parentheses.

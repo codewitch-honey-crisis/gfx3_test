@@ -301,7 +301,9 @@ inline uint32_t paint_sample_bicubic(const Source& src, int32_t u, int32_t v, in
 // and no premultiplying (the source is opaque).
 //
 // GFX_PAINT_SMALL (on by default on AVR; GFX_PAINT_NO_SMALL turns it off)
-// leaves these filters out for flash: every texture filters through rgba.
+// leaves these filters out for flash: every texture filters through rgba. It
+// also leaves out the focal radial's fast form (radial_eval::focal_fast(),
+// about 2.7 KB on AVR): focal gradients then take the general solver.
 #if !defined(GFX_PAINT_SMALL) && defined(__AVR__) && !defined(GFX_PAINT_NO_SMALL)
 #define GFX_PAINT_SMALL
 #endif
@@ -1105,7 +1107,20 @@ struct radial_eval final {
         if (frq > lim) frq = lim;
         dr = 4096 - frq;
         A = cdx * cdx + cdy * cdy - dr * dr;
+        // The common SVG form (fr 0, the focal point inside the circle and not
+        // too near its edge) has one root in 32 bits: see focal_fast(). A is
+        // then negative; |A| in Q14 is at least 1/16 of r^2.
+        aq = uint32_t(-(A >> 10));
+#ifdef GFX_PAINT_SMALL
+        fast = false;
+#else
+        fast = frq == 0 && A < 0 && aq >= 1024u;
+#endif
+        inv_aq = fast ? 0xFFFFFFFFu / aq : 0u;
     }
+    // the fast focal form: |A| in Q14 and 2^32 / it
+    uint32_t aq, inv_aq;
+    bool fast;
     // The focal-relative point as an exact integer affine form over
     // destination pixels, Q16 units of r: nu(x, y) = u0 + ux x + uy y, and
     // likewise nv. Stepped by adds along a row, so a pixel's value never
@@ -1164,7 +1179,44 @@ struct radial_eval final {
             *t = q > (uint32_t(1) << 26) ? int32_t(1) << 30 : int32_t(q << 4);
             return true;
         }
+#ifndef GFX_PAINT_SMALL
+        if (fast) return focal_fast(nu, nv, t, hint, pad);
+#endif
         return focal(nu, nv, t);
+    }
+    // focal() for fr 0 and A <= -1/16 (set() decides), all 32-bit. Past the
+    // outer circle t is above 1: padded, that's 1 with no root. Inside it the
+    // point is within two radii of the focal point, and the larger root is
+    // (s - B) / |A| with s = sqrt(B^2 + |A| C): one square root (from the last
+    // pixel's, one divide) and a multiply by 2^32 / |A|. B and C are scaled
+    // per pixel from C's own size (Q(24 - a), a from 5 to 11), so B^2 and
+    // |A| C stay under 2^28 and points near the focal point keep their
+    // precision. Within about an entry (of 256) of the exact root.
+    GFX_FORCE_INLINE bool focal_fast(int32_t nu, int32_t nv, int32_t* t, uint32_t* hint, bool pad) const {
+        const uint32_t adx = math::uabs(nu - cdx), ady = math::uabs(nv - cdy);
+        if ((adx | ady) >= 32768u || adx * adx + ady * ady >= uint32_t(4096) * 4096u) {
+            if (pad) {
+                *t = 65536;
+                return true;
+            }
+            return focal(nu, nv, t);
+        }
+        const uint32_t C24 = uint32_t(nu * nu + nv * nv);  // Q24, under 2^26
+        int a = (math::bit_length(C24) - 3) >> 1;
+        if (a < 5) a = 5;
+        const int32_t B = (nu * cdx + nv * cdy) >> a;       // Q(24 - a), under 2^14
+        const uint32_t C = C24 >> (2 * a - 10);             // with |A| (Q14): Q(48 - 2a)
+        const uint32_t bb = math::uabs(B);
+        const uint32_t D = bb * bb + aq * C;                // Q(48 - 2a), under 2^29
+        // the hint carries its own scale in the top byte
+        const int ha = int(*hint >> 24);
+        uint32_t g = *hint & 0xFFFFFFu;
+        g = ha > a ? (g << (ha - a)) : (g >> (a - ha));
+        const uint32_t s = math::isqrt32_near(D, g);        // Q(24 - a)
+        *hint = s | (uint32_t(a) << 24);
+        const int32_t q = math::mul16(int32_t(uint32_t(int32_t(s) - B)), int32_t(inv_aq));  // s >= |B|
+        *t = a < 10 ? (q >> (10 - a)) : (q * (int32_t(1) << (a - 10)));
+        return true;
     }
     // SVG's two circles: the largest t with r(t) >= 0 where the point lies on
     // the circle at t. A t^2 - 2 B t + C = 0.

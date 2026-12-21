@@ -1,9 +1,9 @@
-// ESP32 and ESP8266 bench runner for gfx2 and gfx3. The env's include path
+// ESP32, ESP8266 and Teensy 4.x bench runner for gfx2 and gfx3. The env's include path
 // decides which case list "bench_cases.hpp" is: ../bench/src (gfx2-* envs) or
 // ../bench/gfx3/src (gfx3-*). Prints the table as cases run, then the CSV rows for
 // ../bench/collate.py.
 #include <Arduino.h>
-#ifdef ESP8266
+#if defined(ESP8266) || defined(TEENSYDUINO)
 #include <stdlib.h>
 #else
 #include <esp_heap_caps.h>
@@ -15,7 +15,7 @@
 // the project, so name the library header here: in each env it resolves to
 // that env's library (2.x from the registry, or gfx3 via symlink).
 #include <gfx.hpp>
-
+using namespace gfx;
 #define BENCH_PRINTF Serial.printf
 #include "bench_cases.hpp"
 
@@ -34,6 +34,49 @@ static size_t largest_internal_block() { return ESP.getMaxFreeBlockSize(); }
 static const char* chip_name() { return "esp8266"; }
 static unsigned cpu_mhz() { return (unsigned)ESP.getCpuFreqMHz(); }
 static int64_t now_us() { return (int64_t)micros64(); }
+static void pause_task() { yield(); }
+#elif defined(TEENSYDUINO)
+// Teensy 4.x (i.MX RT1062, Cortex-M7 with a double-precision FPU). RAM1 (DTCM,
+// 512 KB) is tightly coupled and uncached; malloc() comes from RAM2 (OCRAM,
+// 512 KB), behind the 32 KB data cache, which is where a display's frame
+// buffer usually lives (DMAMEM). So the sram group's strip is a static buffer
+// in DTCM, the fastest RAM, and the 320x240 bitmap is a malloc() in RAM2
+// (the target name says "ram2"), playing PSRAM's part on the ESP32s.
+// EXTMEM (the 4.1's optional PSRAM chips) isn't used.
+static uint8_t g_dtcm_strip[48 * 1024] __attribute__((aligned(32)));
+static bool g_dtcm_strip_used = false;
+static void* alloc_internal(size_t bytes) {
+    if (!g_dtcm_strip_used && bytes <= sizeof(g_dtcm_strip)) {
+        g_dtcm_strip_used = true;
+        return g_dtcm_strip;
+    }
+    return nullptr;  // the big bitmap goes to alloc_psram(): RAM2
+}
+static void* alloc_psram(size_t bytes) { return malloc(bytes); }
+static void free_mem(void* p) {
+    if (p == g_dtcm_strip) {
+        g_dtcm_strip_used = false;
+        return;
+    }
+    free(p);
+}
+static size_t largest_internal_block() { return g_dtcm_strip_used ? 0 : sizeof(g_dtcm_strip); }
+#if defined(ARDUINO_TEENSY41)
+static const char* chip_name() { return "teensy41"; }
+#elif defined(ARDUINO_TEENSY40)
+static const char* chip_name() { return "teensy40"; }
+#else
+static const char* chip_name() { return "teensy"; }
+#endif
+static unsigned cpu_mhz() { return (unsigned)(F_CPU_ACTUAL / 1000000u); }
+// micros() is 32 bits (it wraps every 71 minutes): carry it into 64 bits
+static int64_t now_us() {
+    static uint32_t last = 0, high = 0;
+    const uint32_t t = micros();
+    if (t < last) ++high;
+    last = t;
+    return (int64_t)(((uint64_t)high << 32) | t);
+}
 static void pause_task() { yield(); }
 #else
 static void* alloc_internal(size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
@@ -78,7 +121,11 @@ static void run() {
     // results only join with runs measured the same way (the sram group's
     // strip is always in internal RAM)
     char target[48];
+#ifdef TEENSYDUINO
+    snprintf(target, sizeof(target), "%s@%uMHz%s", chip_name(), cpu_mhz(), psram ? "-ram2" : "");
+#else
     snprintf(target, sizeof(target), "%s@%uMHz%s", chip_name(), cpu_mhz(), psram ? "-psram" : "");
+#endif
     static bench::reporter rep(bench::k_lib, target);  // static: it holds every result
     Serial.printf("%d ms per measurement\n", BENCH_BUDGET_MS);
     rep.begin(bench::k_description);
@@ -101,3 +148,4 @@ void setup() {
 void loop() {
     delay(1000);
 }
+

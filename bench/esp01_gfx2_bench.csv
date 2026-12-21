@@ -1,22 +1,38 @@
 bench,lib,target,group,case,variant,ns_per_call,calls
-bench,gfx2,esp8266@160MHz,sram,bitmap fill 320x48,,249270.1,2555
-bench,gfx2,esp8266@160MHz,sram,point x1000,,1234228.3,635
-bench,gfx2,esp8266@160MHz,sram,line vertical 40,,8032.0,81915
-bench,gfx2,esp8266@160MHz,sram,line diagonal 300x40,,166407.6,5115
-bench,gfx2,esp8266@160MHz,sram,rectangle 200x40,,30665.0,20475
-bench,gfx2,esp8266@160MHz,sram,filled rectangle 200x40,,134057.7,5115
-bench,gfx2,esp8266@160MHz,sram,filled rectangle 200x40 alpha,,2365095.2,315
+bench,gfx2,esp8266@160MHz,sram,bitmap fill 320x48,,249275.9,2555
+bench,gfx2,esp8266@160MHz,sram,point x1000,,1234236.2,635
+bench,gfx2,esp8266@160MHz,sram,line vertical 40,,8057.0,81915
+bench,gfx2,esp8266@160MHz,sram,line diagonal 300x40,,158051.8,5115
+bench,gfx2,esp8266@160MHz,sram,rectangle 200x40,,30739.9,20475
+bench,gfx2,esp8266@160MHz,sram,filled rectangle 200x40,,134076.2,5115
+bench,gfx2,esp8266@160MHz,sram,filled rectangle 200x40 alpha,,1984349.2,315
 bench,gfx2,esp8266@160MHz,sram,ellipse 120x40,,187182.8,5115
-bench,gfx2,esp8266@160MHz,sram,filled ellipse 120x40,,244119.4,2555
-bench,gfx2,esp8266@160MHz,sram,filled ellipse 120x40 alpha,,1334795.3,635
-bench,gfx2,esp8266@160MHz,sram,rounded rectangle 200x40 r20x4,,600400.0,1275
-bench,gfx2,esp8266@160MHz,sram,filled rounded rect 200x40 r20x4,,553847.1,1275
-bench,gfx2,esp8266@160MHz,sram,arc quarter 60x20,,386407.0,2555
-bench,gfx2,esp8266@160MHz,sram,filled arc quarter 60x20,,329800.4,2555
-bench,gfx2,esp8266@160MHz,sram,polygon star 10pt small,,225227.0,2555
-bench,gfx2,esp8266@160MHz,sram,filled polygon star 10pt small evenodd,,824307.1,635
-bench,gfx2,esp8266@160MHz,sram,1bpp point x1000,,1090496.1,635
-bench,gfx2,esp8266@160MHz,sram,copy 565 to 565 64x40,,62873.5,10235
-bench,gfx2,esp8266@160MHz,sram,copy 888 to 565 64x40,,5696354.8,155
+bench,gfx2,esp8266@160MHz,sram,filled ellipse 120x40,,244870.8,2555
+bench,gfx2,esp8266@160MHz,sram,filled ellipse 120x40 alpha,,1163252.0,635
+bench,gfx2,esp8266@160MHz,sram,rounded rectangle 200x40 r20x4,,614486.3,1275
+bench,gfx2,esp8266@160MHz,sram,filled rounded rect 200x40 r20x4,,877039.4,635
+bench,gfx2,esp8266@160MHz,sram,arc quarter 60x20,,385420.7,2555
+bench,gfx2,esp8266@160MHz,sram,filled arc quarter 60x20,,614137.3,1275
+bench,gfx2,esp8266@160MHz,sram,polygon star 10pt small,,219326.8,2555
+bench,gfx2,esp8266@160MHz,sram,filled polygon star 10pt small evenodd,,825511.8,635
+bench,gfx2,esp8266@160MHz,sram,aa line w1 300x40,aa,5702161.3,155
+bench,gfx2,esp8266@160MHz,sram,aa line w1 300x40,aa+cache,5699419.4,155
+bench,gfx2,esp8266@160MHz,sram,aa line w3 short 20x6,aa,258346.4,2555
+bench,gfx2,esp8266@160MHz,sram,aa line w3 short 20x6,aa+cache,255589.0,2555
+bench,gfx2,esp8266@160MHz,sram,aa polyline 32pt w3 round,aa,13830200.0,75
+bench,gfx2,esp8266@160MHz,sram,aa polyline 32pt w3 round,aa+cache,13827466.7,75
+bench,gfx2,esp8266@160MHz,sram,aa polygon star small w2 miter,aa,5001322.6,155
+bench,gfx2,esp8266@160MHz,sram,aa polygon star small w2 miter,aa+cache,4998580.6,155
+bench,gfx2,esp8266@160MHz,sram,aa rrect stroke 200x40 r12 w3,aa,8914933.3,75
+bench,gfx2,esp8266@160MHz,sram,aa rrect stroke 200x40 r12 w3,aa+cache,8912266.7,75
+bench,gfx2,esp8266@160MHz,sram,aa arc 270deg r20 w4,aa,2408222.2,315
+bench,gfx2,esp8266@160MHz,sram,aa arc 270deg r20 w4,aa+cache,2405507.9,315
+bench,gfx2,esp8266@160MHz,sram,aa filled circle r8,aa,373782.8,2555
+bench,gfx2,esp8266@160MHz,sram,aa filled circle r8,aa+cache,371072.4,2555
+bench,gfx2,esp8266@160MHz,sram,aa filled rrect 200x40 r12,aa,3758935.5,155
+bench,gfx2,esp8266@160MHz,sram,aa filled rrect 200x40 r12,aa+cache,3756225.8,155
+bench,gfx2,esp8266@160MHz,sram,1bpp point x1000,,1090503.9,635
+bench,gfx2,esp8266@160MHz,sram,copy 565 to 565 64x40,,62879.3,10235
+bench,gfx2,esp8266@160MHz,sram,copy 888 to 565 64x40,,5680354.8,155
 bench,gfx2,esp8266@160MHz,sram,copy rgba8888 to 565 64x40 alpha,,953795.3,635
-bench,gfx2,esp8266@160MHz,sram,copy scroll 300x40 within,,158357.8,5115
+bench,gfx2,esp8266@160MHz,sram,copy scroll 300x40 within,,158370.5,5115
