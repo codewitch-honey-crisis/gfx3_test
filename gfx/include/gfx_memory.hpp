@@ -20,13 +20,15 @@
 namespace gfx {
 // TODO: add caps to allocators. we can use them in routines like font caches so we know when we can/have to recycle old memory vs freeing it.
 struct allocator_caps final {
-    int free : 1;
+    int deallocate : 1; // heap can deallocate blocks it has allocated
     int fixed_size : 1; // can only grow to a fixed amount
-    int reallocate_recent : 1;
-    int reallocate_any : 1;
+    int reallocate_recent : 1; // reallocates can happen on most recent block 
+    int reallocate_any : 1; // reallocs can happen freely
+    int fragmentation : 1 ; // heap runs risk of fragmentation
+    // TODO: add or adjust caps here to help make downstream optimizations
 };
 // TODO: add an allocator wrapper like stats_allocator that can gather valuable data for performance optimizing
-
+// TODO: might want ways to get basic info off each allocator like total size, used, free, and "wasted" or something
 /// The alignment the standard heap (malloc) guarantees: C's max_align_t.
 /// Define GFX_MAX_ALIGN to set it on a toolchain whose <stddef.h> lacks
 /// max_align_t.

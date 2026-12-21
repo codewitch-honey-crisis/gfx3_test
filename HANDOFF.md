@@ -14,10 +14,12 @@ I'm thinking the fixed point aliases like fixed_XXXXX/ufixed_XXXXX need to be un
 
 On sharing memory. Things like draw cache share their memory among several different moving parts. It could be possible to use sub allocators on each chunk of the outer allocator to compartmentalize. only do so if it results in cleaner, more flexible or more efficient code.
 
-I'd like to support dithering for indexed colors (maybe monochrome too tho), maybe even in the rasterizer itself. i think it could share the same row data with the rasterizer for the dithering.
-I'd also like a way to dither bitmaps on indexed color destinations (again maybe monochrome too). Trouble is i don't know where i should expose it yet - the dithering option could be part of an pixel type definition, it could be a parameter to the rasterizer and bitmap ops like copy and stretch, or its own function draw::dithered like gfx2, plus a parameter for the rasterizer (that only works with indexed colors). Also the rasterizer may need to take care in terms of anti-aliasing, like maybe skipping it when dithering is on (or on monochrome) and just threshholding instead or something. the dithering algo in 2 works pretty well so i see no reason not to carry it over in some form or another. Adding dithering shouldn't slow down the non-dithered rasterization, even if it needs to be a fork with larger flash (in which case it should only be included if the feature is used, as often it will only be used for e-paper)
-
 Make sure all draw targets have the same palette model they did in gfx2 (with palette()) such that i can eventually add writeable palettes and it will support them. Draw operations should respect paletted draw targets, and use convert_palette_from/to like gfx 2, or make a target aware convert overload (i don't care which). but the palette instance is on the targets themselves. with palette_none palette() should never be called on that, so it's save to erase the method on those classes.
+
+I'd like to support dithering for indexed colors (maybe monochrome too tho), maybe even in the rasterizer itself. i think it could share the same row data with the rasterizer for the dithering.
+I'd also like a way to dither bitmaps on indexed color destinations (again maybe monochrome too). Trouble is i don't know where i should expose it yet - the dithering option could be part of an pixel type definition, it could be a parameter to the rasterizer and bitmap ops like copy and stretch, or its own function draw::dithered like gfx2, plus a parameter for the rasterizer (that only works with indexed colors). Also the rasterizer may need to take care in terms of anti-aliasing, like maybe skipping it when dithering is on (or on monochrome) and just threshholding instead or something. the dithering algo in 2 works pretty well so i see no reason not to carry it over in some form or another. Adding dithering shouldn't slow down the non-dithered rasterization, even if it needs to be a fork with larger flash (in which case it should only be included if the feature is used, as often it will only be used for things like color e-paper or in one case i used indexed colors to store tiny bitmaps of tetris shapes in the standard tetris palette and i wouldn't have used dithering there)
+
+Furthermore, LVGL supports drop shadowing for shapes. I'm wondering how doable that is for the draw methods (not fast_ just the rich ones). can the rasterizer be made smart enough to drop shadow edges?. I was thinking that the rasterizer knows which way an edge faces. I was thinking it might be possible to use that to determine where the shadow goes and just run a fade from there without having to rerasterize. worst case, the fade gets drawn before the actual edges so it sits underneath properly, but i don't think that's the ticket due to alpha blending. i think it has to avoid the shape altogether. or maybe not. maybe it actually should bleed the shadow through underneath an alpha blended shape, and so the shape is effectively drawn twice. that might be accurate but maybe also require a rerasterization. I'm hoping to avoid doubling the rasterization effort just for a shadow. However, the main goal is to pretty up a UI. it doesn't need to reflect actual physics or anything, more just make a button on a white background pleasing to the eye.
 
 See the section on paints (#12)
 
@@ -25,7 +27,12 @@ Take a look at the proposals also see anywhere for // TODOs (remove the todo com
 
 Nothing is nailed down in the new code. It's all proposal and may need significant adjustments. It's intended as a kind of direction.
 
+We'll need draw::fast_icon() and draw::icon() probably to satisfy the font draws.
+
+Also help me understand non-rectangular clip region use because i thought the first class draws like shape draws all supported that. I do want that, plus stretch and copy and such, to all support that. The idea is that first class (rasterized) draws all support the high level features that the rasterizer provides, including texturing/gradients (where applicable), transformation, and irregular clips. The API should reflect that, so things like filled_ellipse may need to be changed accordingly. keep simpler hot/fast paths internally for when the high level features aren't used so we don't hemorrage performance. Also the apis say "rect" for their dest target rect argument or whatever. it should be "bounds"
+
 Remove these notes in the next hand off, integrating the tasks into the plan document and down below as appropriate.
+
 
 
 ## Repositories
@@ -750,7 +757,7 @@ gfx3 only: radial focal 5.1 ms, conic 179 us, texture rotated 30deg bilinear 1.3
 - Device runs of all of it.
 ## Next steps
 
-1. **Device runs of sessions 9-11:** the `sram` and `aa` groups on the Core2 and S3 with the 2.x columns, especially the new `graph` cases and the polylines. Watch whether the gains hold on Xtensa (the counting sort and the inline pieces are new code there).
+1. **Device runs of sessions 9-11:** the `sram` and `aa` groups on the Core2 and S3 with the 2.x columns, especially the new `graph` cases and the polylines. Watch whether the gains hold on Xtensa (the counting sort and the inline pieces are new code there). (update: user has run those, and the mds are in the root of the repo)
 2. **Espmon on gfx3 + new UIX:** port the graph and bar controls (`aa_polyline` becomes `draw::polyline` with `line_cap::butt, line_join::bevel`, and a `draw_cache` over an allocator in place of `mask_draw_cache`), then measure the whole frame on a device.
 3. **If no-cache draws matter:** decide with the user between a per-pixel thin-stroke path and leaving it to caches.
 4. **Paint perf (session 12 left these behind 2.x's canvas on desktop):** see Session 12's "Still behind". Then fonts (phase 8): the user has written requirements in the plan; talk them through first.
@@ -810,7 +817,7 @@ When convenient, not blocking:
 - **Functions behind `GFX_TABLE_CONSTEXPR` must stay `inline`** when they lose `constexpr`, or a second source file breaks the link.
 - **Test the PROGMEM paths with `-DGFX3_TEST_PROGMEM_EMULATE=ON`** (its own build folder). In a normal desktop build the progmem types are the plain ones. For real AVR code, run `test_avr/run.sh` (needs gcc-avr, avr-libc, simavr).
 - **Don't put PROGMEM on inline variables.** Define flash tables once in a .cpp.
-- **On AVR, `size_t` and `ptrdiff_t` are 16 bits.** Anything that counts pixels or bits, or measures iterator distance, uses `index_t` / `index_diff_t`.
+- **On AVR, `size_t` and `ptrdiff_t` are 16 bits.** Anything that counts pixels or bits, or measures iterator distance, uses `index_t` / `index_diff_t`. Also the AVR tests are overrunning flash and the tests may need to be split into multiple builds/runs/firmwares
 - **Big generators templated on their sink multiply in flash.** Each sink type (the cells, the counting pass, a transform's mapper, a clip) instantiates its own copy. The stroke emitter was about 20 KB per copy on AVR. Type-erase the sink (`stroke_sink`, `stroke_pen_ref`) when the per-edge work dwarfs an indirect call.
 - **Emit edges left to right within a row where you can.** The cell lists insert in O(1) from the row's hint only when the new cell is right of the last one touched. Order doesn't matter for correctness, so pick the cheap one.
 - **Strokes skip what's outside the band, never what's outside the tile.** Edges left of a tile still add cover to its first column.

@@ -1,4 +1,20 @@
-// Proposal only
+// Proposal only I'm really not sure about any of this.
+// However, here's what i would like (remove these comments as things are done, or they become no longer necessary for guidance)
+// Pluggable decoder system.
+// Glyph caching system, maybe edge caching too, not sure, but probably not.
+// The tricky parts are as follows:
+/*
+draw::text() and draw::fast_text(). 
+
+Draw fast text is easy because it takes roughly the same stuff as the other fast_ draw routines, (a text_info gives it the text specifics) and uses raster glyphs with draw::fast_icon()
+At some point in the pipeline even with fast_text a vector font may use the rasterizer to satisfy a glyph request, but it comes out as an alpha transparency glyph and may be cached.
+
+draw::text() is where it gets tricky, particularly for raster. I *want* gradients, textures, transforms and irregular clip rectangles to work on raster test. Fortunately it shouldn't be too bad since they are alpha maps but it probably will require a specialized subpath
+
+although when doing clips and transformations do not create a whole image first. do a sort of windowed transform and clip over each glyph in turn so you're not eating gobs of memory.
+
+
+*/
 #ifndef GFX_FONT_HPP
 #define GFX_FONT_HPP
 #include "gfx_bitmap.hpp"

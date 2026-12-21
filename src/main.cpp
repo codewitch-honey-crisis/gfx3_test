@@ -38,4 +38,5 @@ int main(int argc, char** argv) {
     std::error_code ec;
     std::filesystem::create_directories("out", ec);
     return test::run_all(argc > 1 ? argv[1] : nullptr);
+    
 }
