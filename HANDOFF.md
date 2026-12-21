@@ -1,8 +1,25 @@
 # gfx 3.0 handoff (2026-12-21, sessions 2-17)
 
-## NOTES from user after review.
+## NOTES from user after review. (remove what's no longer pertinent in successive handoffs)
 
 (Session 17 did all four: caches by reference with `draw_cache_none`, the VS Code include problem, the Teensy gfx2 crash, and the gfx_memory TODOs. It also added fractional arc angles, asked for mid-session. See Session 17. Fonts are next, after the questions in Session 16.)
+
+Not just arc angles. I want all the new draw methods scanned. make sure things like filled arc take them too. anywhere where a fixed point number could be accepted by a rasterizer, stroke widths, everything. I don't want it to take ints for the first class draws unless it makes sense to, since you can pass ints in where fixed goes but not the reverse. change it where it makes sense.
+
+Questions the model asked at the end of the hand off - i'll address them here:
+
+Which decoder comes first: raster (.fon/VLW) or TTF? I'd start with raster, since it settles the glyph cache and layout.
+let's do raster. you can draw from gfx2 for an idea of the font code. particularly the win31 fonts aren't well covered online since they're ancient.
+if you need fonts to test with https://github.com/codewitch-honey-crisis/gfx_demo/ has a fonts folder with an metric fuckton of .fon files (and some .ttf and .otf files)
+
+Can I flatten one glyph's outline into the draw cache, and re-read the file only when it doesn't fit?
+i'm curious about this. yes ideally, but i'm wondering if we can't flatten edges first (generally speaking for all vector draws) and then pass those into the rasterizer as an overload. Reason being is it might make sense to cache flattened edges for repeated draws, plus if they can still be transformed and such i could see that being useful. Otherwise to answer your question, yes, because performance
+
+Should the glyph cache have its own allocator, separate from the draw cache, with a hash table built into gfx?. 
+yes. the font cache will ideally be shared by the entire app for repeated font draws.
+
+Should draw::fast_text take rotation as a parameter, or should it be part of the text layout?
+I think maybe it should be part of the text layout. in fact it probably simplifies things in the end.
 
 ## Previous notes (remove if not necessary)
 
