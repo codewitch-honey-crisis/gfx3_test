@@ -26,12 +26,12 @@
 #include "gfx_draw_common.hpp"
 
 namespace gfx {
-/// How draw::copy treats source pixels that have alpha.
+/// @brief How draw::copy treats source pixels that have alpha.
 enum struct copy_mode {
-    /// Composite each source pixel over the destination by its alpha, when the
+    /// @brief Composite each source pixel over the destination by its alpha, when the
     /// destination can be read (otherwise the source is written opaque).
     blend = 0,
-    /// Write source pixels as they are, alpha included (converted if the
+    /// @brief Write source pixels as they are, alpha included (converted if the
     /// types differ). For example, restoring a saved region of an RGBA layer
     /// (under a cursor or a tooltip) exactly, or copying a source whose alpha
     /// byte isn't really alpha (XRGB data from a decoder or a 32-bit BMP).
@@ -265,7 +265,7 @@ gfx_result copy_impl(Destination& dst, const rect16& dr, const Source& src, cons
     if constexpr (same) {
         bool same_palette = true;
         if constexpr (S::is_indexed) {
-            if constexpr (Source::palette_type::writable) same_palette = src.palette() == dst.palette();
+            if constexpr (Source::palette_type::writable) same_palette = palette_of(src) == palette_of(dst);
         }
         if (!blend && same_palette) {
             if constexpr (s_mem && d_mem) {
@@ -478,7 +478,7 @@ bool copy_rects(Destination& destination, spoint16 location, const Source& sourc
 }  // namespace helpers
 
 namespace draw {
-/// Copies a rectangle of a source to a destination, 1:1. Pixels are converted
+/// @brief Copies a rectangle of a source to a destination, 1:1. Pixels are converted
 /// when the types differ (through palettes when indexed), and a source with
 /// alpha is composited over the destination in blend mode. Source and
 /// destination may overlap (the same bitmap, or surfaces over one).
@@ -489,35 +489,56 @@ namespace draw {
 /// @param source_rect the part of the source to copy (corners in any order;
 ///   cropped to the source)
 /// @param mode blend (the default) or replace; see copy_mode
-/// @param clip optional clipping rectangle, in destination coordinates
-template <typename Destination, typename Source>
-gfx_result copy(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode = copy_mode::blend,
-                const srect16* clip = nullptr) {
+/// @param clip an optional clipping rectangle, in destination coordinates (a
+///   clip shape from clip_to() works too: see gfx_draw_paint.hpp)
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode = copy_mode::blend,
+                const Clip& clip = Clip()) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     static_assert(is_draw_source_v<Source>, "source must be a draw source (see gfx_target.hpp)");
     rect16 dr, sr;
-    if (!helpers::copy_rects(destination, location, source, source_rect, clip, &dr, &sr)) return gfx_result::success;
+    if (!helpers::copy_rects(destination, location, source, source_rect, helpers::clip_rect(clip), &dr, &sr)) return gfx_result::success;
     return helpers::copy_impl<false>(destination, dr, source, sr, mode, uint8_t(255));
 }
-/// Copies all of a source to a destination, 1:1. See the overload with a
+/// @brief Copies all of a source to a destination, 1:1. See the overload with a
 /// source rectangle.
-template <typename Destination, typename Source>
-gfx_result copy(Destination& destination, spoint16 location, const Source& source, copy_mode mode = copy_mode::blend, const srect16* clip = nullptr) {
+/// @param destination the draw destination
+/// @param location where the source's top left lands
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param clip an optional clipping rectangle
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, copy_mode mode = copy_mode::blend, const Clip& clip = Clip()) {
     return copy(destination, location, source, source.bounds(), mode, clip);
 }
-/// copy() to an unsigned location, with a source rectangle.
-template <typename Destination, typename Source>
-gfx_result copy(Destination& destination, point16 location, const Source& source, const rect16& source_rect, copy_mode mode = copy_mode::blend,
-                const srect16* clip = nullptr) {
+/// @brief copy() to an unsigned location, with a source rectangle.
+/// @param destination the draw destination
+/// @param location where the source's top left lands
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param clip an optional clipping rectangle
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location, const Source& source, const rect16& source_rect, copy_mode mode = copy_mode::blend,
+                const Clip& clip = Clip()) {
     return copy(destination, (spoint16)location, source, source_rect, mode, clip);
 }
-/// copy() of all of a source to an unsigned location.
-template <typename Destination, typename Source>
-gfx_result copy(Destination& destination, point16 location, const Source& source, copy_mode mode = copy_mode::blend, const srect16* clip = nullptr) {
+/// @brief copy() of all of a source to an unsigned location.
+/// @param destination the draw destination
+/// @param location where the source's top left lands
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param clip an optional clipping rectangle
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location, const Source& source, copy_mode mode = copy_mode::blend, const Clip& clip = Clip()) {
     return copy(destination, (spoint16)location, source, source.bounds(), mode, clip);
 }
 
-/// Copies a rectangle of a source to a destination, 1:1, at an opacity: each
+/// @brief Copies a rectangle of a source to a destination, 1:1, at an opacity: each
 /// source pixel's alpha is scaled by it (a source without alpha becomes
 /// uniformly translucent), then blended as copy() blends. Used for layers
 /// composited at a group's opacity. Opacity applies in blend mode; replace
@@ -530,31 +551,55 @@ gfx_result copy(Destination& destination, point16 location, const Source& source
 /// @param source_rect the part of the source to copy
 /// @param mode blend or replace; see copy_mode
 /// @param opacity 0 (invisible) to 255 (as copy() without one)
-/// @param clip optional clipping rectangle, in destination coordinates
-template <typename Destination, typename Source>
-gfx_result copy(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity,
-                const srect16* clip = nullptr) {
+/// @param clip an optional clipping rectangle, in destination coordinates (a
+///   clip shape from clip_to() works too: see gfx_draw_paint.hpp)
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity,
+                const Clip& clip = Clip()) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     static_assert(is_draw_source_v<Source>, "source must be a draw source (see gfx_target.hpp)");
     if (opacity == 0 && mode == copy_mode::blend) return gfx_result::success;
     rect16 dr, sr;
-    if (!helpers::copy_rects(destination, location, source, source_rect, clip, &dr, &sr)) return gfx_result::success;
+    if (!helpers::copy_rects(destination, location, source, source_rect, helpers::clip_rect(clip), &dr, &sr)) return gfx_result::success;
     return helpers::copy_impl<true>(destination, dr, source, sr, mode, opacity);
 }
-/// Copies all of a source at an opacity. See the overload with a source rectangle.
-template <typename Destination, typename Source>
-gfx_result copy(Destination& destination, spoint16 location, const Source& source, copy_mode mode, uint8_t opacity, const srect16* clip = nullptr) {
+/// @brief Copies all of a source at an opacity. See the overload with a source rectangle.
+/// @param destination the draw destination
+/// @param location where the source's top left lands
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param opacity the opacity, 0 to 255
+/// @param clip an optional clipping rectangle
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, copy_mode mode, uint8_t opacity, const Clip& clip = Clip()) {
     return copy(destination, location, source, source.bounds(), mode, opacity, clip);
 }
-/// copy() at an opacity to an unsigned location, with a source rectangle.
-template <typename Destination, typename Source>
-gfx_result copy(Destination& destination, point16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity,
-                const srect16* clip = nullptr) {
+/// @brief copy() at an opacity to an unsigned location, with a source rectangle.
+/// @param destination the draw destination
+/// @param location where the source's top left lands
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param opacity the opacity, 0 to 255
+/// @param clip an optional clipping rectangle
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity,
+                const Clip& clip = Clip()) {
     return copy(destination, (spoint16)location, source, source_rect, mode, opacity, clip);
 }
-/// copy() of all of a source at an opacity to an unsigned location.
-template <typename Destination, typename Source>
-gfx_result copy(Destination& destination, point16 location, const Source& source, copy_mode mode, uint8_t opacity, const srect16* clip = nullptr) {
+/// @brief copy() of all of a source at an opacity to an unsigned location.
+/// @param destination the draw destination
+/// @param location where the source's top left lands
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param opacity the opacity, 0 to 255
+/// @param clip an optional clipping rectangle
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location, const Source& source, copy_mode mode, uint8_t opacity, const Clip& clip = Clip()) {
     return copy(destination, (spoint16)location, source, source.bounds(), mode, opacity, clip);
 }
 }  // namespace draw

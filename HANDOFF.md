@@ -1,39 +1,10 @@
-# gfx 3.0 handoff (2026-12-19, sessions 2-12)
+# gfx 3.0 handoff (2026-12-21, sessions 2-13)
 
-## NOTES from user after review of the code
+## NOTES from user after review.
 
-I don't know why gfx_draw_raster forwards to the simpler methods (that don't take a matrix) when those methods just forward back to rasterize. it seems superfluous.
+I think I'm not satisified with create_bitmap and related taking a malloc function vs an actual allocator, even if it doesn't remember it (like it doesn't remember malloc). however, it should default like it does currently to the default_allocator or whatever. 
 
-We need more complete benchmarks now. we're not benching gfx2 canvas with textures and gradients. I want to see how the new code compares
-
-Redo all the comments to use doxygen style /// markup such as `@brief`, `@param`, `@return` etc, and make sure public apis have doc comments
-
-If feasible I'd like to make the draw:: clip arguments references instead of pointers, and use overloads to make them optional, but only if it doesn't create any ambiguities with any of the methods.
-
-I'm thinking the fixed point aliases like fixed_XXXXX/ufixed_XXXXX need to be under gfx instead of gfx::math because they're used as first class values everywhere in the api
-
-On sharing memory. Things like draw cache share their memory among several different moving parts. It could be possible to use sub allocators on each chunk of the outer allocator to compartmentalize. only do so if it results in cleaner, more flexible or more efficient code.
-
-Make sure all draw targets have the same palette model they did in gfx2 (with palette()) such that i can eventually add writeable palettes and it will support them. (they don't need the method if it can be checked with SFINAE or whatever. Draw operations should respect paletted draw targets, and use convert_palette_from/to like gfx 2, or make a target aware convert overload (i don't care which). but the palette instance is on the targets themselves. with palette_none palette() should never be called on that, so it's save to erase the method on those classes.
-
-I'd like to support dithering for indexed colors (maybe monochrome too tho), maybe even in the rasterizer itself. i think it could share the same row data with the rasterizer for the dithering.
-I'd also like a way to dither bitmaps on indexed color destinations (again maybe monochrome too). Trouble is i don't know where i should expose it yet - maybe as a wrapper around the color like dither(rgba_pixel<32>::blue) passed to the routine for the PixelType argument - something like that would be pretty ideal. not supported on fast_ draws. Also the rasterizer may need to take care in terms of anti-aliasing, like maybe skipping it when dithering is on (or on monochrome) and just threshholding instead or something. the dithering algo in 2 works pretty well so i see no reason not to carry it over in some form or another. Adding dithering shouldn't slow down the non-dithered rasterization, even if it needs to be a fork with larger flash (in which case it should only be included if the feature is used, as often it will only be used for things like color e-paper or in one case i used indexed colors to store tiny bitmaps of tetris shapes in the standard tetris palette and i wouldn't have used dithering there)
-
-Furthermore, LVGL supports drop shadowing for shapes. I'm wondering how doable that is for the draw methods (not fast_ just the rich ones). can the rasterizer be made smart enough to drop shadow edges?. I was thinking that the rasterizer knows which way an edge faces. I was thinking it might be possible to use that to determine where the shadow goes and just run a fade from there without having to rerasterize. worst case, the fade gets drawn before the actual edges so it sits underneath properly, but i don't think that's the ticket due to alpha blending. i think it has to avoid the shape altogether. or maybe not. maybe it actually should bleed the shadow through underneath an alpha blended shape, and so the shape is effectively drawn twice. that might be accurate but maybe also require a rerasterization. I'm hoping to avoid doubling the rasterization effort just for a shadow. However, the main goal is to pretty up a UI. it doesn't need to reflect actual physics or anything, more just make a button on a white background pleasing to the eye. Gemeni suggested my proposal above wouldn't work and that it could fork a cheaper LVGL style shadow for certain shapes, and a more general one for arbitrary shapes.
-
-See the section on paints (#12)
-
-Take a look at the proposals also see anywhere for // TODOs (remove the todo comments when finished with the associated thing)
-
-Nothing is nailed down in the new code. It's all proposal and may need significant adjustments. It's intended as a kind of direction.
-
-We'll need draw::fast_icon() and draw::icon() probably to satisfy the font draws. i suspect draw::icon will be tricky. we also may need an internal version of it that does a fraction of a texture or gradient such that we can string icons font glyphs together and texturize an entire text block. same with clipping regions. tricky.  (the partial stuff should not be exposed directly to the user, it will be used by draw::text())
-
-Also help me understand non-rectangular clip region use because i thought the first class draws like shape draws all supported that. I do want that, plus stretch and copy and such, to all support that. The idea is that first class (rasterized) draws all support the high level features that the rasterizer provides, including texturing/gradients (where applicable), transformation, and irregular clips. The API should reflect that, so things like filled_ellipse may need to be changed accordingly. keep simpler hot/fast paths internally for when the high level features aren't used so we don't hemorrage performance. Also the apis say "rect" for their dest target rect argument or whatever. it should be "bounds"
-
-Remove these notes in the next hand off, integrating the tasks into the plan document and down below as appropriate.
-
-
+I need the scratch project CMake fixed so it works in VS Code with the cmake tools extension and MSVC. It's weird because upon opening the project CMake goes through the motions, and finds the gfx header briefly, and then suddenly decides it can't find it. when it does find it VS Code even autocompleted create_bitmap for me, but then it failed and the autocomplete disappeared. it still found the function on build (but didn't compile because i wasn't passing args in the code at the time)
 
 ## Repositories
 
@@ -55,7 +26,7 @@ cmake -S . -B build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build build_pg
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr
 ```
 
-Expect 146 tests, 214,780 checks, 0 failures in the normal build (147 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 144 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.` and `14 passed, 0 failed.` from the AVR test (five programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 150 tests, 214,848 checks, 0 failures in the normal build (151 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 148 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.` and `14 passed, 0 failed.` from the AVR test (five programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -74,9 +45,8 @@ What the cloud workspace allowed in session 5:
 | 4 Cell rasterizer, solid paint | Done (sessions 6 and 7b): `draw::rasterize` over edge sources and `draw::filled_polygon` (`gfx_draw_raster.hpp`); the ellipse, pie-wedge and rounded-rectangle generators and `draw::filled_ellipse`, `filled_arc`, `filled_rounded_rectangle` (`gfx_draw_shapes.hpp`). |
 | 5 AA strokes | Done (session 9): `gfx_draw_stroke.hpp`. `line`, `polyline`, `polygon`, `rectangle`, `ellipse`, `arc`, `rounded_rectangle`, `path` (a geometry), with caps, joins, miter limits and dashes, plus `filled_path` and `draw::stroke()`. See Session 9. |
 | 6 Geometry | Done: fills (session 8) and strokes (session 9). The float overloads of the named shapes are still to come. |
-| 7 Paints | Done (session 12): `gfx_draw_paint.hpp`. Textures, gradients (linear, radial with SVG's focal form, conic), `solid_paint`, `any_paint`, gradient sources, `draw::stretch`. See Session 12. |
-
-Paints are basically done but i noticed in gfx_draw_paint.hpp you are converting to rgba_pixel<32>. In draw_common you'll note we go through great lengths to convert in-place rather than to a fixed pixel format, at least for common ones like rgb565 (hopefully both endians, if not, add them for common paths)
+| 7 Paints | Done (session 12): `gfx_draw_paint.hpp`. Textures, gradients (linear, radial with SVG's focal form, conic), `solid_paint`, `any_paint`, gradient sources. Session 13: textures filter in the destination's channels; `draw::stretch` became `draw::copy` with a transform. |
+| API cleanup (session 13) | Done: one raster entry point, clips by reference, `bounds`, fixed aliases in `gfx`, the palette model, shape clips and transforms on `copy`, Doxygen comments. See Session 13. |
 
 | 8+ Fonts, images | Not started. |
 
@@ -753,29 +723,83 @@ gfx3 only: radial focal 5.1 ms, conic 179 us, texture rotated 30deg bilinear 1.3
 - **Without a cache gradients are slower than before the table** (linear 175 us; 150 us in the first version): each pixel computes its entry's color so the output matches the table's. Pass a cache.
 - **The focal radial (5.1 ms)** does a wide multiply, a wide root and two shift-and-subtract divides per pixel. Rare (SVG only); an incremental form would cut it a lot.
 - **Bicubic (16 taps, each a spread, read, convert and premultiply)** and bilinear could read rows once per run instead of per tap.
-- **AVR flash:** the first AVR program has 72 bytes left (230 before; the cache's hold logic is in every draw).
+- **AVR flash:** the first AVR program has 72 bytes left (230 before; the cache's hold logic is in every draw). (Session 13: 529.)
 - Device runs of all of it.
+## Session 13: API cleanup, copy with transforms, in-place filtering, benches, Doxygen
+
+The user's review notes (from the top of this file) are done or folded into the plan's "Session 13 decisions, and designs for what comes next". The user chose this session's scope: API cleanup, paint conversion plus benches, and the Doxygen pass. Dithering, drop shadows, sub-allocators and icons were designed (in the plan), not built.
+
+**Raster forwarding (the user: "superfluous").** Every anti-aliased draw now calls `helpers::raster_draw(dst, source, paint, rule, m, cache, clip)` (`gfx_draw_raster.hpp`) in one line. It picks the plain path for `identity_matrix` at compile time, `rasterize_xf` otherwise (which takes the plain path after one runtime identity check), and a rect or shape clip. The separate shape-clip overloads are gone, as are the plain/matrix overloads forwarding to each other. Strokes' `stroke_draw`/`stroke_draw_xf` are one-line wrappers over it. Pixels are unchanged (all hashes), and the first AVR program shrank: 529 bytes of flash left, was 72.
+
+**Clips by reference.** Every draw's clip is `const Clip& clip = Clip()`, `Clip` defaulting to the empty `gfx::no_clip` (in `gfx_draw_common.hpp`): leave it off, pass an `srect16`, or pass a `clip_to()` shape (rasterized draws and `copy`). `helpers::is_draw_clip_v` / `is_rect_clip_v` gate the overloads by SFINAE, so no call is ambiguous: a non-clip type drops the overload. The `fast_` draws accept a clip shape only to `static_assert` with a readable message (`helpers::fast_clip_check`, lazy so it never fires during overload resolution). `shape_clip` holds its rect by value (`rect`, `has_rect`, `rect_ptr()`); `clip_to(shape, rule)` and `clip_to(shape, rule, rect)`. Old calls passing `&clip` or `nullptr` fail to compile. Code holding a clip that may be null calls the draw with or without it; the tests use `test::with_clip(ptr, lambda)` (`src/test_clip.hpp`). Internals still use `const srect16*` (`helpers::clip_rect()` converts).
+
+**Naming.** Destination rectangles are `bounds` in the draws and edge sources (`clip_to`'s clip rectangle stays `rect`). Rasterized draws name their color argument `paint` (template `Paint`), since every one takes any paint. `fixed16_16`, `fixed24_8` and `ufixed16_16` moved from `gfx::math` to `gfx` (the template stays in `math`); 193 references updated. `is_pow2` and `align_up` moved to `gfx::math`.
+
+**Palette model.** `palette()` is required only on indexed targets: `is_draw_source_v`/`is_draw_destination_v` no longer demand it otherwise, bitmaps and surfaces of `palette_none` types don't have it (SFINAE-erased), and generic code reads `palette_of(target)`. New: `has_palette_v`, `is_palette_none_v`. Test: `palette_only_on_indexed_targets` (a bare target with no `palette()` through fast, AA, copy and texture draws).
+
+**`draw::copy`: shape clips, transforms, and no more `stretch`** (the user: "stretch can probably be eliminated due to copy with transform; make sure you can specify everything stretch could").
+- `copy(dst, loc, src[, src_rect], mode[, opacity], const shape_clip&)` and, in `gfx_draw_paint.hpp`, `copy(..., mode[, opacity], const Transform& m, resample_mode interpolation = automatic, draw_cache* cache = nullptr, clip)` with any clip, for both location types. `matrix::identity` with a rect clip compiles to the plain copy.
+- Otherwise `helpers::copy_raster` draws the landing rectangle with the source as a texture (moved by whole pixels, spread pad). Replace mode ignores the source's alpha there (`helpers::opaque_source`), and edge pixels blend by coverage.
+- A stretch is `copy(dst, {0, 0}, src, src_rect, copy_mode::blend, matrix::create_fit_to(size, bounds), resample_mode::...)`. `copy_snap_bounds`: when a transform is scale and move only and maps the rectangle's corners within 1/64 px of whole pixels, the rectangle is drawn untransformed at those bounds with the texture placed by the matrix, so the edges are exact. The AVR bicubic-stretch hash is unchanged through the copy.
+- Tests: `paint_copy_and_stretch_through_clip_shapes`, `paint_copy_and_stretch_through_transforms` (identity is the plain copy, a whole-pixel translation moves it, a quarter turn turns the pixels, a stretch moved by whole pixels is the stretch moved). The tests' stretch checks run through a local `test_stretch` over copy.
+- Dithered copies (the user asked) are designed with the dither paint in the plan.
+
+**Paint conversion (the user: "you are converting to rgba_pixel<32>").** The per-pixel rgba detours were in the resampled texture paths; whole-pixel moves and gradient tables already worked in the destination's type.
+- Nearest sampling under a transform reads the source pixel and converts it straight to the destination's type (the whole-pixel path's cached `direct()`).
+- Bilinear and bicubic filter in the destination's own channels when source and destination share an opaque layout (`helpers::paint_same_opaque_layout`: same channels at the same bits of the logical value, no alpha, none over 8 bits; 565 in either byte order, 888, gray8), with no premultiply and no unpremultiply divide. A/B on desktop (copy-stretch plus a rotated textured rounded rectangle, 565): bilinear 1.45x faster, bicubic 1.8x. Results round instead of truncating, so they differ slightly from the rgba path; test `paint_filters_in_destination_channels` holds them within a step of it, and both byte orders identical.
+- Alpha, indexed and mixed layouts keep the rgba path. Indexed destinations blend in rgba by design (then map to the palette).
+- `GFX_PAINT_SMALL` (on by default on AVR; `GFX_PAINT_NO_SMALL` turns it off) leaves the in-place filters out: the paint program had overflowed the ATmega1284 by 2,752 bytes. So the AVR hashes stay on the rgba path; `avr_test_paint.cpp`'s header now says to build its desktop hash run with `-DGFX_PAINT_SMALL`.
+
+**Benches (the user: "we're not benching gfx2 canvas with textures and gradients").** New head-to-head cases in both programs (`aa` group): `paint rrect 200x150 radial focal`, `texture rotated 30deg nearest`, `linear repeat 5 stops`, `paint circle r100 linear alpha`, `paint rrect 24x24 linear`, `paint stroke rrect 200x150 w8 linear`, and the stretches (`nearest`, `bilinear`, `bicubic`) against 2.x's resizing `draw::bitmap` (in the `aa` column, as 2.x's direct routine) and the canvas. The canvas samples textures nearest-neighbor (its stretch is blocky, its rotated texture jagged; checked in the output images), so its texture rows are paired with gfx3's nearest, and gfx3's rotated bilinear stays gfx3-only. Desktop VM, gcc -O3, 2.x over gfx3+cache (above 1: gfx3 faster; the VM swings about +-30%):
+
+| case | 2.x | ratio |
+| --- | --- | --- |
+| paint stroke rrect 200x150 w8 linear | canvas 72.5 us | 1.81x |
+| paint stretch 32x32 to 200x150 nearest | canvas / draw::bitmap | 1.89x / 1.37x |
+| paint rrect 200x150 texture rotated 30deg nearest | canvas 387 us | 1.74x |
+| paint rrect 200x150 linear repeat 5 stops | canvas 129 us | 1.33x |
+| paint circle r100 linear alpha | canvas 205 us | 1.24x |
+| paint rrect 200x150 linear / texture | canvas | 1.16x / 1.09-1.17x |
+| paint stretch bilinear / bicubic | draw::bitmap 2.1-3.6 / 6.2-10.8 ms | 2.8x / 4.3-4.7x |
+| paint rrect 24x24 linear | canvas 6.5 us | 0.96x |
+| paint rrect 200x150 radial | canvas 149 us | 0.54x |
+| paint rrect 200x150 radial focal | canvas 154 us | 0.03x |
+
+The focal radial (about 6 ms) and the plain radial are the open paint losses (see Session 12's "Still behind"); the focal one is now head to head and stands out.
+
+**Doxygen pass.** Every doc block in the library headers starts with `@brief`, and every documented function has `@param` for each parameter and `@return` when it returns something. That is about 1,470 blocks; the user's proposal headers (`gfx_font.hpp`, `gfx_text.hpp`, `gfx_draw_icon.hpp`) were left as they are. Done with a generator (descriptions from the existing prose and a per-name dictionary), then reviewed: about 200 generic parameter descriptions and 86 returns were rewritten by hand. A few were newly documented: `fixed`'s operators, the iterator comparisons, `solid_paint`'s constructor, deleted copies ("Not copyable"), the gradient deduction guides, and the channel-name macro. The out-of-class constant specializations in `gfx_positioning.hpp` are under `@cond` (their declarations are documented). Checked against Doxygen 1.9.8's XML: every public function in `gfx` (outside `helpers`) documents every parameter; no `@param` names a missing parameter. Comments on internals stay plain `//`. To re-check: Doxygen with `GENERATE_XML = YES`, `EXTRACT_ALL = YES`, then compare each function's parameters with its `parameternamelist`.
+
+**TODOs:** the `gfx_memory.hpp` "move these to gfx_math" TODO is done and removed. The others are for features not built yet (text, icons, 1/4-bit coverage, allocator caps and stats, spans in pixels, `resample_mode::none`) and stay. `resample_mode::none` is treated as bilinear by textures today.
+
+**Other notes:**
+- `scratch/` (the user's) isn't part of any build here: its CMake adds `../../gfx`, and its `main` returns `void`.
+- New test files and helpers: `src/test_clip.hpp`.
+
+**Checked:** release (150 tests, 214,848 checks), PROGMEM emulate (151), `GFX_NO_FLOATING_POINT` (148), ASan/UBSan, `-m32`, `GFX_STRICT`, gcc `-Wconversion -Wsign-conversion` and clang `-Wpedantic -Wconversion -Wsign-conversion` (no warnings from gfx headers), the five AVR programs (25/10/5/12/14), both bench programs, and the gfx3 bench under `GFX_NO_FLOATING_POINT` (it had stopped building: a `0.5f` stop offset in `bench_cases.hpp`, now fixed point). Not built with MSVC, xtensa, or the Cortex-M0 probe (the new code is 32-bit integer math: the in-place filters, the snap test, the clip plumbing).
+
 ## Next steps
 
-1. **Device runs of sessions 9-11:** the `sram` and `aa` groups on the Core2 and S3 with the 2.x columns, especially the new `graph` cases and the polylines. Watch whether the gains hold on Xtensa (the counting sort and the inline pieces are new code there). (update: user has run those, and the mds are in the root of the repo)
-2. **Espmon on gfx3 + new UIX:** port the graph and bar controls (`aa_polyline` becomes `draw::polyline` with `line_cap::butt, line_join::bevel`, and a `draw_cache` over an allocator in place of `mask_draw_cache`), then measure the whole frame on a device.
-3. **If no-cache draws matter:** decide with the user between a per-pixel thin-stroke path and leaving it to caches.
-4. **Paint perf (session 12 left these behind 2.x's canvas on desktop):** see Session 12's "Still behind". Then fonts (phase 8): the user has written requirements in the plan; talk them through first.
-5. **Possible rasterizer perf work:** small shapes' per-call setup (short line, r8 circle); the per-row divides in `row()` on M0.
+1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
+2. **Dithering and drop shadows** (designs in the plan; open questions there: AA versus threshold by default, how a dithered copy is spelled, whether the named draws take a `shadow_style`).
+3. **Paint perf:** the focal radial (0.03x the canvas) and the plain radial (0.54x); see Session 12's "Still behind". Device runs of the new paint cases (the canvas has a hardware float sqrt on desktop only).
+4. **Fonts and icons (phase 8):** talk the plan's requirements and the icon notes through with the user first.
+5. **Espmon on gfx3 + new UIX** (unchanged from before): port the graph and bar controls, then measure the whole frame on a device.
+6. **Possible rasterizer perf work:** small shapes' per-call setup (short line, r8 circle, the 24x24 gradient rectangle); the per-row divides in `row()` on M0.
+7. **If no-cache draws matter:** decide with the user between a per-pixel thin-stroke path and leaving it to caches.
 
 When convenient, not blocking:
 - **Device runs of session 8:** the `aa` group's `filled path` cases on the Core2 and S3, with and without a cache.
 - **Geometry follow-ups, if wanted:** SVG's "auto" rect radius is the parser's today; getting flattened points out into arrays isn't built.
 - **Device runs:** `gfx2-esp01_1m` / `gfx3-esp01_1m` (never collated yet), and the S3 with PSRAM enabled (`board_build.arduino.memory_type = qio_opi`, `-DBOARD_HAS_PSRAM`) to confirm the scroll fix. Rerun the Core2 if its "new" run predates session 4.
 - **Perf leftovers:** the ellipse outline and the 100x75 quarter arc (0.85x on desktop: `solid_writer`'s per-run overhead and the row loop; a midpoint-style outline would be the next step), and the Core2's `aa+cache` being slower than `aa` for the star (5.18 vs 4.09 ms in session 7: the heap cache is probably in PSRAM there).
-- **AVR flash:** the first AVR program has 230 bytes left. New features go in new AVR programs, as sessions 7c-9 did.
+- **AVR flash:** the first AVR program has 529 bytes left (session 13), the paint program 3,104. New features go in new AVR programs, as sessions 7c-9 did.
 - **gfx 2.x:** `gfx2_ega_progmem_fix.patch` was handed to the user. If a fixed 2.x (2.11.10) is published, bump `[gfx2] lib_deps` in `bench/esp32/platformio.ini` and drop the EGA skip in `bench/src/bench_cases.hpp`. The plutovg stroker's out-of-memory bug was not patched, since gfx3 drops plutovg.
 - **htcw_io, when it's open for changes:** see the plan's "Notes for htcw_io" (64 KB limits in `const_buffer_stream`, move `progmem_stream` there, move text encoding there when fonts land).
 - **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC. const_buffer_stream bug is still in there. need to fix it on revision. otherwise some bugfixes and text_encoding was moved there for 2.0.0. htcw_ml has been updated as well.
 
 ## draw::copy (session 3, round 5)
 
-- **API:** `draw::copy(dst, location, src, src_rect = whole source, mode = copy_mode::blend, clip = nullptr)` in `gfx_draw_copy.hpp`, 1:1 (mode before clip since session 7c, as in 2.x).
+- **API:** `draw::copy(dst, location, src, src_rect = whole source, mode = copy_mode::blend, clip)` in `gfx_draw_copy.hpp`, 1:1 (mode before clip since session 7c, as in 2.x). Since session 13 it also takes clip shapes and transforms (see Session 13).
 - **Decisions:** one call (not copy plus bitmap). Alpha sources blend by default; `copy_mode::replace` exists for restoring saved RGBA regions and for XRGB sources. No transparent color key. Scaling waits for the texture paint in 3b, with nearest/bilinear/bicubic samplers and a `draw::stretch` convenience.
 - **Paths:**
   - `copy_from()` hook first, when nothing blends
@@ -821,6 +845,11 @@ When convenient, not blocking:
 - **Big generators templated on their sink multiply in flash.** Each sink type (the cells, the counting pass, a transform's mapper, a clip) instantiates its own copy. The stroke emitter was about 20 KB per copy on AVR. Type-erase the sink (`stroke_sink`, `stroke_pen_ref`) when the per-edge work dwarfs an indirect call.
 - **Emit edges left to right within a row where you can.** The cell lists insert in O(1) from the row's hint only when the new cell is right of the last one touched. Order doesn't matter for correctness, so pick the cheap one.
 - **Strokes skip what's outside the band, never what's outside the tile.** Edges left of a tile still add cover to its first column.
+- **Clips are references (session 13).** A clip that may be null can't be passed as is: call the draw with `*clip` or without it (`test::with_clip` in the tests). A `const srect16*` or `nullptr` in the clip slot fails to compile, by design.
+- **A transformed `draw::copy` takes `resample_mode` before the cache:** `copy(dst, loc, src, mode, m, resample_mode::automatic, &cache, clip)`. Passing the cache straight after the matrix doesn't compile.
+- **2.x's canvas samples textures nearest-neighbor.** Pair its texture benches with gfx3's `nearest`, not `bilinear`.
+- **Doxygen checks:** its "parameters of member ... are not documented" warnings with `WARN_IF_DOC_ERROR` were false positives on overloaded templates here. Check the XML output instead (see Session 13).
+- **`GFX_PAINT_SMALL` changes texture output** (rgba filtering instead of in place): AVR hashes are computed with it defined.
 - **The user's preferences:**
   - C++17 only; `GFX_*` defines.
   - Doc comments on every public API.

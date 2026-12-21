@@ -9,15 +9,38 @@
 #include "gfx_target.hpp"
 
 namespace gfx {
-/// How the inside of a self-intersecting or multi-contour shape is decided.
+/// @brief How the inside of a self-intersecting or multi-contour shape is decided.
 enum struct fill_rule {
-    /// Inside where the winding number is non-zero.
+    /// @brief Inside where the winding number is non-zero.
     non_zero = 0,
-    /// Inside where the number of crossings is odd.
+    /// @brief Inside where the number of crossings is odd.
     even_odd
 };
 
+/// @brief The type of an absent clip, and the default of every draw's clip
+/// argument. You never need to name it: leave the clip argument off.
+struct no_clip final {};
+
 namespace helpers {
+// a clip a draw::fast_ routine takes: none, or a rectangle
+template <typename T>
+struct is_rect_clip {
+    static constexpr bool value = is_same<T, no_clip>::value || is_same<T, srect16>::value;
+};
+template <typename T>
+inline constexpr bool is_rect_clip_v = is_rect_clip<T>::value;
+// a clip an anti-aliased draw takes: none, a rectangle, or a shape_clip
+// (specialized in gfx_draw_raster.hpp)
+template <typename T>
+struct is_draw_clip {
+    static constexpr bool value = is_rect_clip<T>::value;
+};
+template <typename T>
+inline constexpr bool is_draw_clip_v = is_draw_clip<T>::value;
+// the clip rectangle of a rect clip, or null
+GFX_FORCE_INLINE const srect16* clip_rect(const no_clip&) { return nullptr; }
+GFX_FORCE_INLINE const srect16* clip_rect(const srect16& clip) { return &clip; }
+GFX_FORCE_INLINE const srect16* clip_rect(const srect16* clip) { return clip; }
 // the area a draw may touch: the destination's bounds, cropped by clip if given.
 // returns false when nothing is left.
 template <typename Destination>

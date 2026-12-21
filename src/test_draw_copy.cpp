@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "test_harness.hpp"
+#include "test_clip.hpp"
 
 using namespace gfx;
 
@@ -94,7 +95,7 @@ bool copies_match(int tol, const DPal* dpal = nullptr, const SPal* spal = nullpt
         const spoint16 loc(int16_t(r.next(-12, 28)), int16_t(r.next(-10, 18)));
         srect16 clip(int16_t(r.next(-3, 15)), int16_t(r.next(-3, 10)), int16_t(r.next(10, 34)), int16_t(r.next(8, 24)));
         const srect16* cp = (n % 3 == 0) ? &clip : nullptr;
-        if (draw::copy(got, loc, src, sr, mode, cp) != gfx_result::success) return false;
+        if (test::with_clip(cp, [&](const auto& k) { return draw::copy(got, loc, src, sr, mode, k); }) != gfx_result::success) return false;
         reference_copy(want, loc, src, sr, cp, mode);
         if (!close(got, want, tol)) {
             printf("    n=%d src (%d,%d)-(%d,%d) at %d,%d\n", n, sr.x1, sr.y1, sr.x2, sr.y2, loc.x, loc.y);
@@ -291,7 +292,7 @@ TEST(copy_from_hook) {
     CHECK(draw::copy(t, spoint16(0, 0), a) == gfx_result::success);
     CHECK_EQ(t.calls, 0);
     // replace mode does (nothing to blend)
-    CHECK(draw::copy(t, spoint16(0, 0), a, copy_mode::replace, nullptr) == gfx_result::success);
+    CHECK(draw::copy(t, spoint16(0, 0), a, copy_mode::replace) == gfx_result::success);
     CHECK_EQ(t.calls, 1);
     // a surface over the target passes the hook through, cropped to the target
     surface<dma_target> sv(t, srect16(-4, 10, 15, 25));
@@ -412,8 +413,8 @@ TEST(copy_opacity) {
     reset(dst);
     reset(ref);
     const srect16 clip(2, 1, 9, 6);
-    (void)draw::copy(dst, point16(1, 1), src, rect16(0, 0, 15, 7), copy_mode::blend, uint8_t(90), &clip);
-    (void)draw::copy(ref, spoint16(1, 1), src, rect16(0, 0, 15, 7), copy_mode::blend, uint8_t(90), &clip);
+    (void)draw::copy(dst, point16(1, 1), src, rect16(0, 0, 15, 7), copy_mode::blend, uint8_t(90), clip);
+    (void)draw::copy(ref, spoint16(1, 1), src, rect16(0, 0, 15, 7), copy_mode::blend, uint8_t(90), clip);
     CHECK(memcmp(dst.cbuffer().cdata, ref.cbuffer().cdata, 16 * 8) == 0);
     CHECK(px(dst, 0, 0) == bg(0, 0) && px(dst, 10, 3) == bg(10, 3) && px(dst, 5, 3) != bg(5, 3));
     // a destination that can't be read: drawn at 128 or more, not below

@@ -16,6 +16,7 @@
 /// bank, external RAM, DMA-capable memory), wrap that heap's functions in an
 /// `allocator` and pass it to chunked_arena_allocator, or use it directly.
 #include "gfx_core.hpp"
+#include "gfx_math.hpp"
 
 namespace gfx {
 // TODO: add caps to allocators. we can use them in routines like font caches so we know when we can/have to recycle old memory vs freeing it.
@@ -29,7 +30,7 @@ struct allocator_caps final {
 };
 // TODO: add an allocator wrapper like stats_allocator that can gather valuable data for performance optimizing
 // TODO: might want ways to get basic info off each allocator like total size, used, free, and "wasted" or something
-/// The alignment the standard heap (malloc) guarantees: C's max_align_t.
+/// @brief The alignment the standard heap (malloc) guarantees: C's max_align_t.
 /// Define GFX_MAX_ALIGN to set it on a toolchain whose <stddef.h> lacks
 /// max_align_t.
 #ifdef GFX_MAX_ALIGN
@@ -42,14 +43,6 @@ constexpr size_t max_align = alignof(::max_align_t);
 #endif
 
 namespace helpers {
-// TODO: move these to gfx_math
-// true if a is a power of two (and not zero)
-constexpr bool is_pow2(size_t a) { return a != 0 && (a & (a - 1)) == 0; }
-// p rounded up to align (a power of two); 0 if that overflows
-inline uintptr_t align_up(uintptr_t p, size_t align) {
-    const uintptr_t m = uintptr_t(align - 1);
-    return p > ~uintptr_t(0) - m ? 0 : (p + m) & ~m;
-}
 // a block's address and size in an arena, as the arena last handed it out
 struct arena_block {
     uint8_t* ptr;
@@ -57,7 +50,7 @@ struct arena_block {
 };
 }  // namespace helpers
 
-/// Resizes a block with any allocator: its reallocate when it has one, or
+/// @brief Resizes a block with any allocator: its reallocate when it has one, or
 /// allocate, copy and deallocate when it doesn't. On failure the old block is
 /// left intact and null is returned. A null ptr allocates; a new_size of 0
 /// frees and returns null.
@@ -66,6 +59,7 @@ struct arena_block {
 /// @param old_size the block's current size
 /// @param new_size the size wanted
 /// @param align the block's alignment (a power of two)
+/// @return the resized block (it may move), or null on failure (the old block is kept)
 inline void* reallocate_or_copy(allocator& alloc, void* ptr, size_t old_size, size_t new_size, size_t align) {
     if (ptr == nullptr) return new_size ? alloc.allocate(alloc.state, new_size, align) : nullptr;
     if (new_size == 0) {
@@ -79,27 +73,37 @@ inline void* reallocate_or_copy(allocator& alloc, void* ptr, size_t old_size, si
     alloc.deallocate(alloc.state, ptr, old_size);
     return p;
 }
-/// Allocates count objects of type T (uninitialized; T should be trivial).
+/// @brief Allocates count objects of type T (uninitialized; T should be trivial).
+/// @param alloc the allocator
+/// @param count the number of elements
 /// @return the array, or null on failure or overflow
 template <typename T>
 T* allocate_array(allocator& alloc, size_t count) {
     if (count == 0 || count > size_t(-1) / sizeof(T)) return nullptr;
     return (T*)alloc.allocate(alloc.state, count * sizeof(T), alignof(T));
 }
-/// Resizes an array from allocate_array, keeping its contents up to the
+/// @brief Resizes an array from allocate_array, keeping its contents up to the
 /// smaller count. On failure the old array is left intact and null is returned.
+/// @param alloc the allocator
+/// @param array the array
+/// @param old_count its current number of elements
+/// @param new_count the number of elements wanted
+/// @return the resized array, or null on failure (the old array is kept)
 template <typename T>
 T* reallocate_array(allocator& alloc, T* array, size_t old_count, size_t new_count) {
     if (new_count > size_t(-1) / sizeof(T)) return nullptr;
     return (T*)reallocate_or_copy(alloc, array, old_count * sizeof(T), new_count * sizeof(T), alignof(T));
 }
-/// Frees an array from allocate_array.
+/// @brief Frees an array from allocate_array.
+/// @param alloc the allocator
+/// @param array the array
+/// @param count the number of elements
 template <typename T>
 void deallocate_array(allocator& alloc, T* array, size_t count) {
     if (array != nullptr) alloc.deallocate(alloc.state, array, count * sizeof(T));
 }
 
-/// A bump allocator over one caller buffer. Allocation is a pointer bump;
+/// @brief A bump allocator over one caller buffer. Allocation is a pointer bump;
 /// nothing is freed one block at a time except the most recent block, so it
 /// suits scratch memory with a clear end: one frame, one draw, one decode.
 ///
@@ -125,37 +129,50 @@ class arena_allocator final {
     }
 
    public:
-    /// A saved position, for rewind().
+    /// @brief A saved position, for rewind().
     struct mark final {
         uint8_t* top;
         helpers::arena_block last;
     };
-    /// Constructs an arena over size bytes at buffer.
+    /// @brief Constructs an arena over size bytes at buffer.
+    /// @param buffer the memory
+    /// @param size the buffer's size in bytes
     arena_allocator(void* buffer, size_t size)
         : m_begin((uint8_t*)buffer), m_end((uint8_t*)buffer + (buffer ? size : 0)), m_top((uint8_t*)buffer), m_last{nullptr, 0}, m_high_water(0),
           m_alloc{do_allocate, do_reallocate, do_deallocate, this} {}
+    /// @brief Not copyable.
     arena_allocator(const arena_allocator&) = delete;
+    /// @brief Not copyable.
+    /// @return *this
     arena_allocator& operator=(const arena_allocator&) = delete;
 
-    /// This arena as a type-erased allocator.
+    /// @brief This arena as a type-erased allocator.
+    /// @return this arena as a type-erased allocator
     allocator& as_allocator() { return m_alloc; }
-    /// This arena as a type-erased allocator.
+    /// @brief This arena as a type-erased allocator.
     operator allocator&() { return m_alloc; }
 
-    /// Allocates size bytes aligned to align (a power of two).
+    /// @brief Allocates size bytes aligned to align (a power of two).
+    /// @param size the size in bytes
+    /// @param align the alignment in bytes (a power of two)
     /// @return the block, or null when the buffer is full
     void* allocate(size_t size, size_t align = max_align) {
-        if (size == 0 || !helpers::is_pow2(align)) return nullptr;
-        const uintptr_t p = helpers::align_up(uintptr_t(m_top), align);
+        if (size == 0 || !math::is_pow2(align)) return nullptr;
+        const uintptr_t p = math::align_up(uintptr_t(m_top), align);
         if (p == 0 || p < uintptr_t(m_top) || p > uintptr_t(m_end) || size > size_t(uintptr_t(m_end) - p)) return nullptr;
         m_last = helpers::arena_block{(uint8_t*)p, size};
         m_top = (uint8_t*)p + size;
         note_high_water();
         return (void*)p;
     }
-    /// Resizes a block. The most recent block grows or shrinks in place when
+    /// @brief Resizes a block. The most recent block grows or shrinks in place when
     /// the buffer has room; other blocks are copied to the top (their old
     /// space is reclaimed by reset). On failure the block is left intact.
+    /// @param ptr the block
+    /// @param old_size the block's current size in bytes
+    /// @param new_size the size wanted in bytes
+    /// @param align the alignment in bytes (a power of two)
+    /// @return the resized block, or null on failure
     void* reallocate(void* ptr, size_t old_size, size_t new_size, size_t align = max_align) {
         if (ptr == nullptr) return allocate(new_size, align);
         if (new_size == 0) {
@@ -175,37 +192,44 @@ class arena_allocator final {
         if (p != nullptr) memcpy(p, ptr, old_size < new_size ? old_size : new_size);
         return p;
     }
-    /// Frees a block. Only the most recent block's space comes back at once;
+    /// @brief Frees a block. Only the most recent block's space comes back at once;
     /// the rest comes back with reset() or rewind().
+    /// @param ptr the block
     void deallocate(void* ptr, size_t /*size*/) {
         if (ptr != nullptr && ptr == m_last.ptr) {
             m_top = m_last.ptr;
             m_last = helpers::arena_block{nullptr, 0};
         }
     }
-    /// The current position, to return to with rewind().
+    /// @brief The current position, to return to with rewind().
+    /// @return the current position, to return to with rewind()
     mark save() const { return mark{m_top, m_last}; }
-    /// Frees everything allocated since m was saved.
+    /// @brief Frees everything allocated since m was saved.
+    /// @param m the transform
     void rewind(const mark& m) {
         m_top = m.top;
         m_last = m.last;
     }
-    /// Frees everything.
+    /// @brief Frees everything.
     void reset() {
         m_top = m_begin;
         m_last = helpers::arena_block{nullptr, 0};
     }
-    /// Bytes in use, alignment padding included.
+    /// @brief Bytes in use, alignment padding included.
+    /// @return the bytes in use
     size_t used() const { return size_t(m_top - m_begin); }
-    /// The buffer's size.
+    /// @brief The buffer's size.
+    /// @return the buffer's size
     size_t capacity() const { return size_t(m_end - m_begin); }
-    /// Bytes left (before alignment padding).
+    /// @brief Bytes left (before alignment padding).
+    /// @return the bytes left
     size_t remaining() const { return size_t(m_end - m_top); }
-    /// The most bytes ever in use at once (since construction).
+    /// @brief The most bytes ever in use at once (since construction).
+    /// @return the most bytes ever in use at once (since construction)
     size_t high_water() const { return m_high_water; }
 };
 
-/// An arena that grows by taking chunks from another allocator (the backing
+/// @brief An arena that grows by taking chunks from another allocator (the backing
 /// allocator: a heap, usually). Blocks never move once handed out, so
 /// pointers stay valid until reset() or the arena is destroyed.
 ///
@@ -274,7 +298,7 @@ class chunked_arena_allocator final {
     chunk* lone_chunk_of_last() const { return (m_last_alone && m_last.ptr != nullptr) ? m_current : nullptr; }
 
    public:
-    /// Constructs an arena that takes chunks of at least chunk_size bytes from
+    /// @brief Constructs an arena that takes chunks of at least chunk_size bytes from
     /// backing (which must outlive it).
     /// @param backing the allocator chunks come from
     /// @param chunk_size the smallest chunk to request (larger blocks get a chunk of their own size)
@@ -284,7 +308,7 @@ class chunked_arena_allocator final {
         : m_backing(&backing), m_chunk_size(chunk_size), m_current(nullptr), m_top(nullptr), m_last{nullptr, 0}, m_last_alone(false), m_used(0),
           m_high_water(0), m_chunk_count(0), m_alloc{do_allocate, do_reallocate, do_deallocate, this} {
         // the caller's buffer becomes the first chunk, header and all
-        const uintptr_t p = first_buffer ? helpers::align_up(uintptr_t(first_buffer), max_align) : 0;
+        const uintptr_t p = first_buffer ? math::align_up(uintptr_t(first_buffer), max_align) : 0;
         if (p != 0 && first_size > header_size + (p - uintptr_t(first_buffer))) {
             chunk* const c = (chunk*)p;
             c->prev = nullptr;
@@ -295,24 +319,30 @@ class chunked_arena_allocator final {
             m_top = c->data();
         }
     }
+    /// @brief Not copyable.
     chunked_arena_allocator(const chunked_arena_allocator&) = delete;
+    /// @brief Not copyable.
+    /// @return *this
     chunked_arena_allocator& operator=(const chunked_arena_allocator&) = delete;
-    /// Returns every chunk to the backing allocator.
+    /// @brief Returns every chunk to the backing allocator.
     ~chunked_arena_allocator() { release(); }
 
-    /// This arena as a type-erased allocator.
+    /// @brief This arena as a type-erased allocator.
+    /// @return this arena as a type-erased allocator
     allocator& as_allocator() { return m_alloc; }
-    /// This arena as a type-erased allocator.
+    /// @brief This arena as a type-erased allocator.
     operator allocator&() { return m_alloc; }
 
-    /// Allocates size bytes aligned to align (a power of two), taking a new
+    /// @brief Allocates size bytes aligned to align (a power of two), taking a new
     /// chunk from the backing allocator when the current one is full.
+    /// @param size the size in bytes
+    /// @param align the alignment in bytes (a power of two)
     /// @return the block, or null when the backing allocator fails
     void* allocate(size_t size, size_t align = max_align) {
-        if (size == 0 || !helpers::is_pow2(align)) return nullptr;
+        if (size == 0 || !math::is_pow2(align)) return nullptr;
         for (int attempt = 0; attempt < 2; ++attempt) {
             if (m_current != nullptr) {
-                const uintptr_t p = helpers::align_up(uintptr_t(m_top), align);
+                const uintptr_t p = math::align_up(uintptr_t(m_top), align);
                 const uintptr_t e = uintptr_t(chunk_end(m_current));
                 if (p != 0 && p >= uintptr_t(m_top) && p <= e && size <= size_t(e - p)) {
                     m_used += size_t(p - uintptr_t(m_top)) + size;
@@ -327,9 +357,14 @@ class chunked_arena_allocator final {
         }
         return nullptr;
     }
-    /// Resizes a block, keeping its contents. See the class notes for when it
+    /// @brief Resizes a block, keeping its contents. See the class notes for when it
     /// grows in place, grows its chunk through the backing allocator, or
     /// moves. On failure the block is left intact and null is returned.
+    /// @param ptr the block
+    /// @param old_size the block's current size in bytes
+    /// @param new_size the size wanted in bytes
+    /// @param align the alignment in bytes (a power of two)
+    /// @return the resized block, or null on failure
     void* reallocate(void* ptr, size_t old_size, size_t new_size, size_t align = max_align) {
         if (ptr == nullptr) return allocate(new_size, align);
         if (new_size == 0) {
@@ -380,9 +415,10 @@ class chunked_arena_allocator final {
         memcpy(p, ptr, old_size < new_size ? old_size : new_size);
         return p;
     }
-    /// Frees a block. The most recent block's space comes back at once (and
+    /// @brief Frees a block. The most recent block's space comes back at once (and
     /// its chunk, if the block had it to itself and it isn't the first
     /// chunk); the rest comes back with reset().
+    /// @param ptr the block
     void deallocate(void* ptr, size_t /*size*/) {
         if (ptr == nullptr || ptr != m_last.ptr) return;
         m_used -= m_last.size;
@@ -399,7 +435,7 @@ class chunked_arena_allocator final {
         m_last = helpers::arena_block{nullptr, 0};
         m_last_alone = false;
     }
-    /// Frees every block. Keeps the first chunk (the caller's buffer, or the
+    /// @brief Frees every block. Keeps the first chunk (the caller's buffer, or the
     /// first chunk taken) for reuse and returns the rest to the backing allocator.
     void reset() {
         while (m_current != nullptr && m_current->prev != nullptr) {
@@ -413,7 +449,7 @@ class chunked_arena_allocator final {
         m_last_alone = false;
         m_used = 0;
     }
-    /// Frees every block and returns every chunk to the backing allocator.
+    /// @brief Frees every block and returns every chunk to the backing allocator.
     /// The caller's first buffer, if any, is kept.
     void release() {
         reset();
@@ -424,15 +460,18 @@ class chunked_arena_allocator final {
             --m_chunk_count;
         }
     }
-    /// Bytes handed out, alignment padding included.
+    /// @brief Bytes handed out, alignment padding included.
+    /// @return the bytes handed out
     size_t used() const { return m_used; }
-    /// The most bytes ever handed out at once (since construction).
+    /// @brief The most bytes ever handed out at once (since construction).
+    /// @return the most bytes ever handed out at once (since construction)
     size_t high_water() const { return m_high_water; }
-    /// Chunks taken from the backing allocator and still held.
+    /// @brief Chunks taken from the backing allocator and still held.
+    /// @return the number of chunks held
     size_t chunk_count() const { return m_chunk_count; }
 };
 
-/// Same-size blocks on a free list, in storage inside the object (static or
+/// @brief Same-size blocks on a free list, in storage inside the object (static or
 /// on a stack frame). Allocation and freeing are O(1) and never fragment.
 /// Suits many long-lived objects of one size, such as glyph cache entries.
 /// @tparam BlockSize the largest block (requests up to this size succeed)
@@ -440,7 +479,7 @@ class chunked_arena_allocator final {
 /// @tparam Align the blocks' alignment
 template <size_t BlockSize, size_t Count, size_t Align = max_align>
 class fixed_pool_allocator final {
-    static_assert(helpers::is_pow2(Align), "Align must be a power of two");
+    static_assert(math::is_pow2(Align), "Align must be a power of two");
     static_assert(Count > 0, "Count must be at least 1");
     // each block is big enough to hold the free list link, and a multiple of Align
     static constexpr size_t link = sizeof(void*) > BlockSize ? sizeof(void*) : BlockSize;
@@ -459,21 +498,27 @@ class fixed_pool_allocator final {
     static void do_deallocate(void* state, void* ptr, size_t size) { ((fixed_pool_allocator*)state)->deallocate(ptr, size); }
 
    public:
-    /// The size of each block.
+    /// @brief The size of each block.
     static constexpr size_t block_size = BlockSize;
-    /// The number of blocks.
+    /// @brief The number of blocks.
     static constexpr size_t block_count = Count;
-    /// Constructs a pool with every block free.
+    /// @brief Constructs a pool with every block free.
     fixed_pool_allocator() : m_free(nullptr), m_in_use(0), m_high_water(0), m_alloc{do_allocate, do_reallocate, do_deallocate, this} { reset(); }
+    /// @brief Not copyable.
     fixed_pool_allocator(const fixed_pool_allocator&) = delete;
+    /// @brief Not copyable.
+    /// @return *this
     fixed_pool_allocator& operator=(const fixed_pool_allocator&) = delete;
 
-    /// This pool as a type-erased allocator.
+    /// @brief This pool as a type-erased allocator.
+    /// @return this pool as a type-erased allocator
     allocator& as_allocator() { return m_alloc; }
-    /// This pool as a type-erased allocator.
+    /// @brief This pool as a type-erased allocator.
     operator allocator&() { return m_alloc; }
 
-    /// Takes a block for size bytes (at most BlockSize, aligned to at most Align).
+    /// @brief Takes a block for size bytes (at most BlockSize, aligned to at most Align).
+    /// @param size the size in bytes
+    /// @param align the alignment in bytes (a power of two)
     /// @return the block, or null when the pool is empty or the request doesn't fit a block
     void* allocate(size_t size, size_t align = Align) {
         if (size == 0 || size > BlockSize || align > Align || m_free == nullptr) return nullptr;
@@ -482,7 +527,12 @@ class fixed_pool_allocator final {
         if (++m_in_use > m_high_water) m_high_water = m_in_use;
         return p;
     }
-    /// Resizes a block: in place while new_size fits a block, otherwise fails.
+    /// @brief Resizes a block: in place while new_size fits a block, otherwise fails.
+    /// @param ptr the block
+    /// @param old_size the block's current size in bytes
+    /// @param new_size the size wanted in bytes
+    /// @param align the alignment in bytes (a power of two)
+    /// @return the block, or null when new_size doesn't fit
     void* reallocate(void* ptr, size_t old_size, size_t new_size, size_t align = Align) {
         if (ptr == nullptr) return allocate(new_size, align);
         if (new_size == 0) {
@@ -491,7 +541,8 @@ class fixed_pool_allocator final {
         }
         return (new_size <= BlockSize && align <= Align) ? ptr : nullptr;
     }
-    /// Returns a block to the pool. Pointers from elsewhere are ignored.
+    /// @brief Returns a block to the pool. Pointers from elsewhere are ignored.
+    /// @param ptr the block
     void deallocate(void* ptr, size_t /*size*/) {
         if (!owns(ptr)) return;
         // addressed through m_storage, so the compiler sees the block's bounds
@@ -500,12 +551,14 @@ class fixed_pool_allocator final {
         m_free = q;
         --m_in_use;
     }
-    /// True if ptr is the start of one of this pool's blocks.
+    /// @brief True if ptr is the start of one of this pool's blocks.
+    /// @param ptr the block
+    /// @return true if ptr is the start of one of this pool's blocks
     bool owns(const void* ptr) const {
         const uintptr_t p = uintptr_t(ptr), b = uintptr_t(m_storage);
         return p >= b && p < b + sizeof(m_storage) && (p - b) % stride == 0;
     }
-    /// Frees every block.
+    /// @brief Frees every block.
     void reset() {
         m_free = nullptr;
         for (size_t i = Count; i-- > 0;) {
@@ -515,13 +568,15 @@ class fixed_pool_allocator final {
         }
         m_in_use = 0;
     }
-    /// Blocks in use.
+    /// @brief Blocks in use.
+    /// @return the number of blocks in use
     size_t in_use() const { return m_in_use; }
-    /// The most blocks ever in use at once.
+    /// @brief The most blocks ever in use at once.
+    /// @return the most blocks ever in use at once
     size_t high_water() const { return m_high_water; }
 };
 
-/// One block at a time over a caller buffer: it fails while a block is live.
+/// @brief One block at a time over a caller buffer: it fails while a block is live.
 /// For a routine that needs exactly one scratch buffer (a row, a lookup
 /// table) and should get it from memory the caller already set aside. The
 /// block can be resized in place up to the buffer's size.
@@ -538,25 +593,39 @@ class buffer_allocator final {
     static void do_deallocate(void* state, void* ptr, size_t size) { ((buffer_allocator*)state)->deallocate(ptr, size); }
 
    public:
-    /// Constructs an allocator over size bytes at buffer.
+    /// @brief Constructs an allocator over size bytes at buffer.
+    /// @param buffer the memory
+    /// @param size the buffer's size in bytes
     buffer_allocator(void* buffer, size_t size) : m_buffer((uint8_t*)buffer), m_size(buffer ? size : 0), m_live(nullptr), m_alloc{do_allocate, do_reallocate, do_deallocate, this} {}
+    /// @brief Not copyable.
     buffer_allocator(const buffer_allocator&) = delete;
+    /// @brief Not copyable.
+    /// @return *this
     buffer_allocator& operator=(const buffer_allocator&) = delete;
 
-    /// This allocator as a type-erased allocator.
+    /// @brief This allocator as a type-erased allocator.
+    /// @return this allocator as a type-erased allocator
     allocator& as_allocator() { return m_alloc; }
-    /// This allocator as a type-erased allocator.
+    /// @brief This allocator as a type-erased allocator.
     operator allocator&() { return m_alloc; }
 
-    /// Hands out the buffer (aligned to align) if no block is live and it fits.
+    /// @brief Hands out the buffer (aligned to align) if no block is live and it fits.
+    /// @param size the size in bytes
+    /// @param align the alignment in bytes (a power of two)
+    /// @return the buffer, or null
     void* allocate(size_t size, size_t align = max_align) {
-        if (m_live != nullptr || size == 0 || !helpers::is_pow2(align)) return nullptr;
-        const uintptr_t p = helpers::align_up(uintptr_t(m_buffer), align);
+        if (m_live != nullptr || size == 0 || !math::is_pow2(align)) return nullptr;
+        const uintptr_t p = math::align_up(uintptr_t(m_buffer), align);
         if (p == 0 || p - uintptr_t(m_buffer) > m_size || size > m_size - size_t(p - uintptr_t(m_buffer))) return nullptr;
         m_live = (void*)p;
         return m_live;
     }
-    /// Resizes the live block in place while it fits the buffer.
+    /// @brief Resizes the live block in place while it fits the buffer.
+    /// @param ptr the block
+    /// @param old_size the block's current size in bytes
+    /// @param new_size the size wanted in bytes
+    /// @param align the alignment in bytes (a power of two)
+    /// @return the block, or null when new_size doesn't fit the buffer
     void* reallocate(void* ptr, size_t old_size, size_t new_size, size_t align = max_align) {
         if (ptr == nullptr) return allocate(new_size, align);
         if (new_size == 0) {
@@ -566,11 +635,13 @@ class buffer_allocator final {
         if (ptr != m_live || ((uintptr_t)ptr & (align - 1)) != 0) return nullptr;
         return new_size <= m_size - size_t((uint8_t*)ptr - m_buffer) ? ptr : nullptr;
     }
-    /// Frees the live block.
+    /// @brief Frees the live block.
+    /// @param ptr the block
     void deallocate(void* ptr, size_t /*size*/) {
         if (ptr != nullptr && ptr == m_live) m_live = nullptr;
     }
-    /// True while a block is live.
+    /// @brief True while a block is live.
+    /// @return true while a block is live
     bool busy() const { return m_live != nullptr; }
 };
 }  // namespace gfx

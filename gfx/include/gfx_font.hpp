@@ -42,11 +42,11 @@ namespace gfx {
     // they may cache certain performance critical LUTs for important stream offsets or other data in memory but they shouldn't be large, and should use an allocator
     class font_decoder {
         // not sure about the types, or if this is exhastive
-        virtual math::fixed16_16 baseline(math::fixed16_16 size) const = 0;
-        virtual math::fixed16_16 ascent(math::fixed16_16 size) const = 0;
-        virtual math::fixed16_16 descent(math::fixed16_16 size) const = 0;
-        virtual math::fixed16_16 line_advance(math::fixed16_16 size) const = 0;
-        virtual math::fixed16_16 em(math::fixed16_16 size) const = 0;
+        virtual fixed16_16 baseline(fixed16_16 size) const = 0;
+        virtual fixed16_16 ascent(fixed16_16 size) const = 0;
+        virtual fixed16_16 descent(fixed16_16 size) const = 0;
+        virtual fixed16_16 line_advance(fixed16_16 size) const = 0;
+        virtual fixed16_16 em(fixed16_16 size) const = 0;
         virtual bool monospace() const = 0;
         virtual gfx_result initialize() = 0;
         virtual bool initialized() = 0;
@@ -56,18 +56,18 @@ namespace gfx {
     class raster_font_decoder : public font_decoder {
     public:
         // TODO: if vector_decoder::glyph gets templatized, templatize this and replace the glyph_data with bitmap<alpha_pixel<font_bit_depth>>
-        gfx_result glyph(int32_t codepoint, math::fixed16_16 subpixel_x, math::fixed16_16 subpixel_y, math::fixed16_16 font_size, uint8_t rotation = 0,resample_mode interpolation = resample_mode::automatic, font_bit_depth bit_depth = font_bit_depth::default, glyph_data* out_glyph_data);
+        gfx_result glyph(int32_t codepoint, fixed16_16 subpixel_x, fixed16_16 subpixel_y, fixed16_16 font_size, uint8_t rotation = 0,resample_mode interpolation = resample_mode::automatic, font_bit_depth bit_depth = font_bit_depth::default, glyph_data* out_glyph_data);
     };
     class vector_font_decoder : public font_decoder {
     public:
         // TODO: i'd prefer this method not be templatized but if it must be, so be it. if you do templatize it templatize matrix as well. I'm considering allowing for a uint8_t rotation (like TFT_eSPI) in lieu of a transform for fast paths
         // TODO: I'd also prefer that glyphs come directly from the file as some kind of streaming edge source if it's realistic such that it doesn't need an intermediary buffer to read edges out of the file
-        gfx_result glyph(int32_t codepoint, math::fixed16_16 subpixel_x, math::fixed16_16 subpixel_y, math::fixed16_16 font_size, matrix transform = matrix::identity, void* out_edge_source); // not sure about the out_edges type 
+        gfx_result glyph(int32_t codepoint, fixed16_16 subpixel_x, fixed16_16 subpixel_y, fixed16_16 font_size, matrix transform = matrix::identity, void* out_edge_source); // not sure about the out_edges type 
         // TODO: i think vector font decoders should be able to produce raster glyphs basically because draw::fast_text should still be able to use vector fonts. internally (perhaps the default implementation) will use draw::rasterize or the internal equiv to produce a glyph
-        gfx_result glyph(int32_t codepoint, math::fixed16_16 subpixel_x, math::fixed16_16 subpixel_y, math::fixed16_16 font_size, uint8_t rotation = 0, font_bit_depth bit_depth = font_bit_depth::default, glyph_data* out_glyph_data);
+        gfx_result glyph(int32_t codepoint, fixed16_16 subpixel_x, fixed16_16 subpixel_y, fixed16_16 font_size, uint8_t rotation = 0, font_bit_depth bit_depth = font_bit_depth::default, glyph_data* out_glyph_data);
         // TODO: alternate, from font_decoder base:
         // TODO: if you wind up making this method part of the font_decoder, that's fine, but ignore interpolation parameter for these since we can rasterize it at the specified size directly
-        // gfx_result glyph(int32_t codepoint, math::fixed16_16 subpixel_x, math::fixed16_16 subpixel_y, math::fixed16_16 font_size, uint8_t rotation = 0,resample_mode interpolation = resample_mode::automatic, font_bit_depth bit_depth = font_bit_depth::default, glyph_data* out_glyph_data);
+        // gfx_result glyph(int32_t codepoint, fixed16_16 subpixel_x, fixed16_16 subpixel_y, fixed16_16 font_size, uint8_t rotation = 0,resample_mode interpolation = resample_mode::automatic, font_bit_depth bit_depth = font_bit_depth::default, glyph_data* out_glyph_data);
     };
     // TODO: for raster encoders, need a win31_decoder and a vlw_decoder (see gfx 2) 
     // TODO: for vector decoders: need a TTF/OTF decoder (can use stb_truetype as a guide - should stream like gfx2), and potentially a woff2_decoder if it's releastic (for SVG support primarily)

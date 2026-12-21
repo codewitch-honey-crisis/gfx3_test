@@ -4,7 +4,9 @@
 // a conic, a rotated bilinear texture read from a PROGMEM bitmap, a bicubic
 // stretch and a gradient polygon into rgb565, each with the stack buffer and a
 // 64-byte cache, against hashes from a desktop build of this same file:
-//   g++ -std=c++17 -I../gfx/include -I<htcw_io>/src -I<htcw_bits> avr_test_paint.cpp ../gfx/source/gfx_core.cpp
+//   g++ -std=c++17 -DGFX_PAINT_SMALL -DIO_NO_FS -I../gfx/include -I<htcw_io>/src -I<htcw_bits> avr_test_paint.cpp ../gfx/source/gfx_core.cpp
+// (GFX_PAINT_SMALL, the AVR default, filters textures through rgba: without it
+// the rgb565 texture is filtered in its own channels and hashes differently).
 // (on the desktop it prints the hashes instead of checking them).
 #ifdef __AVR__
 #include <avr/io.h>
@@ -76,13 +78,14 @@ static bool draw_case(int k, bitmap<rgb16>& b, draw_cache* c) {
 #else
             const progmem_bitmap<rgb16> t(size16(4, 4), (const uint8_t*)ptex);
 #endif
-            const matrix place = matrix::create_scale(math::fixed16_16(5), math::fixed16_16(5)).rotate(20);
+            const matrix place = matrix::create_scale(fixed16_16(5), fixed16_16(5)).rotate(20);
             return draw::filled_ellipse(b, srect16(2, 2, 61, 45), texture(t, place, spread_method::reflect, resample_mode::bilinear), c) ==
                    gfx_result::success;
         }
         case 5: {
             const bitmap<gsc_pixel<8>> t(size16(8, 6), gray_tex);
-            return draw::stretch(b, srect16(3, 2, 60, 44), t, resample_mode::bicubic, c) == gfx_result::success;
+            return draw::copy(b, spoint16(0, 0), t, copy_mode::blend, matrix::create_fit_to(ssize16(8, 6), srect16(3, 2, 60, 44)), resample_mode::bicubic, c) ==
+                   gfx_result::success;
         }
         default:
             // a gradient on a polygon fill (strokes are the stroke program's;

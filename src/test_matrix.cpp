@@ -11,7 +11,6 @@ using namespace gfx;
 // degrees to radians, for matrixr (which takes radians, as 2.x does)
 constexpr float k_rad = 0.017453292519943295f;
 #endif
-using math::fixed16_16;
 
 namespace {
 using gray = gsc_pixel<8>;
@@ -293,7 +292,7 @@ TEST(matrix_clip_semantics) {
     gbmp k, u;
     clear(k);
     clear(u);
-    (void)draw::filled_ellipse(k, srect16(5, 5, 90, 70), white, t, &c, &r);
+    (void)draw::filled_ellipse(k, srect16(5, 5, 90, 70), white, t, &c, r);
     (void)draw::filled_ellipse(u, srect16(5, 5, 90, 70), white, t, &c);
     bool ok = true;
     for (int y = 0; y < H; ++y) {

@@ -117,8 +117,8 @@ TEST(geometry_shapes_match_generators) {
         const int w = c.x2 - c.x1 + 1, h = c.y2 - c.y1 + 1;
         // ellipse: center and radii in halves of a pixel
         geometry g(g_buf, sizeof(g_buf));
-        CHECK(g.ellipse(math::fixed24_8::from_raw((c.x1 + c.x2 + 1) * 128), math::fixed24_8::from_raw((c.y1 + c.y2 + 1) * 128), math::fixed24_8::from_raw(w * 128),
-                        math::fixed24_8::from_raw(h * 128)) == gfx_result::success);
+        CHECK(g.ellipse(fixed24_8::from_raw((c.x1 + c.x2 + 1) * 128), fixed24_8::from_raw((c.y1 + c.y2 + 1) * 128), fixed24_8::from_raw(w * 128),
+                        fixed24_8::from_raw(h * 128)) == gfx_result::success);
         clear(a);
         clear(b);
         CHECK(draw::rasterize(a, g, white) == gfx_result::success);
@@ -251,7 +251,7 @@ TEST(geometry_rotated_arcs) {
 #endif
         {
             geometry g(g_buf, sizeof(g_buf));
-            using F = math::fixed24_8;
+            using F = fixed24_8;
             CHECK(g.move_to(F::from_raw(ex), F::from_raw(ey)) == gfx_result::success);
             CHECK(g.arc_to(45, 20, 30, false, true, F::from_raw(fx), F::from_raw(fy)) == gfx_result::success);
             CHECK(g.arc_to(45, 20, 30, false, true, F::from_raw(ex), F::from_raw(ey)) == gfx_result::success);
@@ -338,7 +338,7 @@ TEST(geometry_identical_with_any_cache) {
         // clipped: equal to the full draw inside the clip
         const srect16 cr(37, 21, 190, 140);
         clear(a);
-        CHECK(draw::rasterize(a, g, white, fr, nullptr, &cr) == gfx_result::success);
+        CHECK(draw::rasterize(a, g, white, fr, nullptr, cr) == gfx_result::success);
         bool ok = true;
         for (int y = 0; y < H; ++y) {
             for (int x = 0; x < W; ++x) {
@@ -468,13 +468,13 @@ TEST(geometry_transforms_and_clips) {
     CHECK(g3.close() == gfx_result::success);
     clear(a);
     clear(b);
-    CHECK(draw::rasterize(a, g, white, fill_rule::non_zero, matrix::create_scale(math::fixed16_16(3), math::fixed16_16(3))) == gfx_result::success);
+    CHECK(draw::rasterize(a, g, white, fill_rule::non_zero, matrix::create_scale(fixed16_16(3), fixed16_16(3))) == gfx_result::success);
     CHECK(draw::rasterize(b, g3, white) == gfx_result::success);
     CHECK(max_diff(a, b) <= 8);
     CHECK(near(total(a), total(b), 2));
     edge_counter c1, c3;
     g.edges(c1);
-    draw::transform(g, matrix::create_scale(math::fixed16_16(3), math::fixed16_16(3))).edges(c3);
+    draw::transform(g, matrix::create_scale(fixed16_16(3), fixed16_16(3))).edges(c3);
     CHECK(c3.n > c1.n);
     // identity is the plain draw
     clear(b);
@@ -500,7 +500,7 @@ TEST(geometry_transforms_and_clips) {
     CHECK_EQ(at(a, 60, 100), 0);
     // a geometry drawn through a clip shape and a transform
     clear(a);
-    CHECK(draw::rasterize(a, g, white, fill_rule::non_zero, matrix::create_scale(math::fixed16_16(3), math::fixed16_16(3)), nullptr, draw::clip_to(circ)) ==
+    CHECK(draw::rasterize(a, g, white, fill_rule::non_zero, matrix::create_scale(fixed16_16(3), fixed16_16(3)), nullptr, draw::clip_to(circ)) ==
           gfx_result::success);
     CHECK(total(a) > 0);
     CHECK_EQ(at(a, 10, 10), 0);
@@ -544,7 +544,7 @@ TEST(geometry_edge_cases) {
     CHECK(t.cubic_to(0, 0, 200, 0, 200, 100) == gfx_result::success);
     edge_counter c1, c2;
     t.edges(c1);
-    CHECK(t.tolerance(math::fixed24_8::from_raw(8)) == gfx_result::success);
+    CHECK(t.tolerance(fixed24_8::from_raw(8)) == gfx_result::success);
     t.edges(c2);
     CHECK(c2.n > c1.n);
     CHECK(t.tolerance(0) == gfx_result::invalid_argument);

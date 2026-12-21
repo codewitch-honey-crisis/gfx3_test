@@ -269,7 +269,7 @@ TEST(raster_identical_with_any_cache) {
             const srect16 k(17, 9, 83, 61);
             gbmp kb;
             kb.fill(gray(0));
-            CHECK(draw::filled_polygon(kb, path, white, fr, nullptr, &k) == gfx_result::success);
+            CHECK(draw::filled_polygon(kb, path, white, fr, nullptr, k) == gfx_result::success);
             bool clip_ok = true;
             for (int y = 0; y < H; ++y)
                 for (int x = 0; x < W; ++x) clip_ok &= at(kb, x, y) == (k.intersects(spoint16(int16_t(x), int16_t(y))) ? at(ref, x, y) : 0);

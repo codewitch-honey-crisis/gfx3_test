@@ -85,8 +85,8 @@ bool dump(const char* path, const Bmp& b) {
 template <typename F>
 bool clip_matches(F draw, const srect16& clip) {
     ct full, clipped;
-    draw(full, nullptr);
-    draw(clipped, &clip);
+    draw(full, no_clip());
+    draw(clipped, clip);
     const srect16 c = clip.normalize();
     for (int y = 0; y < 48; ++y) {
         for (int x = 0; x < 64; ++x) {
@@ -105,7 +105,7 @@ TEST(fast_point_and_clip) {
     CHECK(draw::fast_point(t, spoint16(-1, 4), ink) == gfx_result::success);  // off target: nothing
     CHECK(draw::fast_point(t, spoint16(64, 4), ink) == gfx_result::success);
     const srect16 clip(10, 10, 20, 20);
-    CHECK(draw::fast_point(t, spoint16(5, 5), ink, &clip) == gfx_result::success);
+    CHECK(draw::fast_point(t, spoint16(5, 5), ink, clip) == gfx_result::success);
     CHECK(t.count() == 1);
     // a fully transparent color draws nothing
     CHECK(draw::fast_point(t, spoint16(7, 7), rgba_pixel<32>(255, 0, 0, 0)) == gfx_result::success);
@@ -127,7 +127,7 @@ TEST(fast_line_shape) {
         CHECK_EQ(t.max_writes(), 1);
         // clipped draws match the unclipped one inside the clip
         const srect16 clip(int16_t(r.next(-5, 40)), int16_t(r.next(-5, 30)), int16_t(r.next(20, 70)), int16_t(r.next(15, 52)));
-        CHECK(clip_matches([&](ct& d, const srect16* c) { return draw::fast_line(d, srect16(int16_t(x0), int16_t(y0), int16_t(x1), int16_t(y1)), ink, c); }, clip));
+        CHECK(clip_matches([&](ct& d, const auto& c) { return draw::fast_line(d, srect16(int16_t(x0), int16_t(y0), int16_t(x1), int16_t(y1)), ink, c); }, clip));
     }
     // the two-point overload is the same line
     ct a, b;
@@ -166,8 +166,8 @@ TEST(fast_rectangles) {
     t.reset();
     CHECK(draw::fast_filled_rectangle(t, srect16(60, 40, -10, 44), ink) == gfx_result::success);
     CHECK_EQ(t.count(), 61 * 5);
-    CHECK(clip_matches([](ct& d, const srect16* c) { return draw::fast_rectangle(d, srect16(3, 4, 50, 40), ink, c); }, srect16(10, 0, 60, 20)));
-    CHECK(clip_matches([](ct& d, const srect16* c) { return draw::fast_filled_rectangle(d, srect16(3, 4, 50, 40), ink, c); }, srect16(70, 50, 10, 10)));
+    CHECK(clip_matches([](ct& d, const auto& c) { return draw::fast_rectangle(d, srect16(3, 4, 50, 40), ink, c); }, srect16(10, 0, 60, 20)));
+    CHECK(clip_matches([](ct& d, const auto& c) { return draw::fast_filled_rectangle(d, srect16(3, 4, 50, 40), ink, c); }, srect16(70, 50, 10, 10)));
 }
 
 namespace {
@@ -232,8 +232,8 @@ TEST(fast_ellipses) {
     for (int y = 0; y < 48; ++y)
         for (int x = 0; x < 48; ++x) sym &= c.on(x, y) == c.on(y, x);
     CHECK(sym);
-    CHECK(clip_matches([](ct& d, const srect16* k) { return draw::fast_ellipse(d, srect16(-10, -5, 50, 40), ink, k); }, srect16(0, 0, 30, 20)));
-    CHECK(clip_matches([](ct& d, const srect16* k) { return draw::fast_filled_ellipse(d, srect16(70, 50, 2, 3), ink, k); }, srect16(20, 10, 63, 47)));
+    CHECK(clip_matches([](ct& d, const auto& k) { return draw::fast_ellipse(d, srect16(-10, -5, 50, 40), ink, k); }, srect16(0, 0, 30, 20)));
+    CHECK(clip_matches([](ct& d, const auto& k) { return draw::fast_filled_ellipse(d, srect16(70, 50, 2, 3), ink, k); }, srect16(20, 10, 63, 47)));
 }
 
 TEST(fast_rounded_rectangles) {
@@ -260,7 +260,7 @@ TEST(fast_rounded_rectangles) {
     a.reset();
     CHECK(draw::fast_filled_rounded_rectangle(a, b, ink, ssize16(15, 4)) == gfx_result::success);
     CHECK(round_shape_ok(a, b));
-    CHECK(clip_matches([&](ct& d, const srect16* k) { return draw::fast_rounded_rectangle(d, b, ink, int16_t(9), k); }, srect16(0, 0, 25, 25)));
+    CHECK(clip_matches([&](ct& d, const auto& k) { return draw::fast_rounded_rectangle(d, b, ink, int16_t(9), k); }, srect16(0, 0, 25, 25)));
 }
 
 TEST(fast_polylines_and_polygons) {
@@ -299,7 +299,7 @@ TEST(fast_polylines_and_polygons) {
         const srect16 k = srect16(int16_t(rr.next(-5, 30)), int16_t(rr.next(-5, 20)), int16_t(rr.next(20, 70)), int16_t(rr.next(15, 52))).normalize();
         // random polygons cross themselves, so compare pixels, not write counts
         ct kc;
-        CHECK(draw::fast_polygon(kc, const_spath16(pts), ink, &k) == gfx_result::success);
+        CHECK(draw::fast_polygon(kc, const_spath16(pts), ink, k) == gfx_result::success);
         bool same = true;
         for (int y = 0; y < 48; ++y)
             for (int x = 0; x < 64; ++x) same &= kc.on(x, y) == (pg.on(x, y) && x >= k.x1 && x <= k.x2 && y >= k.y1 && y <= k.y2);
@@ -333,7 +333,7 @@ TEST(fast_filled_polygon_rules) {
     CHECK(nz.on(30, 22) && !eo.on(30, 22));
     CHECK(nz.on(30, 8) && eo.on(30, 8));  // a point
     CHECK_EQ(nz.max_writes(), 1);
-    CHECK(clip_matches([&](ct& d, const srect16* k) { return draw::fast_filled_polygon(d, const_spath16(star), ink, fill_rule::non_zero, k); }, srect16(25, 10, 60, 30)));
+    CHECK(clip_matches([&](ct& d, const auto& k) { return draw::fast_filled_polygon(d, const_spath16(star), ink, fill_rule::non_zero, k); }, srect16(25, 10, 60, 30)));
     // fewer than three points fills nothing
     ct z;
     CHECK(draw::fast_filled_polygon(z, const_spath16(2, sq), ink) == gfx_result::success);
@@ -518,8 +518,8 @@ TEST(fast_arc_matches_pixel_test) {
         if (!ok) printf("    arc %dx%d at %d,%d from %d sweep %d\n", w, h, x1, y1, s, sw);
         CHECK(ok);
         const srect16 clip(int16_t(r.next(-5, 40)), int16_t(r.next(-5, 30)), int16_t(r.next(10, 70)), int16_t(r.next(10, 52)));
-        CHECK(clip_matches([&](ct& d, const srect16* k) { return draw::fast_filled_arc(d, b, ink, int16_t(s), int16_t(s + sw), k); }, clip));
-        CHECK(clip_matches([&](ct& d, const srect16* k) { return draw::fast_arc(d, b, ink, int16_t(s), int16_t(s + sw), k); }, clip));
+        CHECK(clip_matches([&](ct& d, const auto& k) { return draw::fast_filled_arc(d, b, ink, int16_t(s), int16_t(s + sw), k); }, clip));
+        CHECK(clip_matches([&](ct& d, const auto& k) { return draw::fast_arc(d, b, ink, int16_t(s), int16_t(s + sw), k); }, clip));
     }
 }
 
@@ -757,7 +757,7 @@ TEST(fast_arc_quadrants) {
         CHECK(ok);
         CHECK(f.max_writes() <= 1 && o.max_writes() <= 1);
         const srect16 clip(int16_t(r.next(-5, 30)), int16_t(r.next(-5, 20)), int16_t(r.next(10, 70)), int16_t(r.next(10, 52)));
-        CHECK(clip_matches([&](ct& d, const srect16* k) { return draw::fast_filled_arc(d, b, ink, int16_t(s), int16_t(s + sw), k); }, clip));
-        CHECK(clip_matches([&](ct& d, const srect16* k) { return draw::fast_arc(d, b, ink, int16_t(s), int16_t(s + sw), k); }, clip));
+        CHECK(clip_matches([&](ct& d, const auto& k) { return draw::fast_filled_arc(d, b, ink, int16_t(s), int16_t(s + sw), k); }, clip));
+        CHECK(clip_matches([&](ct& d, const auto& k) { return draw::fast_arc(d, b, ink, int16_t(s), int16_t(s + sw), k); }, clip));
     }
 }

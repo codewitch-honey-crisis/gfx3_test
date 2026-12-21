@@ -105,7 +105,7 @@ TEST(shape_identical_with_any_cache) {
     static uint8_t big[64 * 1024];
     const size_t sizes[] = {16, 40, 64, 200, 512, 2048, sizeof(big)};
     for (int shape = 0; shape < 4; ++shape) {
-        auto draw = [&](gbmp& b, draw_cache* c, const srect16* clip) {
+        auto draw = [&](gbmp& b, draw_cache* c, const auto& clip) {
             switch (shape) {
                 case 0: return draw::filled_ellipse(b, srect16(3, 4, 120, 90), white, c, clip);
                 case 1: return draw::filled_arc(b, srect16(3, 4, 120, 90), white, 20, 290, c, clip);
@@ -116,19 +116,19 @@ TEST(shape_identical_with_any_cache) {
         gbmp ref;
         clear(ref);
         draw_cache all(big, sizeof(big));
-        CHECK(draw(ref, &all, nullptr) == gfx_result::success);
+        CHECK(draw(ref, &all, no_clip()) == gfx_result::success);
         CHECK(total(ref) > 0);
         bool ok = true;
         for (size_t s : sizes) {
             gbmp b;
             clear(b);
             draw_cache c(big, s);
-            CHECK(draw(b, &c, nullptr) == gfx_result::success);
+            CHECK(draw(b, &c, no_clip()) == gfx_result::success);
             ok &= same(b, ref);
         }
         gbmp st;
         clear(st);
-        CHECK(draw(st, nullptr, nullptr) == gfx_result::success);
+        CHECK(draw(st, nullptr, no_clip()) == gfx_result::success);
         ok &= same(st, ref);
         if (!ok) printf("    shape %d differs with a small cache\n", shape);
         CHECK(ok);
@@ -137,7 +137,7 @@ TEST(shape_identical_with_any_cache) {
         gbmp k;
         clear(k);
         draw_cache c64(big, 64);
-        CHECK(draw(k, &c64, &clip) == gfx_result::success);
+        CHECK(draw(k, &c64, clip) == gfx_result::success);
         bool kok = true;
         for (int y = 0; y < H; ++y) {
             for (int x = 0; x < W; ++x) {
@@ -370,19 +370,19 @@ TEST(shape_clip_is_the_coverage_product) {
             case 0: (void)draw::filled_ellipse(cov_c, srect16(20, 10, 107, 80), white, &all); break;
             case 1: (void)draw::filled_rounded_rectangle(cov_c, srect16(15, 20, 100, 70), white, int16_t(14), &all); break;
             case 2: (void)draw::filled_polygon(cov_c, const_spath16(10, k_clip_star), white, fill_rule::even_odd, &all); break;
-            default: (void)draw::filled_arc(cov_c, srect16(0, 0, 127, 95), white, 200, 430, &all, &rect); break;
+            default: (void)draw::filled_arc(cov_c, srect16(0, 0, 127, 95), white, 200, 430, &all, rect); break;
         }
         for (int k = 0; k < 5; ++k) {
             gbmp cov_s, got;
             clear(cov_s);
             clear(got);
-            CHECK(clip_case(cov_s, k, &all, (const srect16*)nullptr) == gfx_result::success);
+            CHECK(clip_case(cov_s, k, &all, no_clip()) == gfx_result::success);
             gfx_result r;
             switch (ci) {
                 case 0: r = clip_case(got, k, &all, draw::clip_to(ellipse_edges(srect16(20, 10, 107, 80)))); break;
                 case 1: r = clip_case(got, k, &all, draw::clip_to(rounded_rectangle_edges(srect16(15, 20, 100, 70), ssize16(14, 14)))); break;
                 case 2: r = clip_case(got, k, &all, draw::clip_to(const_spath16(10, k_clip_star), fill_rule::even_odd)); break;
-                default: r = clip_case(got, k, &all, draw::clip_to(arc_edges(srect16(0, 0, 127, 95), 200, 430), fill_rule::non_zero, &rect)); break;
+                default: r = clip_case(got, k, &all, draw::clip_to(arc_edges(srect16(0, 0, 127, 95), 200, 430), fill_rule::non_zero, rect)); break;
             }
             CHECK(r == gfx_result::success);
             long bad = 0;
@@ -431,7 +431,7 @@ TEST(shape_clip_edges) {
         gbmp a, b;
         clear(a);
         clear(b);
-        (void)clip_case(a, k, &all, (const srect16*)nullptr);
+        (void)clip_case(a, k, &all, no_clip());
         (void)clip_case(b, k, &all, draw::clip_to(rounded_rectangle_edges(srect16(-50, -50, 200, 200), ssize16(0, 0))));
         CHECK(same(a, b));
     }
@@ -448,7 +448,7 @@ TEST(shape_clip_edges) {
     gbmp a, b;
     clear(a);
     clear(b);
-    (void)draw::filled_ellipse(a, srect16(3, 4, 120, 90), white, &all, draw::clip_to(ellipse_edges(srect16(10, 5, 110, 90)), fill_rule::non_zero, &r));
+    (void)draw::filled_ellipse(a, srect16(3, 4, 120, 90), white, &all, draw::clip_to(ellipse_edges(srect16(10, 5, 110, 90)), fill_rule::non_zero, r));
     (void)draw::filled_ellipse(b, srect16(3, 4, 120, 90), white, &all, draw::clip_to(ellipse_edges(srect16(10, 5, 110, 90))));
     bool ok = true;
     for (int y = 0; y < H; ++y) {

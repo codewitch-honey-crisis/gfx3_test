@@ -11,7 +11,7 @@ static_assert(math::fx_mul<16>(int32_t(3 << 16), int32_t(1 << 15)) == int32_t(3 
 #ifndef GFX_HAS_PROGMEM  // the table is in PROGMEM there, so sin_deg isn't constexpr
 static_assert(math::sin_deg(90) == math::trig_one);
 #endif
-static_assert(math::fixed16_16(3) * math::fixed16_16(2) == math::fixed16_16(6));
+static_assert(fixed16_16(3) * fixed16_16(2) == fixed16_16(6));
 static_assert(sizeof(math::uint_for_bits<24>) == 4 && sizeof(math::uint_for_bits<33>) == 8);
 
 TEST(math_division) {
@@ -93,8 +93,8 @@ TEST(math_fixed_functions) {
 }
 
 TEST(math_fixed_type) {
-    using f16 = math::fixed16_16;
-    using f8 = math::fixed24_8;
+    using f16 = fixed16_16;
+    using f8 = fixed24_8;
     const f16 a(3), b = f16::from_raw(1 << 15);  // 3 and 0.5
     CHECK((a * b).raw == 3 << 15);
     CHECK((a / b) == f16(6));
@@ -111,7 +111,7 @@ TEST(math_fixed_type) {
     const f8 d(f16::from_raw(0x18080));
     CHECK(d.raw == 0x181);
     CHECK(f16(d).raw == 0x18100);
-    CHECK(math::ufixed16_16(math::fixed<int64_t, 20>(1)).raw == 65536u);
+    CHECK(ufixed16_16(math::fixed<int64_t, 20>(1)).raw == 65536u);
 #ifndef GFX_NO_FLOATING_POINT
     CHECK(f16(1.25f).raw == 0x14000 && f16(-0.5f).to_float() == -0.5f);
 #endif

@@ -125,17 +125,17 @@ namespace gfx {
 static_assert(bits::endianness() != bits::endian_mode::none,
               "Define GFX_LITTLE_ENDIAN or GFX_BIG_ENDIAN to give the platform byte order.");
 
-/// The byte order of a pixel's in-memory form.
+/// @brief The byte order of a pixel's in-memory form.
 enum struct endian {
-    /// Least significant byte first.
+    /// @brief Least significant byte first.
     little = 0,
-    /// Most significant byte first.
+    /// @brief Most significant byte first.
     big = 1,
-    /// The platform's own order (equal to little or big).
+    /// @brief The platform's own order (equal to little or big).
     native = (bits::endianness() == bits::endian_mode::big_endian) ? 1 : 0
 };
 
-/// An unsigned type of at least 32 bits, for pixel indexes, bit positions and
+/// @brief An unsigned type of at least 32 bits, for pixel indexes, bit positions and
 /// byte offsets that can pass 65535: size_t, except where size_t is 16 bits
 /// (8-bit AVR).
 #if SIZE_MAX > 0xFFFFu
@@ -143,7 +143,7 @@ using index_t = size_t;
 #else
 using index_t = uint32_t;
 #endif
-/// The signed counterpart of index_t: the distance between iterators.
+/// @brief The signed counterpart of index_t: the distance between iterators.
 /// ptrdiff_t, except where it is 16 bits (8-bit AVR).
 #if PTRDIFF_MAX > 0x7FFF
 using index_diff_t = ptrdiff_t;
@@ -151,13 +151,13 @@ using index_diff_t = ptrdiff_t;
 using index_diff_t = int32_t;
 #endif
 
-/// Where read-only data lives. Types that read caller data (const_bitmap,
+/// @brief Where read-only data lives. Types that read caller data (const_bitmap,
 /// const_palette, basic_path) take one as a template argument, with
 /// progmem_* aliases.
 enum struct memory_space {
-    /// Ordinary memory, read with ordinary loads.
+    /// @brief Ordinary memory, read with ordinary loads.
     ram = 0,
-    /// Flash marked PROGMEM, read through pgmspace. Equal to ram where flash
+    /// @brief Flash marked PROGMEM, read through pgmspace. Equal to ram where flash
     /// reads like RAM (GFX_HAS_PROGMEM undefined), so progmem types are then
     /// the plain types.
 #ifdef GFX_HAS_PROGMEM
@@ -167,39 +167,50 @@ enum struct memory_space {
 #endif
 };
 
-/// The address of data in flash (PROGMEM). 24 bits on AVRs with more than
+/// @brief The address of data in flash (PROGMEM). 24 bits on AVRs with more than
 /// 64 KB of flash (GFX_PROGMEM_FAR), a pointer's bits elsewhere. Get one with
 /// GFX_PROGMEM_ADDRESS(var). Where flash reads like RAM, it is just the
 /// pointer. A zero address is null.
 struct progmem_address final {
 #ifdef GFX_PROGMEM_FAR
-    /// The integer type of a flash address.
+    /// @brief The integer type of a flash address.
     using value_type = uint32_t;
 #else
-    /// The integer type of a flash address.
+    /// @brief The integer type of a flash address.
     using value_type = uintptr_t;
 #endif
-    /// The address.
+    /// @brief The address.
     value_type value;
-    /// A null address.
+    /// @brief A null address.
     constexpr progmem_address() : value(0) {}
-    /// A null address.
+    /// @brief A null address.
     constexpr progmem_address(decltype(nullptr)) : value(0) {}
-    /// An address from its integer value.
+    /// @brief An address from its integer value.
+    /// @param address the flash address
     constexpr explicit progmem_address(value_type address) : value(address) {}
-    /// The address of near flash (on a far AVR, only the first 64 KB).
+    /// @brief The address of near flash (on a far AVR, only the first 64 KB).
+    /// @param near_pointer the pointer
     explicit progmem_address(const void* near_pointer) : value(value_type(reinterpret_cast<uintptr_t>(near_pointer))) {}
-    /// The address bytes further on.
+    /// @brief The address bytes further on.
+    /// @param bytes the number of bytes
+    /// @return the address bytes further on
     constexpr progmem_address operator+(index_t bytes) const { return progmem_address(value_type(value + bytes)); }
-    /// The pointer, where flash reads like RAM (not on a far AVR).
+    /// @brief The pointer, where flash reads like RAM (not on a far AVR).
+    /// @return the pointer, where flash reads like RAM (not on a far AVR)
     const void* pointer() const { return reinterpret_cast<const void*>(uintptr_t(value)); }
-    /// True if the addresses are the same.
+    /// @brief True if the addresses are the same.
+    /// @param rhs the other operand
+    /// @return true if the addresses are the same
     constexpr bool operator==(progmem_address rhs) const { return value == rhs.value; }
-    /// True if the addresses differ.
+    /// @brief True if the addresses differ.
+    /// @param rhs the other operand
+    /// @return true if the addresses differ
     constexpr bool operator!=(progmem_address rhs) const { return value != rhs.value; }
-    /// True if the address is null.
+    /// @brief True if the address is null.
+    /// @return true if the address is null
     constexpr bool operator==(decltype(nullptr)) const { return value == 0; }
-    /// True if the address isn't null.
+    /// @brief True if the address isn't null.
+    /// @return true if the address isn't null
     constexpr bool operator!=(decltype(nullptr)) const { return value != 0; }
 };
 
@@ -311,7 +322,7 @@ template <typename Byte>
 using byte_pointer_t = typename byte_pointer<Byte>::type;
 }  // namespace helpers
 
-/// A readable and/or writable byte stream (from htcw_io).
+/// @brief A readable and/or writable byte stream (from htcw_io).
 using stream = io::stream;
 using seek_origin = io::seek_origin;
 using stream_caps = io::stream_caps;
@@ -326,7 +337,7 @@ using text_encoder = io::text_encoder;
 using text_handle = io::text_handle;
 using text_result = io::text_result;
 
-/// A read-only, seekable stream over bytes in flash (PROGMEM), at
+/// @brief A read-only, seekable stream over bytes in flash (PROGMEM), at
 /// GFX_PROGMEM_ADDRESS(array): the way to feed fonts and images stored in
 /// flash. On an AVR with more than 64 KB of flash it reaches all of flash,
 /// and its size and position are 32-bit, where const_buffer_stream only
@@ -337,29 +348,41 @@ class progmem_stream final : public stream {
     index_t m_position;
 
    public:
-    /// An empty stream.
+    /// @brief An empty stream.
     progmem_stream() : m_begin(), m_size(0), m_position(0) {}
-    /// A stream over size bytes of flash at begin.
+    /// @brief A stream over size bytes of flash at begin.
+    /// @param begin the first element
+    /// @param size the stream's length in bytes
     progmem_stream(progmem_address begin, index_t size) : m_begin(begin), m_size(size), m_position(0) {}
-    /// A stream over size bytes of flash at a pointer (on a far AVR, the
+    /// @brief A stream over size bytes of flash at a pointer (on a far AVR, the
     /// first 64 KB only: prefer GFX_PROGMEM_ADDRESS).
+    /// @param begin the first element
+    /// @param size the stream's length in bytes
     progmem_stream(const void* begin, index_t size) : m_begin(begin), m_size(size), m_position(0) {}
-    /// The flash address of the first byte.
+    /// @brief The flash address of the first byte.
+    /// @return the flash address of the first byte
     progmem_address handle() const { return m_begin; }
-    /// The number of bytes.
+    /// @brief The number of bytes.
+    /// @return the number of bytes
     index_t size() const { return m_size; }
-    /// Points the stream at size bytes of flash at begin, and rewinds it.
+    /// @brief Points the stream at size bytes of flash at begin, and rewinds it.
+    /// @param begin the first element
+    /// @param size the stream's length in bytes
     void set(progmem_address begin, index_t size) {
         m_begin = begin;
         m_size = size;
         m_position = 0;
     }
-    /// Reads one byte, or returns -1 at the end.
+    /// @brief Reads one byte, or returns -1 at the end.
+    /// @return the byte, or -1 at the end
     int getch() override {
         if (m_begin == nullptr || m_position >= m_size) return -1;
         return int(helpers::progmem_load<uint8_t>(m_begin + m_position++));
     }
-    /// Reads up to size bytes, and returns how many were read.
+    /// @brief Reads up to size bytes, and returns how many were read.
+    /// @param destination the draw destination
+    /// @param size the most bytes to read
+    /// @return the number of bytes read
     size_t read(uint8_t* destination, size_t size) override {
         if (m_begin == nullptr || destination == nullptr || m_position >= m_size) return 0;
         const index_t left = m_size - m_position;
@@ -368,11 +391,16 @@ class progmem_stream final : public stream {
         m_position += index_t(size);
         return size;
     }
-    /// Not supported: returns -1.
+    /// @brief Not supported: returns -1.
+    /// @return -1 (not supported)
     int putch(int) override { return -1; }
-    /// Not supported: returns 0.
+    /// @brief Not supported: returns 0.
+    /// @return 0 (not supported)
     size_t write(const uint8_t*, size_t) override { return 0; }
-    /// Moves the position, clamped to the stream, and returns it.
+    /// @brief Moves the position, clamped to the stream, and returns it.
+    /// @param position the position, relative to origin
+    /// @param origin where position is measured from
+    /// @return the new position
     unsigned long long seek(long long position, seek_origin origin = seek_origin::start) override {
         long long base = 0;
         if (origin == seek_origin::current) base = (long long)m_position;
@@ -383,7 +411,8 @@ class progmem_stream final : public stream {
         m_position = index_t(p);
         return (unsigned long long)m_position;
     }
-    /// Readable and seekable.
+    /// @brief Readable and seekable.
+    /// @return the stream's capabilities
     stream_caps caps() const override {
         stream_caps c;
         c.read = 1;
@@ -393,114 +422,117 @@ class progmem_stream final : public stream {
     }
 };
 
-/// The result of a gfx operation. With GFX_STRICT defined, ignoring one is a
+/// @brief The result of a gfx operation. With GFX_STRICT defined, ignoring one is a
 /// warning; otherwise only calls that allocate or do I/O warn.
 enum struct GFX_RESULT_NODISCARD gfx_result {
-    /// The operation succeeded.
+    /// @brief The operation succeeded.
     success = 0,
-    /// The operation was canceled by a callback.
+    /// @brief The operation was canceled by a callback.
     canceled,
-    /// An argument was out of range or otherwise invalid.
+    /// @brief An argument was out of range or otherwise invalid.
     invalid_argument,
-    /// The operation is not supported by this type or target.
+    /// @brief The operation is not supported by this type or target.
     not_supported,
-    /// A stream read or write failed.
+    /// @brief A stream read or write failed.
     io_error,
-    /// A device reported an error.
+    /// @brief A device reported an error.
     device_error,
-    /// A memory allocation failed, or a supplied buffer was too small.
+    /// @brief A memory allocation failed, or a supplied buffer was too small.
     out_of_memory,
-    /// Input data was malformed.
+    /// @brief Input data was malformed.
     invalid_format,
-    /// An indexed pixel was used without a palette.
+    /// @brief An indexed pixel was used without a palette.
     no_palette,
-    /// The object is not in a state that allows the operation (e.g. uninitialized).
+    /// @brief The object is not in a state that allows the operation (e.g. uninitialized).
     invalid_state,
-    /// Any other failure.
+    /// @brief Any other failure.
     unknown_error
 };
 
 // TODO: I'm wondering if this data in spans shouldn't be specified in pixels, and returned from all bitmaps, so it can return things like monochrome and 3-bit
 
-/// A run of mutable pixel memory: a pointer and a length in bytes. Empty
+/// @brief A run of mutable pixel memory: a pointer and a length in bytes. Empty
 /// (null data, zero length) when the memory isn't available.
 struct gfx_span final {
-    /// The first byte, or null.
+    /// @brief The first byte, or null.
     uint8_t* data;
-    /// The number of bytes.
+    /// @brief The number of bytes.
     size_t length;
-    /// True if the span holds memory.
+    /// @brief True if the span holds memory.
     constexpr explicit operator bool() const { return data != nullptr && length != 0; }
 };
-/// A run of read-only pixel memory: a pointer and a length in bytes. Empty
+/// @brief A run of read-only pixel memory: a pointer and a length in bytes. Empty
 /// (null data, zero length) when the memory isn't available.
 struct gfx_cspan final {
-    /// The first byte, or null.
+    /// @brief The first byte, or null.
     const uint8_t* cdata;
-    /// The number of bytes.
+    /// @brief The number of bytes.
     size_t length;
-    /// True if the span holds memory.
+    /// @brief True if the span holds memory.
     constexpr explicit operator bool() const { return cdata != nullptr && length != 0; }
 };
-/// The resample mode for stretching, and font interpolation
+/// @brief The resample mode for stretching, and font interpolation
 enum struct resample_mode {
-    /// Do not resample
+    /// @brief Do not resample
     none = 0, // TODO: this might? not be valid everywhere, and the current code that uses this does not handle it yet. check over any code that uses resample_mode to make sure it handles "none". with font_decoders this gets the nearest native font size
-    /// Nearest when the placement moves by whole pixels, bilinear when
+    /// @brief Nearest when the placement moves by whole pixels, bilinear when
     /// shrinking, bicubic when enlarging.
     automatic,
-    /// The nearest source pixel.
+    /// @brief The nearest source pixel.
     nearest,
-    /// The four nearest source pixels, weighted by distance.
+    /// @brief The four nearest source pixels, weighted by distance.
     bilinear,
-    /// Sixteen source pixels (Catmull-Rom). Falls back to bilinear when
+    /// @brief Sixteen source pixels (Catmull-Rom). Falls back to bilinear when
     /// shrinking, where it rings without being sharper.
     bicubic
 };
 #ifdef GFX_HAS_PROGMEM
-/// A run of pixel memory in flash (PROGMEM), read through pgmspace: an
+/// @brief A run of pixel memory in flash (PROGMEM), read through pgmspace: an
 /// address and a length in bytes. Empty (null, zero length) when the memory
 /// isn't available.
 struct gfx_pspan final {
-    /// The first byte, or null.
+    /// @brief The first byte, or null.
     progmem_address pdata;
-    /// The number of bytes.
+    /// @brief The number of bytes.
     size_t length;
-    /// True if the span holds memory.
+    /// @brief True if the span holds memory.
     constexpr explicit operator bool() const { return pdata != nullptr && length != 0; }
 };
 #endif
 
-/// A library version number.
+/// @brief A library version number.
 struct gfx_version final {
-    /// Major version: incompatible API changes.
+    /// @brief Major version: incompatible API changes.
     uint16_t major;
-    /// Minor version: compatible additions.
+    /// @brief Minor version: compatible additions.
     uint16_t minor;
-    /// Patch version: fixes.
+    /// @brief Patch version: fixes.
     uint16_t patch;
 };
-/// The version of the gfx library that was linked.
+/// @brief The version of the gfx library that was linked.
+/// @return the version of the gfx library that was linked
 gfx_version version();
 
-/// A type-erased memory allocator. Routines that need memory take one of these
+/// @brief A type-erased memory allocator. Routines that need memory take one of these
 /// instead of calling the heap directly, so callers can supply pools or arenas.
 /// Sizes are passed back to reallocate and deallocate, so pool and arena
 /// allocators need no per-block header.
 struct allocator final {
-    /// Allocates size bytes aligned to align. Returns null on failure.
+    /// @brief Allocates size bytes aligned to align. Returns null on failure.
     void* (*allocate)(void* state, size_t size, size_t align);
-    /// Resizes a block from old_size to new_size bytes, or returns null on
+    /// @brief Resizes a block from old_size to new_size bytes, or returns null on
     /// failure (leaving the block intact). May itself be null, in which case
     /// callers allocate, copy and deallocate instead.
     void* (*reallocate)(void* state, void* ptr, size_t old_size, size_t new_size, size_t align);
-    /// Frees a block of size bytes.
+    /// @brief Frees a block of size bytes.
+    /// @param deallocate the deallocate
     void (*deallocate)(void* state, void* ptr, size_t size);
-    /// Passed as the first argument to each function.
+    /// @brief Passed as the first argument to each function.
     void* state;
 };
-/// The heap allocator (malloc, realloc and free). Alignments above what malloc
+/// @brief The heap allocator (malloc, realloc and free). Alignments above what malloc
 /// guarantees (max_align in gfx_memory.hpp) fail.
+/// @return the heap allocator (malloc, realloc and free)
 allocator& default_allocator();
 
 namespace helpers {
@@ -562,7 +594,7 @@ constexpr inline IntType swap_bytes(IntType value) {
 // ---------------------------------------------------------------------------
 // iterators and ranges
 
-/// The base of gfx's random access iterators. It supplies every operator
+/// @brief The base of gfx's random access iterators. It supplies every operator
 /// (*, [], ++, --, +=, -=, +, -, comparisons) from three members the derived
 /// class defines, public or with this base as a friend:
 ///
@@ -580,72 +612,119 @@ constexpr inline IntType swap_bytes(IntType value) {
 template <typename Derived, typename Value, typename Reference = Value&>
 class random_access_iterator_base {
    public:
-    /// The element type, without const.
+    /// @brief The element type, without const.
     using value_type = typename helpers::remove_const<Value>::type;
-    /// Signed distance between iterators (32 bits or more, so a bitmap's
+    /// @brief Signed distance between iterators (32 bits or more, so a bitmap's
     /// pixel iterators work past 65,535 pixels on 8-bit AVR too).
     using difference_type = index_diff_t;
-    /// What dereferencing returns.
+    /// @brief What dereferencing returns.
     using reference = Reference;
-    /// Not provided (elements may have no address).
+    /// @brief Not provided (elements may have no address).
     using pointer = void;
 #ifdef GFX_STL_ITERATORS
-    /// The standard category, when <iterator> is available.
+    /// @brief The standard category, when <iterator> is available.
     using iterator_category = std::random_access_iterator_tag;
 #endif
-    /// The current element.
+    /// @brief The current element.
+    /// @return the current element
     constexpr reference operator*() const { return self().deref(); }
-    /// The element n positions away.
+    /// @brief The element n positions away.
+    /// @param n the count
+    /// @return the element n positions away
     constexpr reference operator[](difference_type n) const {
         Derived t = self();
         t.advance(n);
         return t.deref();
     }
-    /// Steps forward one element.
+    /// @brief Steps forward one element.
+    /// @return *this
     constexpr Derived& operator++() {
         self().increment();
         return self();
     }
-    /// Steps forward one element, returning the old position.
+    /// @brief Steps forward one element, returning the old position.
+    /// @return the position before the step
     constexpr Derived operator++(int) {
         Derived t = self();
         self().increment();
         return t;
     }
-    /// Steps back one element.
+    /// @brief Steps back one element.
+    /// @return *this
     constexpr Derived& operator--() {
         self().decrement();
         return self();
     }
-    /// Steps back one element, returning the old position.
+    /// @brief Steps back one element, returning the old position.
+    /// @return the position before the step
     constexpr Derived operator--(int) {
         Derived t = self();
         self().decrement();
         return t;
     }
-    /// Moves n elements.
+    /// @brief Moves n elements.
+    /// @param n the count
+    /// @return *this
     constexpr Derived& operator+=(difference_type n) {
         self().advance(n);
         return self();
     }
-    /// Moves -n elements.
+    /// @brief Moves -n elements.
+    /// @param n the count
+    /// @return *this
     constexpr Derived& operator-=(difference_type n) {
         self().advance(-n);
         return self();
     }
-    /// An iterator n elements on.
+    /// @brief An iterator n elements on.
+    /// @param it the iterator
+    /// @param n the count
+    /// @return an iterator n elements on
     friend constexpr Derived operator+(Derived it, difference_type n) { return it += n; }
-    /// An iterator n elements on.
+    /// @brief An iterator n elements on.
+    /// @param n the count
+    /// @param it the iterator
+    /// @return an iterator n elements on
     friend constexpr Derived operator+(difference_type n, Derived it) { return it += n; }
-    /// An iterator n elements back.
+    /// @brief An iterator n elements back.
+    /// @param it the iterator
+    /// @param n the count
+    /// @return an iterator n elements back
     friend constexpr Derived operator-(Derived it, difference_type n) { return it -= n; }
-    /// The number of elements from b to a.
+    /// @brief The number of elements from b to a.
+    /// @param a the first value
+    /// @param b the second value
+    /// @return the number of elements from b to a
     friend constexpr difference_type operator-(const Derived& a, const Derived& b) { return b.distance_to(a); }
+    /// @brief Compares positions.
+    /// @param a the first iterator
+    /// @param b the second iterator
+    /// @return true if a is at the same position
     friend constexpr bool operator==(const Derived& a, const Derived& b) { return a.distance_to(b) == 0; }
+    /// @brief Compares positions.
+    /// @param a the first iterator
+    /// @param b the second iterator
+    /// @return true if a is at different positions
     friend constexpr bool operator!=(const Derived& a, const Derived& b) { return a.distance_to(b) != 0; }
+    /// @brief Compares positions.
+    /// @param a the first iterator
+    /// @param b the second iterator
+    /// @return true if a is before b
     friend constexpr bool operator<(const Derived& a, const Derived& b) { return a.distance_to(b) > 0; }
+    /// @brief Compares positions.
+    /// @param a the first iterator
+    /// @param b the second iterator
+    /// @return true if a is after b
     friend constexpr bool operator>(const Derived& a, const Derived& b) { return a.distance_to(b) < 0; }
+    /// @brief Compares positions.
+    /// @param a the first iterator
+    /// @param b the second iterator
+    /// @return true if a is not after b
     friend constexpr bool operator<=(const Derived& a, const Derived& b) { return a.distance_to(b) >= 0; }
+    /// @brief Compares positions.
+    /// @param a the first iterator
+    /// @param b the second iterator
+    /// @return true if a is not before b
     friend constexpr bool operator>=(const Derived& a, const Derived& b) { return a.distance_to(b) <= 0; }
 
    protected:
@@ -658,7 +737,7 @@ class random_access_iterator_base {
     constexpr const Derived& self() const { return static_cast<const Derived&>(*this); }
 };
 
-/// A random access iterator over an index: element i is fn(i). For elements
+/// @brief A random access iterator over an index: element i is fn(i). For elements
 /// that are computed rather than stored (a palette's colors, say).
 /// @tparam Fn a callable taking size_t; what it returns is the element
 template <typename Fn>
@@ -670,21 +749,28 @@ class index_iterator final : public random_access_iterator_base<index_iterator<F
     size_t m_index;
 
    public:
-    /// Constructs an iterator at index.
+    /// @brief Constructs an iterator at index.
+    /// @param fn the function called for each element
+    /// @param index the element's index
     constexpr index_iterator(Fn fn, size_t index) : m_fn(fn), m_index(index) {}
-    /// The current index.
+    /// @brief The current index.
+    /// @return the current index
     constexpr size_t index() const { return m_index; }
-    /// The current element.
+    /// @brief The current element.
+    /// @return the current element
     constexpr typename base::reference deref() const { return m_fn(m_index); }
-    /// Moves n elements.
+    /// @brief Moves n elements.
+    /// @param n the count
     constexpr void advance(typename base::difference_type n) { m_index = size_t(typename base::difference_type(m_index) + n); }
-    /// The distance from this iterator to rhs.
+    /// @brief The distance from this iterator to rhs.
+    /// @param rhs the other operand
+    /// @return the distance from this iterator to rhs
     constexpr typename base::difference_type distance_to(const index_iterator& rhs) const {
         return typename base::difference_type(rhs.m_index) - typename base::difference_type(m_index);
     }
 };
 
-/// A pair of iterators, usable in a range-based for loop.
+/// @brief A pair of iterators, usable in a range-based for loop.
 /// @tparam It the iterator type
 template <typename It>
 class range final {
@@ -692,23 +778,31 @@ class range final {
     It m_last;
 
    public:
-    /// The iterator type.
+    /// @brief The iterator type.
     using iterator = It;
-    /// Constructs a range from first up to (not including) last.
+    /// @brief Constructs a range from first up to (not including) last.
+    /// @param first the first element
+    /// @param last one past the last element
     constexpr range(It first, It last) : m_first(first), m_last(last) {}
-    /// The first element.
+    /// @brief The first element.
+    /// @return the first element
     constexpr It begin() const { return m_first; }
-    /// One past the last element.
+    /// @brief One past the last element.
+    /// @return one past the last element
     constexpr It end() const { return m_last; }
-    /// The number of elements (random access iterators only).
+    /// @brief The number of elements (random access iterators only).
+    /// @return the number of elements (random access iterators only)
     constexpr size_t size() const { return size_t(m_last - m_first); }
-    /// True if there are no elements.
+    /// @brief True if there are no elements.
+    /// @return true if there are no elements
     constexpr bool empty() const { return !(m_first != m_last); }
-    /// The element at index i (random access iterators only). Not bounds checked.
+    /// @brief The element at index i (random access iterators only). Not bounds checked.
+    /// @param i the index
+    /// @return the element at index i
     constexpr decltype(auto) operator[](size_t i) const { return m_first[ptrdiff_t(i)]; }
 };
 
-/// A non-owning view of contiguous elements: a pointer and a count. Its
+/// @brief A non-owning view of contiguous elements: a pointer and a count. Its
 /// iterators are plain pointers. T may be const for a read-only view.
 /// @tparam T the element type
 template <typename T>
@@ -717,33 +811,48 @@ class array_view {
     size_t m_size;
 
    public:
-    /// The element type, without const.
+    /// @brief The element type, without const.
     using value_type = typename helpers::remove_const<T>::type;
-    /// The iterator type (a pointer).
+    /// @brief The iterator type (a pointer).
     using iterator = T*;
-    /// Constructs an empty view.
+    /// @brief Constructs an empty view.
     constexpr array_view() : m_data(nullptr), m_size(0) {}
-    /// Constructs a view of size elements starting at data.
+    /// @brief Constructs a view of size elements starting at data.
+    /// @param data the elements
+    /// @param size the number of elements
     constexpr array_view(T* data, size_t size) : m_data(data), m_size(size) {}
-    /// Constructs a view of a whole array, taking its size from the array type.
+    /// @brief Constructs a view of a whole array, taking its size from the array type.
+    /// @param data the array
+    /// @return the result
     template <size_t N>
     constexpr array_view(T (&data)[N]) : m_data(data), m_size(N) {}
-    /// Converts a mutable view to a read-only one.
+    /// @brief Converts a mutable view to a read-only one.
+    /// @param rhs the other operand
     template <typename U = T, typename = helpers::enable_if_t<helpers::is_const<U>::value>>
     constexpr array_view(const array_view<value_type>& rhs) : m_data(rhs.data()), m_size(rhs.size()) {}
-    /// The first element, or null when empty.
+    /// @brief The first element, or null when empty.
+    /// @return the first element, or null when empty
     constexpr T* data() const { return m_data; }
-    /// The number of elements.
+    /// @brief The number of elements.
+    /// @return the number of elements
     constexpr size_t size() const { return m_size; }
-    /// True if there are no elements.
+    /// @brief True if there are no elements.
+    /// @return true if there are no elements
     constexpr bool empty() const { return m_size == 0; }
-    /// A pointer to the first element.
+    /// @brief A pointer to the first element.
+    /// @return a pointer to the first element
     constexpr T* begin() const { return m_data; }
-    /// A pointer one past the last element.
+    /// @brief A pointer one past the last element.
+    /// @return a pointer one past the last element
     constexpr T* end() const { return m_data + m_size; }
-    /// The element at index. Not bounds checked.
+    /// @brief The element at index. Not bounds checked.
+    /// @param index the index
+    /// @return the element at index
     constexpr T& operator[](size_t index) const { return m_data[index]; }
-    /// count elements starting at offset, cut to what the view holds.
+    /// @brief count elements starting at offset, cut to what the view holds.
+    /// @param offset the first element
+    /// @param count the number of elements
+    /// @return the subview
     constexpr array_view subview(size_t offset, size_t count = size_t(-1)) const {
         if (offset > m_size) offset = m_size;
         if (count > m_size - offset) count = m_size - offset;
@@ -751,7 +860,7 @@ class array_view {
     }
 };
 
-/// A read-only view over a caller-owned array in flash (PROGMEM, where
+/// @brief A read-only view over a caller-owned array in flash (PROGMEM, where
 /// GFX_HAS_PROGMEM is defined). Elements are read through pgmspace and
 /// returned by value, and there are no pointer iterators. Where flash reads
 /// like RAM, paths use array_view instead.
@@ -762,30 +871,44 @@ class progmem_array_view {
     size_t m_size;
 
    public:
-    /// The element type, without const.
+    /// @brief The element type, without const.
     using value_type = typename helpers::remove_const<T>::type;
-    /// Constructs an empty view.
+    /// @brief Constructs an empty view.
     constexpr progmem_array_view() : m_data(), m_size(0) {}
-    /// Constructs a view of size elements at a flash address
+    /// @brief Constructs a view of size elements at a flash address
     /// (GFX_PROGMEM_ADDRESS(array)), which reaches all of flash.
+    /// @param data the elements
+    /// @param size the number of elements
     constexpr progmem_array_view(progmem_address data, size_t size) : m_data(data), m_size(size) {}
-    /// Constructs a view of size elements starting at data, which is in
+    /// @brief Constructs a view of size elements starting at data, which is in
     /// PROGMEM. On an AVR with more than 64 KB of flash, a pointer only
     /// reaches the first 64 KB: use the progmem_address constructor.
+    /// @param data the elements
+    /// @param size the number of elements
     progmem_array_view(T* data, size_t size) : m_data(static_cast<const void*>(data)), m_size(size) {}
-    /// Constructs a view of a whole PROGMEM array, taking its size from the
+    /// @brief Constructs a view of a whole PROGMEM array, taking its size from the
     /// array type (first 64 KB only on a far AVR, as above).
+    /// @param data the array, in flash
+    /// @return the result
     template <size_t N>
     progmem_array_view(T (&data)[N]) : m_data(static_cast<const void*>(data)), m_size(N) {}
-    /// The flash address of the first element.
+    /// @brief The flash address of the first element.
+    /// @return the flash address of the first element
     constexpr progmem_address progmem_data() const { return m_data; }
-    /// The number of elements.
+    /// @brief The number of elements.
+    /// @return the number of elements
     constexpr size_t size() const { return m_size; }
-    /// True if there are no elements.
+    /// @brief True if there are no elements.
+    /// @return true if there are no elements
     constexpr bool empty() const { return m_size == 0; }
-    /// The element at index, read out of flash. Not bounds checked.
+    /// @brief The element at index, read out of flash. Not bounds checked.
+    /// @param index the index
+    /// @return the element at index, read out of flash
     value_type operator[](size_t index) const { return helpers::progmem_load_at<value_type>(m_data, index_t(index)); }
-    /// count elements starting at offset, cut to what the view holds.
+    /// @brief count elements starting at offset, cut to what the view holds.
+    /// @param offset the first element
+    /// @param count the number of elements
+    /// @return the subview
     constexpr progmem_array_view subview(size_t offset, size_t count = size_t(-1)) const {
         if (offset > m_size) offset = m_size;
         if (count > m_size - offset) count = m_size - offset;

@@ -1842,17 +1842,9 @@ struct span_renderer_select<Destination, PixelType, enable_if_t<is_pixel_v<Pixel
 template <typename Destination, typename Paint>
 using span_renderer_t = typename span_renderer_select<Destination, Paint>::type;
 
-template <typename Destination, typename PixelType, typename Path>
-gfx_result filled_polygon(Destination& destination, const Path& path, PixelType color, fill_rule rule, draw_cache* cache, const srect16* clip) {
-    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    span_renderer_t<Destination, PixelType> rn(destination, color, clip, identity_matrix(), cache);
-    if (!rn.visible()) return gfx_result::success;
-    const polygon_edges<Path> src(path);
-    return rasterize(src, rule, rn.clip(), cache, rn);
-}
 }  // namespace helpers
 
-/// A clip shape for the anti-aliased draws: draw only inside shape (any edge
+/// @brief A clip shape for the anti-aliased draws: draw only inside shape (any edge
 /// source: a generator such as rounded_rectangle_edges, or a polygon), and
 /// optionally inside a rectangle too. Coverage is the drawn shape's times the
 /// clip shape's, anti-aliased (like SVG clip-path). Make one with
@@ -1860,23 +1852,32 @@ gfx_result filled_polygon(Destination& destination, const Path& path, PixelType 
 /// copied, so they must outlive the draw.
 template <typename Shape>
 struct shape_clip {
-    /// The clip shape.
+    /// @brief The clip shape.
     Shape shape;
-    /// How the clip shape's overlapping and self-intersecting areas are decided.
+    /// @brief How the clip shape's overlapping and self-intersecting areas are decided.
     fill_rule rule;
-    /// An optional clipping rectangle as well (null: none).
-    const srect16* rect;
+    /// @brief The clipping rectangle as well, when has_rect is true.
+    srect16 rect;
+    /// @brief Whether rect also clips.
+    bool has_rect;
+    /// @brief The clipping rectangle, or null when there is none.
+    /// @return a pointer to rect, or null
+    const srect16* rect_ptr() const { return has_rect ? &rect : nullptr; }
 };
 
 namespace helpers {
-// rasterizes source in color through a shape clip
-template <typename Destination, typename Source, typename PixelType, typename Shape>
-gfx_result rasterize_clipped(Destination& destination, const Source& source, PixelType color, fill_rule rule, draw_cache* cache, const shape_clip<Shape>& clip) {
-    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    span_renderer_t<Destination, PixelType> rn(destination, color, clip.rect, identity_matrix(), cache);
-    if (!rn.visible()) return gfx_result::success;
-    return rasterize_clipped(source, rule, clip.shape, clip.rule, rn.clip(), cache, rn);
-}
+template <typename S>
+struct is_draw_clip<shape_clip<S>> {
+    static constexpr bool value = true;
+};
+template <typename T>
+struct is_shape_clip {
+    static constexpr bool value = false;
+};
+template <typename S>
+struct is_shape_clip<shape_clip<S>> {
+    static constexpr bool value = true;
+};
 }  // namespace helpers
 
 namespace helpers {
@@ -1951,7 +1952,7 @@ struct has_scale_steps<T, void_t<decltype(declval_helper<T&>().scale_steps(uint3
 };
 }  // namespace helpers
 
-/// An edge source drawn through a transform: the inner source's edges, each
+/// @brief An edge source drawn through a transform: the inner source's edges, each
 /// mapped as the rasterizer asks for it (nothing stored). Make one with
 /// draw::transform(). Holds the inner source by value (a polygon's points
 /// are not copied, so they must outlive the draw).
@@ -1973,11 +1974,15 @@ class transformed_edges final {
     };
 
    public:
-    /// Wraps src (a generator adds chords for how far x stretches it).
+    /// @brief Wraps src (a generator adds chords for how far x stretches it).
+    /// @param src the source
+    /// @param x the x coordinate
     transformed_edges(const Source& src, const Xform& x) : m_src(src), m_x(x) {
         if constexpr (helpers::has_scale_steps<Source>::value) m_src.scale_steps(m_x.max_scale());
     }
-    /// The pixels the transformed bounds' corners span.
+    /// @brief The pixels the transformed bounds' corners span.
+    /// @param out receives the result
+    /// @return false when the transformed shape covers no pixels
     bool bounds(srect16* out) const {
         srect16 b;
         if (!m_src.bounds(&b)) return false;
@@ -2001,7 +2006,8 @@ class transformed_edges final {
         *out = srect16(px(x1), px(y1), px(x2 - 1), px(y2 - 1));
         return true;
     }
-    /// The source's estimate stretched by the transform, when it has one.
+    /// @brief The source's estimate stretched by the transform, when it has one.
+    /// @return the result
     template <typename S = Source, typename = helpers::enable_if_t<helpers::has_cells_estimate_v<S>>>
     uint32_t cells_estimate() const {
         const uint32_t est = m_src.cells_estimate(), s = m_x.max_scale();
@@ -2011,13 +2017,15 @@ class transformed_edges final {
         // est * frac / 65536 in 32-bit: est split at bit 16
         return est * whole + (est >> 16) * frac + (((est & 0xFFFFu) * frac) >> 16) + 1u;
     }
-    /// Calls sink.line() for each of the source's edges, transformed.
+    /// @brief Calls sink.line() for each of the source's edges, transformed.
+    /// @param sink receives the edges
     template <typename Sink>
     void edges(Sink& sink) const {
         mapper<Sink> m{sink, m_x};
         m_src.edges(m);
     }
-    /// The inner source.
+    /// @brief The inner source.
+    /// @return the inner source
     const Source& source() const { return m_src; }
 };
 
@@ -2053,253 +2061,300 @@ GFX_FORCE_INLINE const Source& raster_plain(const transformed_source_ref<Source>
     return s.source();
 }
 
-// draws a source through a transform (identity_matrix: none, at compile
-// time; a matrix that is the identity: none, after one check). The transform
-// moves the drawn shape only: a clip rect or clip shape stays in destination
-// coordinates (place a clip shape with draw::transform()).
-template <typename Destination, typename Source, typename PixelType, typename Transform>
-gfx_result rasterize_xf(Destination& destination, const Source& source, PixelType color, fill_rule rule, const Transform& m, draw_cache* cache, const srect16* clip) {
-    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    span_renderer_t<Destination, PixelType> rn(destination, color, clip, m, cache);
-    if (!rn.visible()) return gfx_result::success;
-    const auto x = make_raster_xform(m);
-    if (x.is_identity()) return rasterize(raster_plain(source), rule, rn.clip(), cache, rn);
-    return rasterize(transformed_edges<Source, decltype(x)>(source, x), rule, rn.clip(), cache, rn);
+// rasterizes source with paint through clip (none, a rect, or a shape clip),
+// with no transform
+template <typename Destination, typename Source, typename Paint, typename Clip>
+gfx_result raster_draw_plain(Destination& destination, const Source& source, Paint paint, fill_rule rule, draw_cache* cache, const Clip& clip) {
+    if constexpr (is_shape_clip<Clip>::value) {
+        span_renderer_t<Destination, Paint> rn(destination, paint, clip.rect_ptr(), identity_matrix(), cache);
+        if (!rn.visible()) return gfx_result::success;
+        return rasterize_clipped(source, rule, clip.shape, clip.rule, rn.clip(), cache, rn);
+    } else {
+        span_renderer_t<Destination, Paint> rn(destination, paint, clip_rect(clip), identity_matrix(), cache);
+        if (!rn.visible()) return gfx_result::success;
+        return rasterize(source, rule, rn.clip(), cache, rn);
+    }
 }
-template <typename Destination, typename Source, typename PixelType, typename Transform, typename Shape>
-gfx_result rasterize_xf(Destination& destination, const Source& source, PixelType color, fill_rule rule, const Transform& m, draw_cache* cache,
-                        const shape_clip<Shape>& clip) {
-    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    span_renderer_t<Destination, PixelType> rn(destination, color, clip.rect, m, cache);
-    if (!rn.visible()) return gfx_result::success;
+// draws a source through a transform (a matrix that is the identity: none,
+// after one check, reusing the plain draw's code). The transform moves the
+// drawn shape only: a clip rect or clip shape stays in destination
+// coordinates (place a clip shape with draw::transform()).
+template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip>
+gfx_result rasterize_xf(Destination& destination, const Source& source, Paint paint, fill_rule rule, const Transform& m, draw_cache* cache, const Clip& clip) {
     const auto x = make_raster_xform(m);
-    if (x.is_identity()) return rasterize_clipped(raster_plain(source), rule, clip.shape, clip.rule, rn.clip(), cache, rn);
-    return rasterize_clipped(transformed_edges<Source, decltype(x)>(source, x), rule, clip.shape, clip.rule, rn.clip(), cache, rn);
+    if (x.is_identity()) return raster_draw_plain(destination, raster_plain(source), paint, rule, cache, clip);
+    if constexpr (is_shape_clip<Clip>::value) {
+        span_renderer_t<Destination, Paint> rn(destination, paint, clip.rect_ptr(), m, cache);
+        if (!rn.visible()) return gfx_result::success;
+        return rasterize_clipped(transformed_edges<Source, decltype(x)>(source, x), rule, clip.shape, clip.rule, rn.clip(), cache, rn);
+    } else {
+        span_renderer_t<Destination, Paint> rn(destination, paint, clip_rect(clip), m, cache);
+        if (!rn.visible()) return gfx_result::success;
+        return rasterize(transformed_edges<Source, decltype(x)>(source, x), rule, rn.clip(), cache, rn);
+    }
+}
+// The one entry point of every anti-aliased draw: rasterizes source (an edge
+// source) with paint (a pixel or a paint) under rule, through m
+// (identity_matrix: no transform, decided at compile time; a matrix or a
+// matrixr) and clip (no_clip, an srect16 or a shape_clip). Under a transform
+// a source with scale_steps is copied, so its curves can be cut finer for the
+// stretch; others are referenced.
+template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip>
+gfx_result raster_draw(Destination& destination, const Source& source, Paint paint, fill_rule rule, const Transform& m, draw_cache* cache, const Clip& clip) {
+    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
+    static_assert(is_draw_clip_v<Clip>, "clip must be an srect16 or a clip shape from draw::clip_to()");
+    if constexpr (is_same<Transform, identity_matrix>::value) {
+        (void)m;
+        return raster_draw_plain(destination, source, paint, rule, cache, clip);
+    } else if constexpr (has_scale_steps<Source>::value) {
+        return rasterize_xf(destination, source, paint, rule, m, cache, clip);
+    } else {
+        return rasterize_xf(destination, transformed_source_ref<Source>(source), paint, rule, m, cache, clip);
+    }
 }
 }  // namespace helpers
 
 namespace draw {
-/// Rasterizes any edge source (see gfx_draw_raster.hpp) in one color,
-/// anti-aliased. This is what the anti-aliased shapes are built on; use it
-/// directly for shapes of your own.
+// Every anti-aliased draw takes, after its geometry, a paint: a color in any
+// pixel type, a gradient, a texture (or any draw source), a solid_paint or an
+// any_paint (see gfx_draw_paint.hpp). Its last argument is an optional clip:
+// leave it off, pass an srect16 (in destination coordinates), or pass a clip
+// shape from clip_to(). Each draw also has a form with a transform
+// (matrix::identity, a matrix or a matrixr) before the cache: the transform
+// moves the drawn shape and its paint, never the clip.
+
+/// @brief Rasterizes any edge source (see gfx_draw_raster.hpp), anti-aliased.
+/// This is what the anti-aliased shapes are built on; use it directly for
+/// shapes of your own.
 /// @param destination the draw destination
 /// @param source the edge source
-/// @param color the color, in any pixel type
+/// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
 /// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
-/// @param clip optional clipping rectangle
-template <typename Destination, typename Source, typename PixelType>
-gfx_result rasterize(Destination& destination, const Source& source, PixelType color, fill_rule rule = fill_rule::non_zero, draw_cache* cache = nullptr,
-                     const srect16* clip = nullptr) {
-    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    helpers::span_renderer_t<Destination, PixelType> rn(destination, color, clip, identity_matrix(), cache);
-    if (!rn.visible()) return gfx_result::success;
-    return helpers::rasterize(source, rule, rn.clip(), cache, rn);
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Paint, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const Source& source, Paint paint,
+                                                                        fill_rule rule = fill_rule::non_zero, draw_cache* cache = nullptr,
+                                                                        const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, source, paint, rule, identity_matrix(), cache, clip);
+}
+/// @brief Rasterizes any edge source through a transform, anti-aliased.
+/// @param destination the draw destination
+/// @param source the edge source
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const Source& source,
+                                                                                                     Paint paint, fill_rule rule, const Transform& m,
+                                                                                                     draw_cache* cache = nullptr, const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, source, paint, rule, m, cache, clip);
 }
 
-/// Fills the polygon through a path's points, anti-aliased. Points are pixel
-/// corners: the square (0,0) (4,0) (4,4) (0,4) covers pixels 0 to 3 exactly,
-/// the same pixels fast_filled_polygon fills.
+/// @brief Fills the polygon through a path's points, anti-aliased. Points
+/// are pixel corners: the square (0,0) (4,0) (4,4) (0,4) covers pixels 0 to 3
+/// exactly, the same pixels fast_filled_polygon fills.
 /// @param destination the draw destination
 /// @param path the points; the last connects back to the first
-/// @param color the color, in any pixel type
+/// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
 /// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
-/// @param clip optional clipping rectangle
-template <typename Destination, typename PixelType>
-gfx_result filled_polygon(Destination& destination, const_spath16 path, PixelType color, fill_rule rule = fill_rule::non_zero, draw_cache* cache = nullptr,
-                          const srect16* clip = nullptr) {
-    return helpers::filled_polygon(destination, path, color, rule, cache, clip);
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, const_spath16 path, Paint paint,
+                                                                             fill_rule rule = fill_rule::non_zero, draw_cache* cache = nullptr,
+                                                                             const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, helpers::polygon_edges<const_spath16>(path), paint, rule, identity_matrix(), cache, clip);
+}
+/// @brief filled_polygon() through a transform.
+/// @param destination the draw destination
+/// @param path the points; the last connects back to the first
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, const_spath16 path,
+                                                                                                          Paint paint, fill_rule rule, const Transform& m,
+                                                                                                          draw_cache* cache = nullptr,
+                                                                                                          const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, helpers::polygon_edges<const_spath16>(path), paint, rule, m, cache, clip);
 }
 #ifdef GFX_HAS_PROGMEM
-/// The same, for a path over a PROGMEM array.
-template <typename Destination, typename PixelType>
-gfx_result filled_polygon(Destination& destination, progmem_spath16 path, PixelType color, fill_rule rule = fill_rule::non_zero, draw_cache* cache = nullptr,
-                          const srect16* clip = nullptr) {
-    return helpers::filled_polygon(destination, path, color, rule, cache, clip);
+/// @brief filled_polygon() for a path over a PROGMEM array.
+/// @param destination the draw destination
+/// @param path the points, in flash
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, progmem_spath16 path, Paint paint,
+                                                                             fill_rule rule = fill_rule::non_zero, draw_cache* cache = nullptr,
+                                                                             const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, helpers::polygon_edges<progmem_spath16>(path), paint, rule, identity_matrix(), cache, clip);
+}
+/// @brief filled_polygon() for a path over a PROGMEM array, through a transform.
+/// @param destination the draw destination
+/// @param path the points, in flash
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, progmem_spath16 path,
+                                                                                                          Paint paint, fill_rule rule, const Transform& m,
+                                                                                                          draw_cache* cache = nullptr,
+                                                                                                          const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, helpers::polygon_edges<progmem_spath16>(path), paint, rule, m, cache, clip);
 }
 #endif
 
-/// Makes a clip shape for the anti-aliased draws from any edge source.
+/// @brief Makes a clip shape for the anti-aliased draws from any edge source.
 /// @param shape the clip shape (an edge source such as ellipse_edges or
 ///   rounded_rectangle_edges); copied into the clip
 /// @param rule how the clip shape's overlapping areas are decided
-/// @param rect an optional clipping rectangle as well
+/// @return the clip, to pass as a draw's clip argument
 template <typename Shape>
-shape_clip<Shape> clip_to(const Shape& shape, fill_rule rule = fill_rule::non_zero, const srect16* rect = nullptr) {
-    return shape_clip<Shape>{shape, rule, rect};
+shape_clip<Shape> clip_to(const Shape& shape, fill_rule rule = fill_rule::non_zero) {
+    return shape_clip<Shape>{shape, rule, srect16(), false};
 }
-/// Makes a clip shape from the polygon through a path's points (pixel
+/// @brief Makes a clip shape for the anti-aliased draws from any edge source,
+/// cropped to a rectangle as well.
+/// @param shape the clip shape; copied into the clip
+/// @param rule how the clip shape's overlapping areas are decided
+/// @param rect a clipping rectangle as well, in destination coordinates
+/// @return the clip, to pass as a draw's clip argument
+template <typename Shape>
+shape_clip<Shape> clip_to(const Shape& shape, fill_rule rule, const srect16& rect) {
+    return shape_clip<Shape>{shape, rule, rect, true};
+}
+/// @brief Makes a clip shape from the polygon through a path's points (pixel
 /// corners, as filled_polygon). The points must outlive the draw.
-inline shape_clip<helpers::polygon_edges<const_spath16, true>> clip_to(const_spath16 path, fill_rule rule = fill_rule::non_zero, const srect16* rect = nullptr) {
-    return shape_clip<helpers::polygon_edges<const_spath16, true>>{helpers::polygon_edges<const_spath16, true>(path), rule, rect};
+/// @param path the points
+/// @param rule how the polygon's overlapping areas are decided
+/// @return the clip, to pass as a draw's clip argument
+inline shape_clip<helpers::polygon_edges<const_spath16, true>> clip_to(const_spath16 path, fill_rule rule = fill_rule::non_zero) {
+    return shape_clip<helpers::polygon_edges<const_spath16, true>>{helpers::polygon_edges<const_spath16, true>(path), rule, srect16(), false};
+}
+/// @brief Makes a clip shape from the polygon through a path's points,
+/// cropped to a rectangle as well. The points must outlive the draw.
+/// @param path the points
+/// @param rule how the polygon's overlapping areas are decided
+/// @param rect a clipping rectangle as well, in destination coordinates
+/// @return the clip, to pass as a draw's clip argument
+inline shape_clip<helpers::polygon_edges<const_spath16, true>> clip_to(const_spath16 path, fill_rule rule, const srect16& rect) {
+    return shape_clip<helpers::polygon_edges<const_spath16, true>>{helpers::polygon_edges<const_spath16, true>(path), rule, rect, true};
 }
 #ifdef GFX_HAS_PROGMEM
-/// The same, for a path over a PROGMEM array.
-inline shape_clip<helpers::polygon_edges<progmem_spath16, true>> clip_to(progmem_spath16 path, fill_rule rule = fill_rule::non_zero, const srect16* rect = nullptr) {
-    return shape_clip<helpers::polygon_edges<progmem_spath16, true>>{helpers::polygon_edges<progmem_spath16, true>(path), rule, rect};
+/// @brief clip_to() for a path over a PROGMEM array.
+/// @param path the points, in flash
+/// @param rule how the polygon's overlapping areas are decided
+/// @return the clip, to pass as a draw's clip argument
+inline shape_clip<helpers::polygon_edges<progmem_spath16, true>> clip_to(progmem_spath16 path, fill_rule rule = fill_rule::non_zero) {
+    return shape_clip<helpers::polygon_edges<progmem_spath16, true>>{helpers::polygon_edges<progmem_spath16, true>(path), rule, srect16(), false};
+}
+/// @brief clip_to() for a path over a PROGMEM array, cropped to a rectangle as well.
+/// @param path the points, in flash
+/// @param rule how the polygon's overlapping areas are decided
+/// @param rect a clipping rectangle as well, in destination coordinates
+/// @return the clip, to pass as a draw's clip argument
+inline shape_clip<helpers::polygon_edges<progmem_spath16, true>> clip_to(progmem_spath16 path, fill_rule rule, const srect16& rect) {
+    return shape_clip<helpers::polygon_edges<progmem_spath16, true>>{helpers::polygon_edges<progmem_spath16, true>(path), rule, rect, true};
 }
 #endif
-
-/// rasterize(), drawn only inside a clip shape (see clip_to()).
-template <typename Destination, typename Source, typename PixelType, typename Shape>
-gfx_result rasterize(Destination& destination, const Source& source, PixelType color, fill_rule rule, draw_cache* cache, const shape_clip<Shape>& clip) {
-    return helpers::rasterize_clipped(destination, source, color, rule, cache, clip);
-}
-/// filled_polygon(), drawn only inside a clip shape (see clip_to()).
-template <typename Destination, typename PixelType, typename Shape>
-gfx_result filled_polygon(Destination& destination, const_spath16 path, PixelType color, fill_rule rule, draw_cache* cache, const shape_clip<Shape>& clip) {
-    return helpers::rasterize_clipped(destination, helpers::polygon_edges<const_spath16>(path), color, rule, cache, clip);
-}
-#ifdef GFX_HAS_PROGMEM
-/// The same, for a path over a PROGMEM array.
-template <typename Destination, typename PixelType, typename Shape>
-gfx_result filled_polygon(Destination& destination, progmem_spath16 path, PixelType color, fill_rule rule, draw_cache* cache, const shape_clip<Shape>& clip) {
-    return helpers::rasterize_clipped(destination, helpers::polygon_edges<progmem_spath16>(path), color, rule, cache, clip);
-}
-#endif
-/// Places an edge source through a transform: the returned edge source has
+// TODO: text() // which should take a text info, a matrix, etc like the above. if a raster font is passed to it use the texture facilities or something fast to draw it as raster. it may be worthwhile to do that in some cases, leveraging the font glyph cache even for vector fonts so you don't need to rerasterize the glyphs. obv only works if rotations/size exactly match
 /// the shape's edges moved by m (mapped as the rasterizer asks; nothing
 /// stored). Use it to position a clip shape with its own matrix, since a
 /// draw's matrix moves only the drawn shape. Generators add chords for how
 /// far m stretches them.
 /// @param shape the edge source (copied in; a polygon's points are not)
 /// @param m the transform: matrix::identity returns shape itself
+/// @return the shape itself
 template <typename Shape>
 Shape transform(const Shape& shape, identity_matrix m) {
     (void)m;
     return shape;
 }
-/// The same, through a 16.16 matrix.
+/// @brief The same, through a 16.16 matrix.
+/// @param shape the edge source (copied in; a polygon's points are not)
+/// @param m the transform
+/// @return the same, through a 16.16 matrix
 template <typename Shape>
 transformed_edges<Shape, helpers::raster_xform> transform(const Shape& shape, const matrix& m) {
     return transformed_edges<Shape, helpers::raster_xform>(shape, helpers::raster_xform(m));
 }
 #ifndef GFX_NO_FLOATING_POINT
-/// The same, through a float matrix (each vertex mapped in float).
+/// @brief The same, through a float matrix (each vertex mapped in float).
+/// @param shape the edge source (copied in; a polygon's points are not)
+/// @param m the transform
+/// @return the same, through a float matrix (each vertex mapped in float)
 template <typename Shape>
 transformed_edges<Shape, helpers::raster_xformf> transform(const Shape& shape, const matrixr& m) {
     return transformed_edges<Shape, helpers::raster_xformf>(shape, helpers::raster_xformf(m));
 }
 #endif
-/// The polygon through a path's points (pixel corners), as an edge source
+/// @brief The polygon through a path's points (pixel corners), as an edge source
 /// through a transform (matrix::identity: the polygon as it is). The points
 /// must outlive the draw.
+/// @param path the points
+/// @param m the transform
+/// @return the polygon through a path's points (pixel corners), as an edge source through a transform (matrix::identity: the polygon as it is)
 inline helpers::polygon_edges<const_spath16, true> transform(const_spath16 path, identity_matrix m) {
     (void)m;
     return helpers::polygon_edges<const_spath16, true>(path);
 }
-/// The same, through a 16.16 matrix.
+/// @brief The same, through a 16.16 matrix.
+/// @param path the points
+/// @param m the transform
+/// @return the same, through a 16.16 matrix
 inline transformed_edges<helpers::polygon_edges<const_spath16, true>, helpers::raster_xform> transform(const_spath16 path, const matrix& m) {
     return transform(helpers::polygon_edges<const_spath16, true>(path), m);
 }
 #ifndef GFX_NO_FLOATING_POINT
-/// The same, through a float matrix.
+/// @brief The same, through a float matrix.
+/// @param path the points
+/// @param m the transform
+/// @return the same, through a float matrix
 inline transformed_edges<helpers::polygon_edges<const_spath16, true>, helpers::raster_xformf> transform(const_spath16 path, const matrixr& m) {
     return transform(helpers::polygon_edges<const_spath16, true>(path), m);
 }
 #endif
 #ifdef GFX_HAS_PROGMEM
-/// The same, for a path over a PROGMEM array.
+/// @brief The same, for a path over a PROGMEM array.
+/// @param path the points
+/// @param m the transform
+/// @return the same, for a path over a PROGMEM array
 inline helpers::polygon_edges<progmem_spath16, true> transform(progmem_spath16 path, identity_matrix m) {
     (void)m;
     return helpers::polygon_edges<progmem_spath16, true>(path);
 }
-/// The same, through a 16.16 matrix.
+/// @brief The same, through a 16.16 matrix.
+/// @param path the points
+/// @param m the transform
+/// @return the same, through a 16.16 matrix
 inline transformed_edges<helpers::polygon_edges<progmem_spath16, true>, helpers::raster_xform> transform(progmem_spath16 path, const matrix& m) {
     return transform(helpers::polygon_edges<progmem_spath16, true>(path), m);
 }
 #ifndef GFX_NO_FLOATING_POINT
-/// The same, through a float matrix.
+/// @brief The same, through a float matrix.
+/// @param path the points
+/// @param m the transform
+/// @return the same, through a float matrix
 inline transformed_edges<helpers::polygon_edges<progmem_spath16, true>, helpers::raster_xformf> transform(progmem_spath16 path, const matrixr& m) {
     return transform(helpers::polygon_edges<progmem_spath16, true>(path), m);
 }
 #endif
-#endif
-
-// Transformed overloads: the matrix comes after the color and fill rule,
-// before the cache and clip. Pass matrix::identity to draw untransformed at
-// no cost (it is its own type). The matrix moves the drawn shape only: a clip
-// rect and a clip shape stay in destination coordinates (place a clip shape
-// with transform()).
-
-/// rasterize() through a transform.
-/// @param m matrix::identity, a matrix or a matrixr
-template <typename Destination, typename Source, typename PixelType, typename Transform>
-helpers::enable_if_t<is_transform_v<Transform>, gfx_result> rasterize(Destination& destination, const Source& source, PixelType color, fill_rule rule, const Transform& m,
-                                                           draw_cache* cache = nullptr, const srect16* clip = nullptr) {
-    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
-        (void)m;
-        return rasterize(destination, source, color, rule, cache, clip);  // the untransformed draw, same code
-    } else {
-        if constexpr (helpers::has_scale_steps<Source>::value) {
-            return helpers::rasterize_xf(destination, source, color, rule, m, cache, clip);  // copied, so its curves can be cut finer
-        } else {
-            return helpers::rasterize_xf(destination, helpers::transformed_source_ref<Source>(source), color, rule, m, cache, clip);
-        }
-    }
-}
-/// rasterize() through a transform, drawn only inside a clip shape.
-template <typename Destination, typename Source, typename PixelType, typename Transform, typename Shape>
-helpers::enable_if_t<is_transform_v<Transform>, gfx_result> rasterize(Destination& destination, const Source& source, PixelType color, fill_rule rule, const Transform& m,
-                                                           draw_cache* cache, const shape_clip<Shape>& clip) {
-    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
-        (void)m;
-        return rasterize(destination, source, color, rule, cache, clip);  // the untransformed draw, same code
-    } else {
-        if constexpr (helpers::has_scale_steps<Source>::value) {
-            return helpers::rasterize_xf(destination, source, color, rule, m, cache, clip);  // copied, so its curves can be cut finer
-        } else {
-            return helpers::rasterize_xf(destination, helpers::transformed_source_ref<Source>(source), color, rule, m, cache, clip);
-        }
-    }
-}
-/// filled_polygon() through a transform.
-template <typename Destination, typename PixelType, typename Transform>
-helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_polygon(Destination& destination, const_spath16 path, PixelType color, fill_rule rule, const Transform& m,
-                                                                draw_cache* cache = nullptr, const srect16* clip = nullptr) {
-    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
-        (void)m;
-        return filled_polygon(destination, path, color, rule, cache, clip);  // the untransformed draw, same code
-    } else {
-        return helpers::rasterize_xf(destination, helpers::polygon_edges<const_spath16>(path), color, rule, m, cache, clip);
-    }
-}
-/// filled_polygon() through a transform, drawn only inside a clip shape.
-template <typename Destination, typename PixelType, typename Transform, typename Shape>
-helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_polygon(Destination& destination, const_spath16 path, PixelType color, fill_rule rule, const Transform& m,
-                                                                draw_cache* cache, const shape_clip<Shape>& clip) {
-    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
-        (void)m;
-        return filled_polygon(destination, path, color, rule, cache, clip);  // the untransformed draw, same code
-    } else {
-        return helpers::rasterize_xf(destination, helpers::polygon_edges<const_spath16>(path), color, rule, m, cache, clip);
-    }
-}
-// TODO: text() // which should take a text info, a matrix, etc like the above. if a raster font is passed to it use the texture facilities or something fast to draw it as raster. it may be worthwhile to do that in some cases, leveraging the font glyph cache even for vector fonts so you don't need to rerasterize the glyphs. obv only works if rotations/size exactly match
-#ifdef GFX_HAS_PROGMEM
-/// The same, for a path over a PROGMEM array.
-template <typename Destination, typename PixelType, typename Transform>
-helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_polygon(Destination& destination, progmem_spath16 path, PixelType color, fill_rule rule, const Transform& m,
-                                                                draw_cache* cache = nullptr, const srect16* clip = nullptr) {
-    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
-        (void)m;
-        return filled_polygon(destination, path, color, rule, cache, clip);  // the untransformed draw, same code
-    } else {
-        return helpers::rasterize_xf(destination, helpers::polygon_edges<progmem_spath16>(path), color, rule, m, cache, clip);
-    }
-}
-/// The same, for a path over a PROGMEM array, drawn only inside a clip shape.
-template <typename Destination, typename PixelType, typename Transform, typename Shape>
-helpers::enable_if_t<is_transform_v<Transform>, gfx_result> filled_polygon(Destination& destination, progmem_spath16 path, PixelType color, fill_rule rule, const Transform& m,
-                                                                draw_cache* cache, const shape_clip<Shape>& clip) {
-    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
-        (void)m;
-        return filled_polygon(destination, path, color, rule, cache, clip);  // the untransformed draw, same code
-    } else {
-        return helpers::rasterize_xf(destination, helpers::polygon_edges<progmem_spath16>(path), color, rule, m, cache, clip);
-    }
-}
 #endif
 
 }  // namespace draw

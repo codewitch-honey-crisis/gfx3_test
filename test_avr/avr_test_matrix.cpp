@@ -41,7 +41,7 @@ int main() {
     check(p.x == 0 && p.y == 10, "rotate 90");
     matrix::create_rotate(90, spoint16(50, 50)).map_point(spoint16(60, 50), &p);
     check(p.x == 50 && p.y == 60, "rotate about a point");
-    const matrix m = matrix::create_rotate(37).scale(math::fixed16_16(3), math::fixed16_16(2)).translate(int16_t(-20), int16_t(9));
+    const matrix m = matrix::create_rotate(37).scale(fixed16_16(3), fixed16_16(2)).translate(int16_t(-20), int16_t(9));
     matrix inv;
     check(matrix::invert(m, &inv), "invert");
     bool round_trip = true;
@@ -61,7 +61,7 @@ int main() {
         bitmap<gsc_pixel<8>> g(size16(64, 48), ram1);
         g.fill(gsc_pixel<8>(0));
         draw_cache* c = pass_no ? &tiny : nullptr;
-        const matrix r = matrix::create_rotate(30, spoint16(32, 24)).scale(math::fixed16_16::from_raw(0x14000), math::fixed16_16::from_raw(0xC000));
+        const matrix r = matrix::create_rotate(30, spoint16(32, 24)).scale(fixed16_16::from_raw(0x14000), fixed16_16::from_raw(0xC000));
         bool ok = draw::filled_rounded_rectangle(g, srect16(12, 10, 51, 37), gsc_pixel<8>(255), int16_t(6), r, c) == gfx_result::success;
         ok &= draw::filled_polygon(g, progmem_spath16(3, GFX_PROGMEM_ADDRESS(tri3)), gsc_pixel<8>(90), fill_rule::non_zero, matrix::create_skew_x(20), c,
                                    draw::clip_to(ellipse_edges(srect16(2, 2, 61, 45)))) == gfx_result::success;

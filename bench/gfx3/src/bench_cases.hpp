@@ -57,8 +57,14 @@ static inline bitmap<px_t> paint_texture() {
     return t;
 }
 // the paint cases' stops: rgba, as 2.x's canvas takes them
-static const gradient_stop<rgba_pixel<32>> g_lin_stops[] = {{0, rgba_pixel<32>(255, 0, 0, 255)}, {0.5f, rgba_pixel<32>(0, 255, 0, 255)}, {1, rgba_pixel<32>(0, 0, 255, 255)}};
+static const gradient_stop<rgba_pixel<32>> g_lin_stops[] = {{0, rgba_pixel<32>(255, 0, 0, 255)}, {ufixed16_16::from_raw(32768), rgba_pixel<32>(0, 255, 0, 255)}, {1, rgba_pixel<32>(0, 0, 255, 255)}};
 static const gradient_stop<rgba_pixel<32>> g_rad_stops[] = {{0, rgba_pixel<32>(255, 255, 255, 255)}, {1, rgba_pixel<32>(65, 105, 225, 255)}};
+static const gradient_stop<rgba_pixel<32>> g_five_stops[] = {{0, rgba_pixel<32>(255, 0, 0, 255)},
+                                                             {ufixed16_16::from_raw(16384), rgba_pixel<32>(255, 255, 0, 255)},
+                                                             {ufixed16_16::from_raw(32768), rgba_pixel<32>(0, 255, 0, 255)},
+                                                             {ufixed16_16::from_raw(49152), rgba_pixel<32>(0, 255, 255, 255)},
+                                                             {1, rgba_pixel<32>(0, 0, 255, 255)}};
+static const gradient_stop<rgba_pixel<32>> g_alpha_stops[] = {{0, rgba_pixel<32>(255, 0, 0, 255)}, {1, rgba_pixel<32>(0, 0, 255, 64)}};
 // copy sources: 64x40 sprites in three formats. They share one buffer (in
 // internal RAM on a device), filled just before the cases that use each one,
 // so a small-RAM board (ESP8266) has room for the strip too.
@@ -142,7 +148,7 @@ static const draw_case k_draw_cases[] = {
     {"ellipse 200x150", [](bmp_t& b) { draw::fast_ellipse(b, srect16(60, 45, 259, 194), k_ink); }},
     {"filled ellipse 200x150", [](bmp_t& b) { draw::fast_filled_ellipse(b, srect16(60, 45, 259, 194), k_ink); }},
     {"filled ellipse 16x16", [](bmp_t& b) { draw::fast_filled_ellipse(b, srect16(50, 50, 65, 65), k_ink); }},
-    {"filled ellipse 200x150 clipped", [](bmp_t& b) { const srect16 c(110, 80, 209, 159); draw::fast_filled_ellipse(b, srect16(60, 45, 259, 194), k_ink, &c); }},
+    {"filled ellipse 200x150 clipped", [](bmp_t& b) { const srect16 c(110, 80, 209, 159); draw::fast_filled_ellipse(b, srect16(60, 45, 259, 194), k_ink, c); }},
     {"filled ellipse 200x150 alpha", [](bmp_t& b) { draw::fast_filled_ellipse(b, srect16(60, 45, 259, 194), k_half_ink); }},
     {"rounded rectangle 200x150 r24x18", [](bmp_t& b) { draw::fast_rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, ssize16(24, 18)); }},
     {"filled rounded rect 200x150 r24x18", [](bmp_t& b) { draw::fast_filled_rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, ssize16(24, 18)); }},
@@ -379,12 +385,12 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             {"graph 101pt w4 bevel alpha",
              [](bmp_t& b, draw_cache* c) {
                  const srect16 clip(8, 70, 310, 169);
-                 return draw::polyline(b, const_spath16(101, g_graph), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, &clip);
+                 return draw::polyline(b, const_spath16(101, g_graph), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, clip);
              }},
             {"graph tail 5pt clipped",
              [](bmp_t& b, draw_cache* c) {
                  const srect16 clip(304, 70, 310, 169);
-                 return draw::polyline(b, const_spath16(5, g_graph + 96), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, &clip);
+                 return draw::polyline(b, const_spath16(5, g_graph + 96), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, clip);
              }},
             {"polygon star w2 miter", [](bmp_t& b, draw_cache* c) { return draw::polygon(b, const_spath16(10, g_star), k_ink, 2, line_join::miter, 4, c); }},
             {"rrect stroke 200x150 r24 w3", [](bmp_t& b, draw_cache* c) { return draw::rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, int16_t(24), 3, c); }},
@@ -404,7 +410,8 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                  const bitmap<px_t> t = paint_texture();
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), texture(t), int16_t(24), c);
              }},
-            // gfx3 only
+            // 2.x draws these on its canvas too (session 13), and the stretches
+            // with its resizing draw::bitmap (in the aa column)
             {"paint rrect 200x150 radial focal",
              [](bmp_t& b, draw_cache* c) {
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), radial_gradient(160, 120, 100, 120, 90, 0, g_rad_stops, 2), int16_t(24), c);
@@ -419,15 +426,43 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194),
                                                        texture(t, matrix::create_rotate(30, spoint16(16, 16)), spread_method::repeat, resample_mode::bilinear), int16_t(24), c);
              }},
+            {"paint rrect 200x150 texture rotated 30deg nearest",
+             [](bmp_t& b, draw_cache* c) {
+                 const bitmap<px_t> t = paint_texture();
+                 return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194),
+                                                       texture(t, matrix::create_rotate(30, spoint16(16, 16)), spread_method::repeat, resample_mode::nearest), int16_t(24), c);
+             }},
+            {"paint rrect 200x150 linear repeat 5 stops",
+             [](bmp_t& b, draw_cache* c) {
+                 return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194),
+                                                       linear_gradient(spoint16(60, 45), spoint16(110, 70), g_five_stops, spread_method::repeat), int16_t(24), c);
+             }},
+            {"paint circle r100 linear alpha",
+             [](bmp_t& b, draw_cache* c) {
+                 return draw::filled_ellipse(b, srect16(60, 20, 259, 219), linear_gradient(spoint16(60, 20), spoint16(260, 220), g_alpha_stops), c);
+             }},
+            {"paint rrect 24x24 linear",
+             [](bmp_t& b, draw_cache* c) {
+                 return draw::filled_rounded_rectangle(b, srect16(100, 100, 123, 123), linear_gradient(spoint16(100, 100), spoint16(124, 124), g_lin_stops), int16_t(6), c);
+             }},
+            {"paint stroke rrect 200x150 w8 linear",
+             [](bmp_t& b, draw_cache* c) {
+                 return draw::rounded_rectangle(b, srect16(60, 45, 259, 194), linear_gradient(spoint16(60, 45), spoint16(260, 195), g_lin_stops), int16_t(24), 8, c);
+             }},
+            {"paint stretch 32x32 to 200x150 nearest",
+             [](bmp_t& b, draw_cache* c) {
+                 const bitmap<px_t> t = paint_texture();
+                 return draw::copy(b, spoint16(0, 0), t, copy_mode::blend, matrix::create_fit_to(ssize16(32, 32), srect16(60, 45, 259, 194)), resample_mode::nearest, c);
+             }},
             {"paint stretch 32x32 to 200x150 bicubic",
              [](bmp_t& b, draw_cache* c) {
                  const bitmap<px_t> t = paint_texture();
-                 return draw::stretch(b, srect16(60, 45, 259, 194), t, resample_mode::bicubic, c);
+                 return draw::copy(b, spoint16(0, 0), t, copy_mode::blend, matrix::create_fit_to(ssize16(32, 32), srect16(60, 45, 259, 194)), resample_mode::bicubic, c);
              }},
             {"paint stretch 32x32 to 200x150 bilinear",
              [](bmp_t& b, draw_cache* c) {
                  const bitmap<px_t> t = paint_texture();
-                 return draw::stretch(b, srect16(60, 45, 259, 194), t, resample_mode::bilinear, c);
+                 return draw::copy(b, spoint16(0, 0), t, copy_mode::blend, matrix::create_fit_to(ssize16(32, 32), srect16(60, 45, 259, 194)), resample_mode::bilinear, c);
              }},
             {"stroke circle r100 w3", [](bmp_t& b, draw_cache* c) { return draw::ellipse(b, srect16(60, 20, 259, 219), k_ink, 3, c); }},
             {"stroke polyline 32pt w3 dashed 8 4",

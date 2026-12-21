@@ -509,7 +509,7 @@ struct geometry_traits<float> {
 #endif
 }  // namespace helpers
 
-/// A geometry as an edge source: a view of a basic_geometry's commands, for
+/// @brief A geometry as an edge source: a view of a basic_geometry's commands, for
 /// draw::rasterize(), draw::clip_to() and draw::transform(). Cheap to copy;
 /// the geometry must outlive it and not change while it is in use. Get one
 /// with basic_geometry::view(). (The draws take a geometry directly and make
@@ -637,10 +637,15 @@ class basic_geometry_view final {
     }
 
    public:
-    /// A view of nothing.
+    /// @brief A view of nothing.
     basic_geometry_view()
         : m_data(nullptr), m_count(0), m_bounds(0, 0, 0, 0), m_empty(true), m_rx1(0), m_ry1(0), m_rx2(0), m_ry2(0), m_any(false), m_tolerance(32), m_scale(65536) {}
-    /// A view over a geometry's commands (see basic_geometry::view()).
+    /// @brief A view over a geometry's commands (see basic_geometry::view()).
+    /// @param data the data
+    /// @param count the number of elements
+    /// @param bounds the bounding rectangle
+    /// @param empty what an empty value gives
+    /// @param tolerance the flattening tolerance, in pixels
     basic_geometry_view(const store_type* data, size_t count, const srect16& bounds, bool empty, int32_t tolerance)
         : m_data(data),
           m_count(count),
@@ -653,8 +658,18 @@ class basic_geometry_view final {
           m_any(!empty),
           m_tolerance(tolerance < 1 ? 1 : tolerance),
           m_scale(65536) {}
-    /// A view over a geometry's commands with the extent of its points (24.8),
+    /// @brief A view over a geometry's commands with the extent of its points (24.8),
     /// which strokes use: a straight line has no area, but its stroke does.
+    /// @param data the data
+    /// @param count the number of elements
+    /// @param bounds the bounding rectangle
+    /// @param empty what an empty value gives
+    /// @param tolerance the flattening tolerance, in pixels
+    /// @param x1 the first x coordinate
+    /// @param y1 the first y coordinate
+    /// @param x2 the second x coordinate
+    /// @param y2 the second y coordinate
+    /// @param any the any
     basic_geometry_view(const store_type* data, size_t count, const srect16& bounds, bool empty, int32_t tolerance, int32_t x1, int32_t y1, int32_t x2,
                         int32_t y2, bool any)
         : m_data(data),
@@ -668,8 +683,13 @@ class basic_geometry_view final {
           m_any(any),
           m_tolerance(tolerance < 1 ? 1 : tolerance),
           m_scale(65536) {}
-    /// The extent of every point (curve controls and shapes' boxes included),
+    /// @brief The extent of every point (curve controls and shapes' boxes included),
     /// 24.8; false when nothing is recorded. Strokes grow it by their width.
+    /// @param x1 the first x coordinate
+    /// @param y1 the first y coordinate
+    /// @param x2 the second x coordinate
+    /// @param y2 the second y coordinate
+    /// @return false when the geometry is empty
     bool raw_bounds(int32_t* x1, int32_t* y1, int32_t* x2, int32_t* y2) const {
         *x1 = m_rx1;
         *y1 = m_ry1;
@@ -677,16 +697,20 @@ class basic_geometry_view final {
         *y2 = m_ry2;
         return m_any;
     }
-    /// The pixels the shape can touch; false when it has no area.
+    /// @brief The pixels the shape can touch; false when it has no area.
+    /// @param out receives the result
+    /// @return false when the shape has no area
     bool bounds(srect16* out) const {
         *out = m_bounds;
         return !m_empty;
     }
-    /// Cuts curves finer for a transform that stretches the shape by up to
+    /// @brief Cuts curves finer for a transform that stretches the shape by up to
     /// scale (16.16), so they stay within the tolerance after it.
+    /// @param scale how far the transform stretches the shape, 16.16 (65536: not at all)
     void scale_steps(uint32_t scale) { m_scale = scale > 65536u ? scale : 65536u; }
-    /// An upper bound on the cells the edges touch: each line's Manhattan
+    /// @brief An upper bound on the cells the edges touch: each line's Manhattan
     /// length, and each curve's control polygon's, plus 2 per edge.
+    /// @return an upper bound on the cells the edges touch: each line's Manhattan length, and each curve's control polygon's, plus 2 per edge
     uint32_t cells_estimate() const {
         uint32_t est = 0;
         const store_type* p = m_data;
@@ -758,12 +782,15 @@ class basic_geometry_view final {
         if (open) add(helpers::geometry_cells(cx, cy, sx, sy));
         return est;
     }
-    /// Walks the subpaths for a stroke (see gfx_draw_stroke.hpp): pen.begin(x,
+    /// @brief Walks the subpaths for a stroke (see gfx_draw_stroke.hpp): pen.begin(x,
     /// y), pen.to(x, y, smooth) for each point (smooth inside a curve), and
     /// pen.end(closed) for each subpath; ellipses and rounded rectangles go to
     /// pen.ellipse(cx, cy, rx, ry) and pen.rrect(x1, y1, x2, y2, rx, ry). A
     /// curve whose controls lie wholly above top or below bottom (24.8) is
     /// passed as its chord. Stops when a pen call returns false.
+    /// @param pen receives the contours
+    /// @param top the band's first row (24.8): contours wholly outside the band may be skipped
+    /// @param bottom the band's last row (24.8)
     template <typename Pen>
     void contours(const Pen& pen, int32_t top, int32_t bottom) const {
         const store_type* p = m_data;
@@ -824,8 +851,9 @@ class basic_geometry_view final {
         }
         if (open) (void)pen.end(false);
     }
-    /// Calls sink.line(x0, y0, x1, y1) (24.8) for each edge, in order. Open
+    /// @brief Calls sink.line(x0, y0, x1, y1) (24.8) for each edge, in order. Open
     /// subpaths are closed with a straight edge, as a fill closes them.
+    /// @param sink receives the edges
     template <typename Sink>
     void edges(Sink& sink) const {
         const store_type* p = m_data;
@@ -887,7 +915,7 @@ class basic_geometry_view final {
     }
 };
 
-/// A shape recorded as drawing commands, and an edge source for the
+/// @brief A shape recorded as drawing commands, and an edge source for the
 /// anti-aliased draws (see the file comment). Use geometry, geometry16 or
 /// geometryr.
 ///
@@ -904,14 +932,14 @@ class basic_geometry final {
     using work = typename traits::work_type;
 
    public:
-    /// The coordinate type: a gfx::math::fixed type, or float.
+    /// @brief The coordinate type: a gfx::math::fixed type, or float.
     using coord_type = Coord;
-    /// What each stored value is.
+    /// @brief What each stored value is.
     using store_type = typename traits::store_type;
-    /// What coordinates are passed as: an integer, a float or any
+    /// @brief What coordinates are passed as: an integer, a float or any
     /// gfx::math::fixed converts to it.
     using value_type = typename traits::value;
-    /// The geometry as an edge source.
+    /// @brief The geometry as an edge source.
     using view_type = basic_geometry_view<Coord>;
 
    private:
@@ -936,7 +964,7 @@ class basic_geometry final {
             *bytes = 0;
             return nullptr;
         }
-        const uintptr_t a = helpers::align_up(uintptr_t(p), alignof(store_type));
+        const uintptr_t a = math::align_up(uintptr_t(p), alignof(store_type));
         const size_t pad = size_t(a - uintptr_t(p));
         *bytes = (a == 0 || pad > *bytes) ? 0 : *bytes - pad;
         return *bytes ? (store_type*)a : nullptr;
@@ -1074,9 +1102,9 @@ class basic_geometry final {
     }
 
    public:
-    /// A geometry with no memory: every command fails with out_of_memory.
+    /// @brief A geometry with no memory: every command fails with out_of_memory.
     basic_geometry() : m_alloc(nullptr), m_first(nullptr), m_first_cap(0), m_data(nullptr), m_cap(0), m_max(0), m_tolerance(32) { init_state(); }
-    /// A geometry over a fixed buffer. It never grows.
+    /// @brief A geometry over a fixed buffer. It never grows.
     /// @param buffer the memory (any alignment)
     /// @param size its size in bytes
     basic_geometry(void* buffer, size_t size) : m_alloc(nullptr), m_first(nullptr), m_first_cap(0), m_data(nullptr), m_cap(0), m_max(0), m_tolerance(32) {
@@ -1086,7 +1114,7 @@ class basic_geometry final {
         m_cap = m_first_cap;
         init_state();
     }
-    /// A geometry that takes its memory from an allocator, which must outlive
+    /// @brief A geometry that takes its memory from an allocator, which must outlive
     /// it. It grows as commands are added, up to max_size.
     /// @param alloc the allocator
     /// @param max_size the most bytes it may take (0: no limit)
@@ -1094,7 +1122,7 @@ class basic_geometry final {
         : m_alloc(&alloc), m_first(nullptr), m_first_cap(0), m_data(nullptr), m_cap(0), m_max(max_size / sizeof(store_type)), m_tolerance(32) {
         init_state();
     }
-    /// A geometry that uses a caller buffer first, and an allocator when the
+    /// @brief A geometry that uses a caller buffer first, and an allocator when the
     /// buffer is full.
     /// @param buffer the first memory to use (never freed by the geometry)
     /// @param size its size in bytes
@@ -1108,11 +1136,17 @@ class basic_geometry final {
         m_cap = m_first_cap;
         init_state();
     }
+    /// @brief Not copyable.
     basic_geometry(const basic_geometry&) = delete;
+    /// @brief Not copyable.
+    /// @return *this
     basic_geometry& operator=(const basic_geometry&) = delete;
-    /// Takes over another geometry's commands and memory.
+    /// @brief Takes over another geometry's commands and memory.
+    /// @param rhs the other operand
     basic_geometry(basic_geometry&& rhs) noexcept { take(rhs); }
-    /// Takes over another geometry's commands and memory, freeing this one's.
+    /// @brief Takes over another geometry's commands and memory, freeing this one's.
+    /// @param rhs the other operand
+    /// @return *this
     basic_geometry& operator=(basic_geometry&& rhs) noexcept {
         if (this != &rhs) {
             release();
@@ -1120,38 +1154,48 @@ class basic_geometry final {
         }
         return *this;
     }
-    /// Returns any memory taken from the allocator.
+    /// @brief Returns any memory taken from the allocator.
     ~basic_geometry() { release(); }
 
-    /// Removes every command; keeps the memory.
+    /// @brief Removes every command; keeps the memory.
     void clear() { init_state(); }
-    /// Removes every command and returns any memory taken from the allocator.
+    /// @brief Removes every command and returns any memory taken from the allocator.
     void release() {
         if (owns()) m_alloc->deallocate(m_alloc->state, m_data, m_cap * sizeof(store_type));
         m_data = m_first;
         m_cap = m_first ? m_first_cap : 0;
         init_state();
     }
-    /// True when nothing has been recorded.
+    /// @brief True when nothing has been recorded.
+    /// @return true when nothing has been recorded
     bool empty() const { return m_count == 0; }
-    /// The bytes the commands take.
+    /// @brief The bytes the commands take.
+    /// @return the bytes the commands take
     size_t size() const { return m_count * sizeof(store_type); }
-    /// The bytes available without growing.
+    /// @brief The bytes available without growing.
+    /// @return the bytes available without growing
     size_t capacity() const { return m_cap * sizeof(store_type); }
 
-    /// How far, in pixels, a curve's lines may stray from the curve (default
+    /// @brief How far, in pixels, a curve's lines may stray from the curve (default
     /// 1/8). Smaller is smoother and costs more edges.
+    /// @param pixels the tolerance, in pixels
+    /// @return gfx_result::success, or an error
     gfx_result tolerance(value_type pixels) {
         const int32_t t = traits::to_raster(pixels.w);
         if (t < 1) return gfx_result::invalid_argument;
         m_tolerance = t;
         return gfx_result::success;
     }
-    /// The tolerance, in 24.8 (256 is one pixel).
+    /// @brief The tolerance, in 24.8 (256 is one pixel).
+    /// @return the tolerance, in 24.8 (256 is one pixel)
     int32_t tolerance_raw() const { return m_tolerance; }
 
-    /// Starts a subpath at (x, y) (SVG M/m). A move right after another
+    /// @brief Starts a subpath at (x, y) (SVG M/m). A move right after another
     /// replaces it.
+    /// @param x the x coordinate
+    /// @param y the y coordinate
+    /// @param absolute true for absolute coordinates, false for coordinates relative to the current point
+    /// @return gfx_result::success, or an error
     gfx_result move_to(value_type x, value_type y, bool absolute = true) {
         work px = ax(x, absolute), py = ay(y, absolute);
         if (m_move_at != npos && m_move_at + 3 == m_count) {
@@ -1168,36 +1212,70 @@ class basic_geometry final {
         m_last = last_none;
         return gfx_result::success;
     }
-    /// A line to (x, y) (SVG L/l).
+    /// @brief A line to (x, y) (SVG L/l).
+    /// @param x the x coordinate
+    /// @param y the y coordinate
+    /// @param absolute true for absolute coordinates, false for coordinates relative to the current point
+    /// @return gfx_result::success, or an error
     gfx_result line_to(value_type x, value_type y, bool absolute = true) { return line_abs(ax(x, absolute), ay(y, absolute)); }
-    /// A horizontal line to x (SVG H/h).
+    /// @brief A horizontal line to x (SVG H/h).
+    /// @param x the x coordinate
+    /// @param absolute true for absolute coordinates, false for coordinates relative to the current point
+    /// @return gfx_result::success, or an error
     gfx_result horizontal_line_to(value_type x, bool absolute = true) { return line_abs(ax(x, absolute), m_cy); }
-    /// A vertical line to y (SVG V/v).
+    /// @brief A vertical line to y (SVG V/v).
+    /// @param y the y coordinate
+    /// @param absolute true for absolute coordinates, false for coordinates relative to the current point
+    /// @return gfx_result::success, or an error
     gfx_result vertical_line_to(value_type y, bool absolute = true) { return line_abs(m_cx, ay(y, absolute)); }
-    /// A quadratic Bézier through control (x1, y1) to (x, y) (SVG Q/q).
+    /// @brief A quadratic Bézier through control (x1, y1) to (x, y) (SVG Q/q).
+    /// @param x1 the first x coordinate
+    /// @param y1 the first y coordinate
+    /// @param x the x coordinate
+    /// @param y the y coordinate
+    /// @param absolute true for absolute coordinates, false for coordinates relative to the current point
+    /// @return gfx_result::success, or an error
     gfx_result quad_to(value_type x1, value_type y1, value_type x, value_type y, bool absolute = true) {
         return quad_abs(ax(x1, absolute), ay(y1, absolute), ax(x, absolute), ay(y, absolute));
     }
-    /// A quadratic Bézier to (x, y) whose control is the last one reflected
+    /// @brief A quadratic Bézier to (x, y) whose control is the last one reflected
     /// through the current point, or the current point when the last command
     /// wasn't a quadratic (SVG T/t).
+    /// @param x the x coordinate
+    /// @param y the y coordinate
+    /// @param absolute true for absolute coordinates, false for coordinates relative to the current point
+    /// @return gfx_result::success, or an error
     gfx_result smooth_quad_to(value_type x, value_type y, bool absolute = true) {
         const bool refl = m_last == last_quad;
         return quad_abs(refl ? traits::twice(m_cx, m_kx) : m_cx, refl ? traits::twice(m_cy, m_ky) : m_cy, ax(x, absolute), ay(y, absolute));
     }
-    /// A cubic Bézier through controls (x1, y1) and (x2, y2) to (x, y) (SVG C/c).
+    /// @brief A cubic Bézier through controls (x1, y1) and (x2, y2) to (x, y) (SVG C/c).
+    /// @param x1 the first x coordinate
+    /// @param y1 the first y coordinate
+    /// @param x2 the second x coordinate
+    /// @param y2 the second y coordinate
+    /// @param x the x coordinate
+    /// @param y the y coordinate
+    /// @param absolute true for absolute coordinates, false for coordinates relative to the current point
+    /// @return gfx_result::success, or an error
     gfx_result cubic_to(value_type x1, value_type y1, value_type x2, value_type y2, value_type x, value_type y, bool absolute = true) {
         return cubic_abs(ax(x1, absolute), ay(y1, absolute), ax(x2, absolute), ay(y2, absolute), ax(x, absolute), ay(y, absolute));
     }
-    /// A cubic Bézier through (x2, y2) to (x, y) whose first control is the
+    /// @brief A cubic Bézier through (x2, y2) to (x, y) whose first control is the
     /// last command's second reflected through the current point, or the
     /// current point when the last command wasn't a cubic (SVG S/s).
+    /// @param x2 the second x coordinate
+    /// @param y2 the second y coordinate
+    /// @param x the x coordinate
+    /// @param y the y coordinate
+    /// @param absolute true for absolute coordinates, false for coordinates relative to the current point
+    /// @return gfx_result::success, or an error
     gfx_result smooth_cubic_to(value_type x2, value_type y2, value_type x, value_type y, bool absolute = true) {
         const bool refl = m_last == last_cubic;
         return cubic_abs(refl ? traits::twice(m_cx, m_kx) : m_cx, refl ? traits::twice(m_cy, m_ky) : m_cy, ax(x2, absolute), ay(y2, absolute), ax(x, absolute),
                          ay(y, absolute));
     }
-    /// An elliptical arc to (x, y) (SVG A/a), recorded as at most four
+    /// @brief An elliptical arc to (x, y) (SVG A/a), recorded as at most four
     /// cubics (eight past 448 pixels of radius). Radii too small to reach are scaled up; a radius of 0 makes a
     /// straight line; an end equal to the current point adds nothing (all as
     /// SVG says).
@@ -1206,6 +1284,10 @@ class basic_geometry final {
     /// @param x_axis_rotation the ellipse's rotation, in degrees, clockwise
     /// @param large_arc true for the longer of the two arcs
     /// @param sweep true for the arc that runs clockwise on screen
+    /// @param x the x coordinate
+    /// @param y the y coordinate
+    /// @param absolute true for absolute coordinates, false for coordinates relative to the current point
+    /// @return gfx_result::success, or an error
     gfx_result arc_to(value_type rx, value_type ry, value_type x_axis_rotation, bool large_arc, bool sweep, value_type x, value_type y,
                       bool absolute = true) {
         const work ex = traits::clamp(ax(x, absolute)), ey = traits::clamp(ay(y, absolute));
@@ -1223,8 +1305,9 @@ class basic_geometry final {
         m_last = last_none;
         return gfx_result::success;
     }
-    /// Closes the subpath with a line back to its start (SVG Z/z). The
+    /// @brief Closes the subpath with a line back to its start (SVG Z/z). The
     /// current point becomes the start.
+    /// @return gfx_result::success, or an error
     gfx_result close() {
         if (!m_open) return gfx_result::success;
         if (m_move_at != npos && m_move_at + 3 == m_count) {
@@ -1239,10 +1322,17 @@ class basic_geometry final {
         return gfx_result::success;
     }
 
-    /// A rectangle (SVG rect), with corners of radii rx and ry, each clamped
+    /// @brief A rectangle (SVG rect), with corners of radii rx and ry, each clamped
     /// to half the size; either radius 0 gives square corners. A width or
     /// height of 0 or less adds nothing. (SVG's "auto" radius, one radius
     /// standing for both, is the caller's to resolve.)
+    /// @param x the x coordinate
+    /// @param y the y coordinate
+    /// @param width the width
+    /// @param height the height
+    /// @param rx the horizontal radius
+    /// @param ry the vertical radius
+    /// @return gfx_result::success, or an error
     gfx_result rectangle(value_type x, value_type y, value_type width, value_type height, value_type rx = 0, value_type ry = 0) {
         if (!(width.w > 0) || !(height.w > 0)) return gfx_result::success;
         if (!reserve(7)) return gfx_result::out_of_memory;
@@ -1260,8 +1350,13 @@ class basic_geometry final {
         end_shape();
         return gfx_result::success;
     }
-    /// An ellipse (SVG ellipse) with center (cx, cy) and radii rx and ry. A
+    /// @brief An ellipse (SVG ellipse) with center (cx, cy) and radii rx and ry. A
     /// radius of 0 or less adds nothing.
+    /// @param cx the center's x coordinate
+    /// @param cy the center's y coordinate
+    /// @param rx the horizontal radius
+    /// @param ry the vertical radius
+    /// @return gfx_result::success, or an error
     gfx_result ellipse(value_type cx, value_type cy, value_type rx, value_type ry) {
         if (!(rx.w > 0) || !(ry.w > 0)) return gfx_result::success;
         if (!reserve(5)) return gfx_result::out_of_memory;
@@ -1276,10 +1371,19 @@ class basic_geometry final {
         end_shape();
         return gfx_result::success;
     }
-    /// A circle (SVG circle) with center (cx, cy) and radius r.
+    /// @brief A circle (SVG circle) with center (cx, cy) and radius r.
+    /// @param cx the center's x coordinate
+    /// @param cy the center's y coordinate
+    /// @param r the radius
+    /// @return gfx_result::success, or an error
     gfx_result circle(value_type cx, value_type cy, value_type r) { return ellipse(cx, cy, r, r); }
-    /// A line from (x1, y1) to (x2, y2) (SVG line): an open subpath, which a
+    /// @brief A line from (x1, y1) to (x2, y2) (SVG line): an open subpath, which a
     /// fill draws nothing for (strokes will).
+    /// @param x1 the first x coordinate
+    /// @param y1 the first y coordinate
+    /// @param x2 the second x coordinate
+    /// @param y2 the second y coordinate
+    /// @return gfx_result::success, or an error
     gfx_result line(value_type x1, value_type y1, value_type x2, value_type y2) {
         if (!reserve(6)) return gfx_result::out_of_memory;
         gfx_result r = move_to(x1, y1);
@@ -1287,21 +1391,31 @@ class basic_geometry final {
         end_shape();
         return r;
     }
-    /// An open subpath through a path's points (SVG polyline). A fill
+    /// @brief An open subpath through a path's points (SVG polyline). A fill
     /// closes it, as SVG does.
+    /// @param path the points
+    /// @return gfx_result::success, or an error
     gfx_result polyline(const_spath16 path) { return points(path, false); }
-    /// A closed subpath through a path's points (SVG polygon).
+    /// @brief A closed subpath through a path's points (SVG polygon).
+    /// @param path the points
+    /// @return gfx_result::success, or an error
     gfx_result polygon(const_spath16 path) { return points(path, true); }
 #ifndef GFX_NO_FLOATING_POINT
-    /// The same, through float points.
+    /// @brief The same, through float points.
+    /// @param path the points
+    /// @return gfx_result::success, or an error
     gfx_result polyline(const_pathf path) { return points(path, false); }
-    /// The same, through float points.
+    /// @brief The same, through float points.
+    /// @param path the points
+    /// @return gfx_result::success, or an error
     gfx_result polygon(const_pathf path) { return points(path, true); }
 #endif
 
-    /// The current point (as stored), in 24.8.
+    /// @brief The current point (as stored), in 24.8.
+    /// @return the current point (as stored), in 24.8
     spoint32 current_raw() const { return spoint32(traits::to_raster(m_cx), traits::to_raster(m_cy)); }
-    /// The geometry as an edge source (see basic_geometry_view).
+    /// @brief The geometry as an edge source (see basic_geometry_view).
+    /// @return the geometry as an edge source (see basic_geometry_view)
     view_type view() const {
         srect16 b(0, 0, 0, 0);
         const bool empty = !m_any || m_x2 <= m_x1 || m_y2 <= m_y1;
@@ -1312,11 +1426,15 @@ class basic_geometry final {
         }
         return view_type(m_data, m_count, b, empty, m_tolerance, m_x1, m_y1, m_x2, m_y2, m_any);
     }
-    /// The pixels the shape can touch; false when it has no area.
+    /// @brief The pixels the shape can touch; false when it has no area.
+    /// @param out receives the result
+    /// @return false when the shape has no area
     bool bounds(srect16* out) const { return view().bounds(out); }
-    /// An upper bound on the cells the edges touch (see the rasterizer).
+    /// @brief An upper bound on the cells the edges touch (see the rasterizer).
+    /// @return an upper bound on the cells the edges touch (see the rasterizer)
     uint32_t cells_estimate() const { return view().cells_estimate(); }
-    /// Calls sink.line() for each edge (see the rasterizer).
+    /// @brief Calls sink.line() for each edge (see the rasterizer).
+    /// @param sink receives the edges
     template <typename Sink>
     void edges(Sink& sink) const {
         view().edges(sink);
@@ -1353,60 +1471,75 @@ class basic_geometry final {
     }
 };
 
-/// A geometry in 24.8 fixed point (no floating point).
-using geometry = basic_geometry<math::fixed24_8>;
-/// A geometry in 12.4 fixed point: half the memory, within +-2047 pixels.
+/// @brief A geometry in 24.8 fixed point (no floating point).
+using geometry = basic_geometry<fixed24_8>;
+/// @brief A geometry in 12.4 fixed point: half the memory, within +-2047 pixels.
 using geometry16 = basic_geometry<math::fixed<int16_t, 4>>;
 #ifndef GFX_NO_FLOATING_POINT
-/// A geometry in float.
+/// @brief A geometry in float.
 using geometryr = basic_geometry<float>;
 #endif
 
 namespace draw {
-/// rasterize() of a geometry through a transform. Curves are cut finer for
-/// how far the transform stretches them.
-template <typename Destination, typename Coord, typename PixelType, typename Transform>
-helpers::enable_if_t<is_transform_v<Transform>, gfx_result> rasterize(Destination& destination, const basic_geometry<Coord>& source, PixelType color, fill_rule rule,
-                                                           const Transform& m, draw_cache* cache = nullptr, const srect16* clip = nullptr) {
-    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
-        (void)m;
-        return rasterize(destination, source, color, rule, cache, clip);
-    } else {
-        return helpers::rasterize_xf(destination, source.view(), color, rule, m, cache, clip);
-    }
+/// @brief rasterize() of a geometry through a transform. Curves are cut finer
+/// for how far the transform stretches them.
+/// @param destination the draw destination
+/// @param source the geometry
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Coord, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const basic_geometry<Coord>& source,
+                                                                                                     Paint paint, fill_rule rule, const Transform& m,
+                                                                                                     draw_cache* cache = nullptr, const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, source.view(), paint, rule, m, cache, clip);
 }
-/// rasterize() of a geometry through a transform, drawn only inside a clip shape.
-template <typename Destination, typename Coord, typename PixelType, typename Transform, typename Shape>
-helpers::enable_if_t<is_transform_v<Transform>, gfx_result> rasterize(Destination& destination, const basic_geometry<Coord>& source, PixelType color, fill_rule rule,
-                                                           const Transform& m, draw_cache* cache, const shape_clip<Shape>& clip) {
-    if constexpr (helpers::is_same<Transform, identity_matrix>::value) {
-        (void)m;
-        return rasterize(destination, source, color, rule, cache, clip);
-    } else {
-        return helpers::rasterize_xf(destination, source.view(), color, rule, m, cache, clip);
-    }
-}
-/// Makes a clip shape from a geometry. The geometry must outlive the draw
-/// and not change before it.
+/// @brief Makes a clip shape from a geometry. The geometry must outlive the
+/// draw and not change before it.
+/// @param shape the geometry
+/// @param rule how the geometry's overlapping areas are decided
+/// @return the clip, to pass as a draw's clip argument
 template <typename Coord>
-shape_clip<basic_geometry_view<Coord>> clip_to(const basic_geometry<Coord>& shape, fill_rule rule = fill_rule::non_zero, const srect16* rect = nullptr) {
-    return shape_clip<basic_geometry_view<Coord>>{shape.view(), rule, rect};
+shape_clip<basic_geometry_view<Coord>> clip_to(const basic_geometry<Coord>& shape, fill_rule rule = fill_rule::non_zero) {
+    return shape_clip<basic_geometry_view<Coord>>{shape.view(), rule, srect16(), false};
 }
-/// A geometry as an edge source (matrix::identity: as it is). The geometry
+/// @brief Makes a clip shape from a geometry, cropped to a rectangle as well.
+/// The geometry must outlive the draw and not change before it.
+/// @param shape the geometry
+/// @param rule how the geometry's overlapping areas are decided
+/// @param rect a clipping rectangle as well, in destination coordinates
+/// @return the clip, to pass as a draw's clip argument
+template <typename Coord>
+shape_clip<basic_geometry_view<Coord>> clip_to(const basic_geometry<Coord>& shape, fill_rule rule, const srect16& rect) {
+    return shape_clip<basic_geometry_view<Coord>>{shape.view(), rule, rect, true};
+}
+/// @brief A geometry as an edge source (matrix::identity: as it is). The geometry
 /// must outlive the result.
+/// @param shape the geometry; it must outlive the result
+/// @param m the transform
+/// @return a geometry as an edge source (matrix::identity: as it is)
 template <typename Coord>
 basic_geometry_view<Coord> transform(const basic_geometry<Coord>& shape, identity_matrix m) {
     (void)m;
     return shape.view();
 }
-/// A geometry as an edge source through a 16.16 matrix; curves are cut finer
+/// @brief A geometry as an edge source through a 16.16 matrix; curves are cut finer
 /// for how far it stretches them.
+/// @param shape the geometry; it must outlive the result
+/// @param m the transform
+/// @return a geometry as an edge source through a 16.16 matrix; curves are cut finer for how far it stretches them
 template <typename Coord>
 transformed_edges<basic_geometry_view<Coord>, helpers::raster_xform> transform(const basic_geometry<Coord>& shape, const matrix& m) {
     return transformed_edges<basic_geometry_view<Coord>, helpers::raster_xform>(shape.view(), helpers::raster_xform(m));
 }
 #ifndef GFX_NO_FLOATING_POINT
-/// The same, through a float matrix.
+/// @brief The same, through a float matrix.
+/// @param shape the geometry; it must outlive the result
+/// @param m the transform
+/// @return the same, through a float matrix
 template <typename Coord>
 transformed_edges<basic_geometry_view<Coord>, helpers::raster_xformf> transform(const basic_geometry<Coord>& shape, const matrixr& m) {
     return transformed_edges<basic_geometry_view<Coord>, helpers::raster_xformf>(shape.view(), helpers::raster_xformf(m));

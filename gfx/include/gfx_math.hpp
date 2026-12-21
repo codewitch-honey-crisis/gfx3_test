@@ -53,7 +53,7 @@ constexpr bool fits32(T v) {
 }
 }  // namespace helpers
 
-/// The smallest unsigned type of 32 or 64 bits that holds Bits bits: for
+/// @brief The smallest unsigned type of 32 or 64 bits that holds Bits bits: for
 /// intermediate math whose width is known at compile time.
 template <size_t Bits>
 using uint_for_bits = gfx::helpers::conditional_t<(Bits <= 32), uint32_t, uint64_t>;
@@ -61,10 +61,16 @@ using uint_for_bits = gfx::helpers::conditional_t<(Bits <= 32), uint32_t, uint64
 // ---------------------------------------------------------------------------
 // integers
 
-/// A value limited to [lo, hi].
+/// @brief A value limited to [lo, hi].
+/// @param v the value
+/// @param lo the lowest value allowed
+/// @param hi the highest value allowed
+/// @return a value limited to [lo, hi]
 template <typename T>
 constexpr T clamp(T v, T lo, T hi) { return v < lo ? lo : (hi < v ? hi : v); }
-/// The absolute value. The most negative value of a signed type has none.
+/// @brief The absolute value. The most negative value of a signed type has none.
+/// @param v the value
+/// @return the absolute value
 template <typename T>
 constexpr T abs(T v) {
     if constexpr (helpers::is_signed_v<T>) {
@@ -74,8 +80,11 @@ constexpr T abs(T v) {
     }
 }
 
-/// n / d truncated toward zero, like the / operator, but 64-bit operands
+/// @brief n / d truncated toward zero, like the / operator, but 64-bit operands
 /// that fit in 32 bits are divided in 32 bits. d must not be 0.
+/// @param n the count
+/// @param d the fourth value
+/// @return the truncated quotient
 template <typename T>
 constexpr T trunc_div(T n, T d) {
     if constexpr (sizeof(T) > 4) {
@@ -83,7 +92,10 @@ constexpr T trunc_div(T n, T d) {
     }
     return T(n / d);
 }
-/// n / d rounded toward negative infinity. d must not be 0.
+/// @brief n / d rounded toward negative infinity. d must not be 0.
+/// @param n the count
+/// @param d the fourth value
+/// @return the floored quotient
 template <typename T>
 constexpr T floor_div(T n, T d) {
     const T q = trunc_div(n, d);
@@ -93,7 +105,10 @@ constexpr T floor_div(T n, T d) {
         return q;
     }
 }
-/// n / d rounded toward positive infinity. d must not be 0.
+/// @brief n / d rounded toward positive infinity. d must not be 0.
+/// @param n the count
+/// @param d the fourth value
+/// @return the quotient rounded up
 template <typename T>
 constexpr T ceil_div(T n, T d) {
     const T q = trunc_div(n, d);
@@ -103,7 +118,10 @@ constexpr T ceil_div(T n, T d) {
         return q * d != n ? T(q + 1) : q;
     }
 }
-/// n / d rounded to nearest, halves away from zero. d must not be 0.
+/// @brief n / d rounded to nearest, halves away from zero. d must not be 0.
+/// @param n the count
+/// @param d the fourth value
+/// @return the rounded quotient
 template <typename T>
 constexpr T round_div(T n, T d) {
     if constexpr (helpers::is_signed_v<T>) {
@@ -115,14 +133,20 @@ constexpr T round_div(T n, T d) {
         return trunc_div(T(n + d / 2), d);
     }
 }
-/// a * b / c, rounded to nearest, computed in a wider type so the product
+/// @brief a * b / c, rounded to nearest, computed in a wider type so the product
 /// doesn't overflow (for operands of 32 bits or less). c must not be 0.
+/// @param a the first value
+/// @param b the second value
+/// @param c the third value
+/// @return a * b / c, rounded
 template <typename T>
 constexpr T mul_div(T a, T b, T c) {
     using W = helpers::wide_t<T>;
     return T(round_div(W(W(a) * W(b)), W(c)));
 }
-/// floor(sqrt(v)). Values below 2^32 take a 32-bit loop.
+/// @brief floor(sqrt(v)). Values below 2^32 take a 32-bit loop.
+/// @param v the value
+/// @return the integer square root
 constexpr uint32_t isqrt(uint64_t v) {
     if (v <= UINT32_MAX) {
         uint32_t v32 = uint32_t(v), res = 0, bit = uint32_t(1) << 30;
@@ -156,7 +180,9 @@ constexpr uint32_t isqrt(uint64_t v) {
 // 32-bit helpers for hot paths: nothing here multiplies or divides in 64 bits
 // (both are library calls on Xtensa and Cortex-M0)
 
-/// The number of bits v needs (0 for 0).
+/// @brief The number of bits v needs (0 for 0).
+/// @param v the value
+/// @return the number of bits v needs (0 for 0)
 GFX_FORCE_INLINE int bit_length(uint32_t v) {
 #if defined(__GNUC__) || defined(__clang__)
     if (v == 0) return 0;
@@ -175,9 +201,25 @@ GFX_FORCE_INLINE int bit_length(uint32_t v) {
     return n;
 #endif
 }
-/// |v| as unsigned (exact for INT32_MIN too).
+/// @brief Whether a value is a power of two.
+/// @param a the value
+/// @return true if a is a power of two (0 is not)
+constexpr bool is_pow2(size_t a) { return a != 0 && (a & (a - 1)) == 0; }
+/// @brief Rounds an address up to an alignment.
+/// @param p the address
+/// @param align the alignment, a power of two
+/// @return p rounded up to align, or 0 if that overflows
+inline uintptr_t align_up(uintptr_t p, size_t align) {
+    const uintptr_t m = uintptr_t(align - 1);
+    return p > ~uintptr_t(0) - m ? 0 : (p + m) & ~m;
+}
+/// @brief |v| as unsigned (exact for INT32_MIN too).
+/// @param v the value
+/// @return the absolute value
 constexpr uint32_t uabs(int32_t v) { return v < 0 ? 0u - uint32_t(v) : uint32_t(v); }
-/// floor(sqrt(v)), 32-bit.
+/// @brief floor(sqrt(v)), 32-bit.
+/// @param v the value
+/// @return the integer square root
 constexpr uint32_t isqrt32(uint32_t v) {
     uint32_t res = 0, bit = uint32_t(1) << 30;
     while (bit > v) bit >>= 2;
@@ -192,10 +234,13 @@ constexpr uint32_t isqrt32(uint32_t v) {
     }
     return res;
 }
-/// floor(sqrt(v)) (v below 2^31) from a guess near it, such as the root of a
+/// @brief floor(sqrt(v)) (v below 2^31) from a guess near it, such as the root of a
 /// neighboring value: one Newton step (one 32-bit divide), then exact
 /// corrections, so the result never depends on the guess. Much faster than
 /// isqrt32() when roots change slowly, as along a row of a radial gradient.
+/// @param v the value
+/// @param guess a value near the root
+/// @return the integer square root
 inline uint32_t isqrt32_near(uint32_t v, uint32_t guess) {
     if (v < 2u) return v;
     if (guess < 1u || guess > 46340u) return isqrt32(v);
@@ -205,23 +250,34 @@ inline uint32_t isqrt32_near(uint32_t v, uint32_t guess) {
     while ((r + 1u) * (r + 1u) <= v) ++r;
     return r;
 }
-/// floor(a * b / 65536) for 16.16 raws (or a 16.16 raw times any fixed
+/// @brief floor(a * b / 65536) for 16.16 raws (or a 16.16 raw times any fixed
 /// value, keeping the other's precision), in 32-bit: both are split into
 /// 16-bit halves and the sum taken mod 2^32, which is exact whenever the true
 /// result fits.
+/// @param a the first value
+/// @param b the second value
+/// @return the 16.16 product
 GFX_FORCE_INLINE int32_t mul16(int32_t a, int32_t b) {
     const uint32_t al = uint32_t(a) & 0xFFFFu, bl = uint32_t(b) & 0xFFFFu;
     const uint32_t ah = uint32_t(a >> 16), bh = uint32_t(b >> 16);
     const uint32_t r = ((ah * bh) << 16) + ah * bl + al * bh + ((al * bl) >> 16);
     return int32_t(r);
 }
-/// mul16(), saturating at +-2^30 instead of wrapping.
+/// @brief mul16(), saturating at +-2^30 instead of wrapping.
+/// @param a the first value
+/// @param b the second value
+/// @return the 16.16 product, saturated
 GFX_FORCE_INLINE int32_t mul16_sat(int32_t a, int32_t b) {
     if (bit_length(uabs(a)) + bit_length(uabs(b)) > 46) return ((a < 0) != (b < 0)) ? -(int32_t(1) << 30) : (int32_t(1) << 30);
     return mul16(a, b);
 }
-/// floor(n * 2^shift / d), 32-bit (one divide, then shift and subtract),
+/// @brief floor(n * 2^shift / d), 32-bit (one divide, then shift and subtract),
 /// saturating at cap. d must be above 0.
+/// @param n the count
+/// @param d the fourth value
+/// @param shift the quotient's fraction bits
+/// @param cap the ends
+/// @return the quotient, capped at cap
 inline uint32_t div_shift(uint32_t n, uint32_t d, int shift, uint32_t cap) {
     uint32_t q = n / d, r = n % d;
     if (q > cap) return cap;
@@ -236,13 +292,16 @@ inline uint32_t div_shift(uint32_t n, uint32_t d, int shift, uint32_t cap) {
     }
     return q;
 }
-/// An unsigned 64-bit value as two 32-bit halves, for the rare places that
+/// @brief An unsigned 64-bit value as two 32-bit halves, for the rare places that
 /// need one without 64-bit library calls.
 struct u64_parts final {
-    /// The high and low halves.
+    /// @brief The high and low halves.
     uint32_t hi, lo;
 };
-/// a * b, full width, from 16-bit products.
+/// @brief a * b, full width, from 16-bit products.
+/// @param a the first value
+/// @param b the second value
+/// @return the 64-bit product as two halves
 GFX_FORCE_INLINE u64_parts umul_wide(uint32_t a, uint32_t b) {
     const uint32_t al = a & 0xFFFFu, ah = a >> 16, bl = b & 0xFFFFu, bh = b >> 16;
     const uint32_t ll = al * bl, lh = al * bh, hl = ah * bl, hh = ah * bh;
@@ -252,26 +311,40 @@ GFX_FORCE_INLINE u64_parts umul_wide(uint32_t a, uint32_t b) {
     r.hi = hh + (lh >> 16) + (hl >> 16) + (mid >> 16);
     return r;
 }
-/// a < b.
+/// @brief a < b.
+/// @param a the first value
+/// @param b the second value
+/// @return true if a < b
 constexpr bool wide_less(u64_parts a, u64_parts b) { return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo); }
-/// a + b (mod 2^64).
+/// @brief a + b (mod 2^64).
+/// @param a the first value
+/// @param b the second value
+/// @return the sum
 constexpr u64_parts wide_add(u64_parts a, u64_parts b) {
     return u64_parts{a.hi + b.hi + ((a.lo + b.lo) < a.lo ? 1u : 0u), a.lo + b.lo};
 }
-/// a - b (mod 2^64).
+/// @brief a - b (mod 2^64).
+/// @param a the first value
+/// @param b the second value
+/// @return the difference
 constexpr u64_parts wide_sub(u64_parts a, u64_parts b) { return u64_parts{a.hi - b.hi - (a.lo < b.lo ? 1u : 0u), a.lo - b.lo}; }
-/// sqrt(v), to the precision of its top 32 bits.
+/// @brief sqrt(v), to the precision of its top 32 bits.
+/// @param v the value
+/// @return the square root
 inline uint32_t isqrt_wide(u64_parts v) {
     if (v.hi == 0) return isqrt32(v.lo);
     const int k = (bit_length(v.hi) + 1) / 2;  // a shift of 2k brings v under 2^32
     const uint32_t top = (v.hi << (32 - 2 * k)) | (v.lo >> (2 * k));
     return isqrt32(top) << k;
 }
-/// The direction of (x, y) as a fraction of a turn, Q16 (65536 is a full
+/// @brief The direction of (x, y) as a fraction of a turn, Q16 (65536 is a full
 /// turn), in [0, 65536): 0 is east, and it grows toward +y (clockwise on a
 /// screen, as gfx's arcs). An octant polynomial with one 32-bit divide,
 /// within about 0.25 degrees: for gradients and other places where speed
 /// matters more than the last fraction of a degree.
+/// @param y the y coordinate
+/// @param x the x coordinate
+/// @return the direction of (x, y) as a fraction of a turn, Q16 (65536 is a full turn), in [0, 65536): 0 is east, and it grows toward +y (clockwise on a screen, as gfx's arcs)
 inline uint32_t atan2_turn(int32_t y, int32_t x) {
     uint32_t ax = uabs(x), ay = uabs(y);
     if (ax == 0 && ay == 0) return 0;
@@ -294,52 +367,73 @@ inline uint32_t atan2_turn(int32_t y, int32_t x) {
 // ---------------------------------------------------------------------------
 // fixed point on plain integers. Frac is the number of fraction bits.
 
-/// 1.0 with Frac fraction bits.
+/// @brief 1.0 with Frac fraction bits.
 template <int Frac, typename T = int32_t>
 constexpr T fx_one = T(T(1) << Frac);
-/// 0.5 with Frac fraction bits (Frac > 0).
+/// @brief 0.5 with Frac fraction bits (Frac > 0).
 template <int Frac, typename T = int32_t>
 constexpr T fx_half = T(T(1) << (Frac - 1));
 
-/// An integer as a fixed-point value.
+/// @brief An integer as a fixed-point value.
+/// @param v the value
+/// @return an integer as a fixed-point value
 template <int Frac, typename T>
 constexpr T fx_from_int(T v) { return T(v * fx_one<Frac, T>); }
-/// The largest integer not above v. Negative values shift arithmetically, as
+/// @brief The largest integer not above v. Negative values shift arithmetically, as
 /// on every target gfx supports.
+/// @param v the value
+/// @return the largest integer not above v
 template <int Frac, typename T>
 constexpr T fx_floor(T v) { return T(v >> Frac); }
-/// The smallest integer not below v.
+/// @brief The smallest integer not below v.
+/// @param v the value
+/// @return the smallest integer not below v
 template <int Frac, typename T>
 constexpr T fx_ceil(T v) { return T((v + T(fx_one<Frac, T> - 1)) >> Frac); }
-/// v rounded to the nearest integer, halves up.
+/// @brief v rounded to the nearest integer, halves up.
+/// @param v the value
+/// @return the rounded value
 template <int Frac, typename T>
 constexpr T fx_round(T v) { return T((v + fx_half<Frac, T>) >> Frac); }
-/// The fraction bits of v (v minus its floor).
+/// @brief The fraction bits of v (v minus its floor).
+/// @param v the value
+/// @return the fraction bits of v (v minus its floor)
 template <int Frac, typename T>
 constexpr T fx_frac(T v) { return T(v & T(fx_one<Frac, T> - 1)); }
-/// a * b, both with Frac fraction bits, rounded.
+/// @brief a * b, both with Frac fraction bits, rounded.
+/// @param a the first value
+/// @param b the second value
+/// @return the rounded product
 template <int Frac, typename T>
 constexpr T fx_mul(T a, T b) {
     using W = helpers::wide_t<T>;
     const W p = W(a) * W(b);
     return T((p + (W(1) << (Frac - 1))) >> Frac);
 }
-/// a * b, both with Frac fraction bits, rounded, computed in T itself rather
+/// @brief a * b, both with Frac fraction bits, rounded, computed in T itself rather
 /// than a type twice as wide. The caller guarantees a * b + 2^(Frac-1) fits
 /// in T (two Q16 values of at most 1.0 and 65535/65536, say). On 32-bit MCUs
 /// this is one 32-bit multiply where fx_mul<Frac, uint32_t> is a 64-bit one
 /// (a library call on Cortex-M0).
+/// @param a the first value
+/// @param b the second value
+/// @return the rounded product
 template <int Frac, typename T>
 constexpr T fx_mul_narrow(T a, T b) {
     return T((a * b + (T(1) << (Frac - 1))) >> Frac);
 }
-/// a / b, both with Frac fraction bits, rounded. b must not be 0.
+/// @brief a / b, both with Frac fraction bits, rounded. b must not be 0.
+/// @param a the first value
+/// @param b the second value
+/// @return the rounded quotient
 template <int Frac, typename T>
 constexpr T fx_div(T a, T b) {
     using W = helpers::wide_t<T>;
     return T(round_div(W(W(a) * (W(1) << Frac)), W(b)));
 }
-/// A value with From fraction bits converted to To fraction bits, rounded.
+/// @brief A value with From fraction bits converted to To fraction bits, rounded.
+/// @param v the value
+/// @return a value with From fraction bits converted to To fraction bits, rounded
 template <int From, int To, typename T>
 constexpr T fx_rescale(T v) {
     if constexpr (To >= From) {
@@ -349,23 +443,33 @@ constexpr T fx_rescale(T v) {
         return T((v + T(T(1) << (s - 1))) >> s);
     }
 }
-/// a + (b - a) * t, with t in [0, 1] at Frac fraction bits. a and b may be
+/// @brief a + (b - a) * t, with t in [0, 1] at Frac fraction bits. a and b may be
 /// plain integers or fixed point of any precision.
+/// @param a the first value
+/// @param b the second value
+/// @param t the value
+/// @return the interpolated value
 template <int Frac, typename T>
 constexpr T fx_lerp(T a, T b, T t) { return T(a + fx_mul<Frac>(T(b - a), t)); }
-/// floor(sqrt(v)) of a non-negative value with Frac fraction bits, with Frac
+/// @brief floor(sqrt(v)) of a non-negative value with Frac fraction bits, with Frac
 /// fraction bits. v << Frac must fit in 64 bits.
+/// @param v the value
+/// @return the square root
 template <int Frac, typename T>
 constexpr T fx_sqrt(T v) { return T(isqrt(uint64_t(v) << Frac)); }
 
 #ifndef GFX_NO_FLOATING_POINT
-/// A float as a fixed-point value, rounded.
+/// @brief A float as a fixed-point value, rounded.
+/// @param v the value
+/// @return a float as a fixed-point value, rounded
 template <int Frac, typename T = int32_t>
 constexpr T fx_from_float(float v) {
     const float s = v * float(fx_one<Frac, int64_t>);
     return T(s < 0.0f ? s - 0.5f : s + 0.5f);
 }
-/// A fixed-point value as a float.
+/// @brief A fixed-point value as a float.
+/// @param v the value
+/// @return a fixed-point value as a float
 template <int Frac, typename T>
 constexpr float fx_to_float(T v) { return float(v) / float(fx_one<Frac, int64_t>); }
 #endif
@@ -373,9 +477,9 @@ constexpr float fx_to_float(T v) { return float(v) / float(fx_one<Frac, int64_t>
 // ---------------------------------------------------------------------------
 // trigonometry in whole degrees
 
-/// The scale of sin_deg() and cos_deg(): 32767 represents 1.0.
+/// @brief The scale of sin_deg() and cos_deg(): 32767 represents 1.0.
 constexpr int32_t trig_one = 32767;
-/// Shift right by this to divide by (about) trig_one.
+/// @brief Shift right by this to divide by (about) trig_one.
 constexpr int trig_shift = 15;
 
 namespace helpers {
@@ -398,10 +502,12 @@ extern const int16_t sin_table[91] GFX_PROGMEM;
 inline constexpr int16_t sin_table[91] = {GFX_SIN_TABLE_VALUES};
 #endif
 }  // namespace helpers
-/// The sine of an angle in whole degrees, scaled by trig_one. Any angle is
+/// @brief The sine of an angle in whole degrees, scaled by trig_one. Any angle is
 /// accepted. Angles quantize as in 2.x, and the result is symmetric:
 /// sin_deg(a + 180) == -sin_deg(a) exactly. constexpr except where the
 /// table is in PROGMEM (GFX_HAS_PROGMEM).
+/// @param degrees the angle in degrees
+/// @return the sine of an angle in whole degrees, scaled by trig_one
 GFX_TABLE_CONSTEXPR int16_t sin_deg(int degrees) {
     int a = degrees % 360;
     if (a < 0) a += 360;
@@ -421,14 +527,16 @@ GFX_TABLE_CONSTEXPR int16_t sin_deg(int degrees) {
     const int16_t v = GFX_TABLE_AT(helpers::sin_table, i);
     return negate ? int16_t(-v) : v;
 }
-/// The cosine of an angle in whole degrees, scaled by trig_one. constexpr
+/// @brief The cosine of an angle in whole degrees, scaled by trig_one. constexpr
 /// except where the table is in PROGMEM.
+/// @param degrees the angle in degrees
+/// @return the cosine of an angle in whole degrees, scaled by trig_one
 GFX_TABLE_CONSTEXPR int16_t cos_deg(int degrees) { return sin_deg(degrees % 360 + 90); }
 
 // ---------------------------------------------------------------------------
 // fixed<T, Frac>
 
-/// A fixed-point number: an integer of type T holding the value times
+/// @brief A fixed-point number: an integer of type T holding the value times
 /// 2^Frac. Arithmetic rounds as the fx_ functions do. Values of different
 /// types or precisions convert explicitly.
 /// @tparam T the underlying integer type
@@ -436,76 +544,140 @@ GFX_TABLE_CONSTEXPR int16_t cos_deg(int degrees) { return sin_deg(degrees % 360 
 template <typename T, int Frac>
 struct fixed final {
     static_assert(Frac > 0 && Frac < int(sizeof(T) * 8), "Frac must leave at least the sign or one integer bit");
-    /// The underlying integer type.
+    /// @brief The underlying integer type.
     using int_type = T;
-    /// The number of fraction bits.
+    /// @brief The number of fraction bits.
     static constexpr int frac_bits = Frac;
-    /// The raw value of 1.0.
+    /// @brief The raw value of 1.0.
     static constexpr T raw_one = fx_one<Frac, T>;
 
-    /// The value times 2^Frac.
+    /// @brief The value times 2^Frac.
     T raw;
 
-    /// Zero.
+    /// @brief Zero.
     constexpr fixed() : raw(0) {}
-    /// An integer value.
+    /// @brief An integer value.
+    /// @param value the value
     template <typename I, typename = gfx::helpers::enable_if_t<(I(1) / I(2) == I(0))>>
     constexpr explicit fixed(I value) : raw(fx_from_int<Frac>(T(value))) {}
-    /// A value of another precision or type, rounded.
+    /// @brief A value of another precision or type, rounded.
+    /// @param value a fixed-point value of any precision
+    /// @return a value of another precision or type, rounded
     template <typename T2, int Frac2>
     constexpr explicit fixed(fixed<T2, Frac2> value) : raw(0) {
         using W = helpers::wide_t<T2>;
         raw = T(fx_rescale<Frac2, Frac>(W(value.raw)));
     }
 #ifndef GFX_NO_FLOATING_POINT
-    /// A float value, rounded.
+    /// @brief A float value, rounded.
+    /// @param value the value
     constexpr explicit fixed(float value) : raw(fx_from_float<Frac, T>(value)) {}
-    /// This value as a float.
+    /// @brief This value as a float.
+    /// @return this value as a float
     constexpr float to_float() const { return fx_to_float<Frac>(raw); }
 #endif
-    /// A value from its raw representation.
+    /// @brief A value from its raw representation.
+    /// @param raw_value the raw integer
+    /// @return a value from its raw representation
     static constexpr fixed from_raw(T raw_value) {
         fixed f;
         f.raw = raw_value;
         return f;
     }
 
-    /// The largest integer not above this value.
+    /// @brief The largest integer not above this value.
+    /// @return the largest integer not above this value
     constexpr T floor() const { return fx_floor<Frac>(raw); }
-    /// The smallest integer not below this value.
+    /// @brief The smallest integer not below this value.
+    /// @return the smallest integer not below this value
     constexpr T ceil() const { return fx_ceil<Frac>(raw); }
-    /// The nearest integer, halves up.
+    /// @brief The nearest integer, halves up.
+    /// @return the nearest integer, halves up
     constexpr T round() const { return fx_round<Frac>(raw); }
-    /// The fractional part, as a fixed value in [0, 1).
+    /// @brief The fractional part, as a fixed value in [0, 1).
+    /// @return the fractional part, as a fixed value in [0, 1)
     constexpr fixed frac() const { return from_raw(fx_frac<Frac>(raw)); }
 
+    /// @brief Unary plus.
+    /// @return the value
     constexpr fixed operator+() const { return *this; }
+    /// @brief Negates.
+    /// @return the negated value
     constexpr fixed operator-() const { return from_raw(T(-raw)); }
+    /// @brief Adds.
+    /// @param o the value to add
+    /// @return the sum
     constexpr fixed operator+(fixed o) const { return from_raw(T(raw + o.raw)); }
+    /// @brief Subtracts.
+    /// @param o the value to subtract
+    /// @return the difference
     constexpr fixed operator-(fixed o) const { return from_raw(T(raw - o.raw)); }
+    /// @brief Multiplies, rounded.
+    /// @param o the other factor
+    /// @return the product
     constexpr fixed operator*(fixed o) const { return from_raw(fx_mul<Frac>(raw, o.raw)); }
+    /// @brief Divides, rounded. o must not be 0.
+    /// @param o the divisor
+    /// @return the quotient
     constexpr fixed operator/(fixed o) const { return from_raw(fx_div<Frac>(raw, o.raw)); }
-    /// Multiplies by an integer exactly.
+    /// @brief Multiplies by an integer exactly.
+    /// @param i the integer
+    /// @return the product
     constexpr fixed operator*(T i) const { return from_raw(T(raw * i)); }
-    /// Divides by an integer, rounded.
+    /// @brief Divides by an integer, rounded.
+    /// @param i the integer
+    /// @return the rounded quotient
     constexpr fixed operator/(T i) const { return from_raw(round_div(raw, i)); }
+    /// @brief Adds in place.
+    /// @param o the value to add
+    /// @return *this
     constexpr fixed& operator+=(fixed o) { return *this = *this + o; }
+    /// @brief Subtracts in place.
+    /// @param o the value to subtract
+    /// @return *this
     constexpr fixed& operator-=(fixed o) { return *this = *this - o; }
+    /// @brief Multiplies in place, rounded.
+    /// @param o the other factor
+    /// @return *this
     constexpr fixed& operator*=(fixed o) { return *this = *this * o; }
+    /// @brief Divides in place, rounded.
+    /// @param o the divisor
+    /// @return *this
     constexpr fixed& operator/=(fixed o) { return *this = *this / o; }
+    /// @brief Equality.
+    /// @param o the other value
+    /// @return true if the raw values are equal
     constexpr bool operator==(fixed o) const { return raw == o.raw; }
+    /// @brief Inequality.
+    /// @param o the other value
+    /// @return true if the raw values differ
     constexpr bool operator!=(fixed o) const { return raw != o.raw; }
+    /// @brief Less than.
+    /// @param o the other value
+    /// @return true if this is less than o
     constexpr bool operator<(fixed o) const { return raw < o.raw; }
+    /// @brief Less than or equal.
+    /// @param o the other value
+    /// @return true if this is at most o
     constexpr bool operator<=(fixed o) const { return raw <= o.raw; }
+    /// @brief Greater than.
+    /// @param o the other value
+    /// @return true if this is greater than o
     constexpr bool operator>(fixed o) const { return raw > o.raw; }
+    /// @brief Greater than or equal.
+    /// @param o the other value
+    /// @return true if this is at least o
     constexpr bool operator>=(fixed o) const { return raw >= o.raw; }
 };
-/// 16.16, signed.
-using fixed16_16 = fixed<int32_t, 16>;
-/// 24.8, signed: the precision of subpixel geometry.
-using fixed24_8 = fixed<int32_t, 8>;
-/// Q16 unsigned: 0..65536 is 0..1, the intermediate of color conversion.
-using ufixed16_16 = fixed<uint32_t, 16>;
 }  // namespace math
+// The fixed-point types used as values throughout the API (coordinates,
+// widths, matrix terms, gradient offsets), so they live in gfx itself.
+/// @brief 16.16 fixed point, signed: matrix terms and font sizes.
+using fixed16_16 = math::fixed<int32_t, 16>;
+/// @brief 24.8 fixed point, signed: the precision of subpixel geometry.
+using fixed24_8 = math::fixed<int32_t, 8>;
+/// @brief 16.16 fixed point, unsigned: 0..65536 is 0..1 (gradient offsets,
+/// the intermediate of color conversion).
+using ufixed16_16 = math::fixed<uint32_t, 16>;
 }  // namespace gfx
 #endif

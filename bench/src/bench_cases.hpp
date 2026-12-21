@@ -443,6 +443,12 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             {
                 static gradient_stop lin_stops[3] = {{0.f, color<vector_pixel>::red}, {0.5f, color<vector_pixel>::lime}, {1.f, color<vector_pixel>::blue}};
                 static gradient_stop rad_stops[2] = {{0.f, color<vector_pixel>::white}, {1.f, color<vector_pixel>::royal_blue}};
+                static gradient_stop five_stops[5] = {{0.f, color<vector_pixel>::red},
+                                                      {0.25f, color<vector_pixel>::yellow},
+                                                      {0.5f, color<vector_pixel>::lime},
+                                                      {0.75f, color<vector_pixel>::cyan},
+                                                      {1.f, color<vector_pixel>::blue}};
+                static gradient_stop alpha_stops[2] = {{0.f, vector_pixel(255, 0, 0, 255)}, {1.f, vector_pixel(0, 0, 255, 64)}};
                 static uint8_t tex_buf[32 * 32 * 2];
                 static bmp_t tex_bmp(size16(32, 32), tex_buf);
                 for (int y = 0; y < 32; ++y)
@@ -498,12 +504,145 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                          v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
                          v.render();
                      }},
+                    // session 13: the rest of gfx3's paint cases, where the
+                    // canvas can draw them
+                    {"paint rrect 200x150 radial focal",
+                     [](canvas& v) {
+                         gradient g;
+                         g.type = gradient_type::radial;
+                         g.spread = spread_method::pad;
+                         g.transform = matrix::create_identity();
+                         g.radial.cx = 160;
+                         g.radial.cy = 120;
+                         g.radial.cr = 100;
+                         g.radial.fx = 120;
+                         g.radial.fy = 90;
+                         g.radial.fr = 0;
+                         g.stops = rad_stops;
+                         g.stops_size = 2;
+                         v.stroke_paint_type(paint_type::none);
+                         v.fill_paint_type(paint_type::gradient);
+                         v.fill_gradient(g);
+                         v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
+                         v.render();
+                     }},
+                    {"paint rrect 200x150 texture rotated 30deg nearest",
+                     [](canvas& v) {
+                         // the canvas samples textures nearest-neighbor (2.x
+                         // has no choice of interpolation on a texture)
+                         texture t = tex;
+                         t.transform = matrix::create_translate(-16, -16) * matrix::create_rotate(30.f * 3.14159265f / 180.f) * matrix::create_translate(16, 16);
+                         v.stroke_paint_type(paint_type::none);
+                         v.fill_paint_type(paint_type::texture);
+                         v.fill_texture(t);
+                         v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
+                         v.render();
+                     }},
+                    {"paint rrect 200x150 linear repeat 5 stops",
+                     [](canvas& v) {
+                         gradient g;
+                         g.type = gradient_type::linear;
+                         g.spread = spread_method::repeat;
+                         g.transform = matrix::create_identity();
+                         g.linear.x1 = 60;
+                         g.linear.y1 = 45;
+                         g.linear.x2 = 110;
+                         g.linear.y2 = 70;
+                         g.stops = five_stops;
+                         g.stops_size = 5;
+                         v.stroke_paint_type(paint_type::none);
+                         v.fill_paint_type(paint_type::gradient);
+                         v.fill_gradient(g);
+                         v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
+                         v.render();
+                     }},
+                    {"paint circle r100 linear alpha",
+                     [](canvas& v) {
+                         gradient g;
+                         g.type = gradient_type::linear;
+                         g.spread = spread_method::pad;
+                         g.transform = matrix::create_identity();
+                         g.linear.x1 = 60;
+                         g.linear.y1 = 20;
+                         g.linear.x2 = 260;
+                         g.linear.y2 = 220;
+                         g.stops = alpha_stops;
+                         g.stops_size = 2;
+                         v.stroke_paint_type(paint_type::none);
+                         v.fill_paint_type(paint_type::gradient);
+                         v.fill_gradient(g);
+                         v.ellipse(pointf(160, 120), sizef(100, 100));
+                         v.render();
+                     }},
+                    {"paint rrect 24x24 linear",
+                     [](canvas& v) {
+                         gradient g;
+                         g.type = gradient_type::linear;
+                         g.spread = spread_method::pad;
+                         g.transform = matrix::create_identity();
+                         g.linear.x1 = 100;
+                         g.linear.y1 = 100;
+                         g.linear.x2 = 124;
+                         g.linear.y2 = 124;
+                         g.stops = lin_stops;
+                         g.stops_size = 3;
+                         v.stroke_paint_type(paint_type::none);
+                         v.fill_paint_type(paint_type::gradient);
+                         v.fill_gradient(g);
+                         v.rounded_rectangle(rectf(100, 100, 123, 123), sizef(6, 6));
+                         v.render();
+                     }},
+                    {"paint stroke rrect 200x150 w8 linear",
+                     [](canvas& v) {
+                         gradient g;
+                         g.type = gradient_type::linear;
+                         g.spread = spread_method::pad;
+                         g.transform = matrix::create_identity();
+                         g.linear.x1 = 60;
+                         g.linear.y1 = 45;
+                         g.linear.x2 = 260;
+                         g.linear.y2 = 195;
+                         g.stops = lin_stops;
+                         g.stops_size = 3;
+                         v.fill_paint_type(paint_type::none);
+                         v.stroke_paint_type(paint_type::gradient);
+                         v.stroke_gradient(g);
+                         v.stroke_width(8);
+                         v.rounded_rectangle(rectf(60.5f, 45.5f, 259.5f, 194.5f), sizef(23.5f, 23.5f));
+                         v.render();
+                     }},
+                    {"paint stretch 32x32 to 200x150 nearest",
+                     [](canvas& v) {
+                         // the canvas's texture through a fit matrix (sampled
+                         // nearest-neighbor)
+                         texture t = tex;
+                         t.type = texture_type::plain;
+                         t.transform = matrix::create_fit_to(sizef(32, 32), rectf(60, 45, 260, 195));
+                         v.stroke_paint_type(paint_type::none);
+                         v.fill_paint_type(paint_type::texture);
+                         v.fill_texture(t);
+                         v.rectangle(rectf(60, 45, 260, 195));
+                         v.render();
+                     }},
                 };
                 for (const auto& pc : paints) {
                     bmp.fill(bmp.bounds(), white);
                     ctx.run("aa", pc.name, "canvas", [&] { pc.fn(cvs); });
                     image(pc.name, "canvas", [&] { pc.fn(cvs); });
                 }
+                // 2.x's resizing draw::bitmap (its direct routine, so the "aa"
+                // column): gfx3 stretches with a copy through a fit matrix
+                bmp.fill(bmp.bounds(), white);
+                ctx.run("aa", "paint stretch 32x32 to 200x150 bilinear", "aa",
+                        [&] { draw::bitmap(bmp, srect16(60, 45, 259, 194), tex_bmp, tex_bmp.bounds(), bitmap_resize::resize_bilinear); });
+                image("paint stretch 32x32 to 200x150 bilinear", "aa",
+                      [&] { draw::bitmap(bmp, srect16(60, 45, 259, 194), tex_bmp, tex_bmp.bounds(), bitmap_resize::resize_bilinear); });
+                ctx.run("aa", "paint stretch 32x32 to 200x150 bicubic", "aa",
+                        [&] { draw::bitmap(bmp, srect16(60, 45, 259, 194), tex_bmp, tex_bmp.bounds(), bitmap_resize::resize_bicubic); });
+                image("paint stretch 32x32 to 200x150 bicubic", "aa",
+                      [&] { draw::bitmap(bmp, srect16(60, 45, 259, 194), tex_bmp, tex_bmp.bounds(), bitmap_resize::resize_bicubic); });
+                ctx.run("aa", "paint stretch 32x32 to 200x150 nearest", "aa",
+                        [&] { draw::bitmap(bmp, srect16(60, 45, 259, 194), tex_bmp, tex_bmp.bounds(), bitmap_resize::resize_fast); });
                 cv_fill(cvs);
             }
             // filled paths with curves: 2.x fills them only on its canvas

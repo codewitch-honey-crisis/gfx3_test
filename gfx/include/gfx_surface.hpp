@@ -20,18 +20,18 @@
 #include "gfx_target.hpp"
 
 namespace gfx {
-/// A rectangle of another draw target, usable as a draw target itself.
+/// @brief A rectangle of another draw target, usable as a draw target itself.
 /// @tparam Target the wrapped target type; const for a read-only surface
 template <typename Target>
 class surface final {
    public:
-    /// This type.
+    /// @brief This type.
     using type = surface;
-    /// The wrapped target type.
+    /// @brief The wrapped target type.
     using target_type = Target;
-    /// The pixel type, from the target.
+    /// @brief The pixel type, from the target.
     using pixel_type = typename Target::pixel_type;
-    /// The palette type, from the target.
+    /// @brief The palette type, from the target.
     using palette_type = typename Target::palette_type;
 
    private:
@@ -70,37 +70,51 @@ class surface final {
     }
 
    public:
-    /// Constructs a surface over part of target.
+    /// @brief Constructs a surface over part of target.
     /// @param target the target to draw on; it must outlive the surface
     /// @param rect the area of the target, in the target's coordinates. It may
     ///   extend past the target's edges; it is normalized.
     surface(Target& target, const srect16& rect) : m_target(&target), m_rect(rect.normalize()) {}
-    /// Constructs a surface over the whole of target.
+    /// @brief Constructs a surface over the whole of target.
+    /// @param target the target the surface lies over
     explicit surface(Target& target) : m_target(&target), m_rect((srect16)target.bounds()) {}
 
-    /// The wrapped target.
+    /// @brief The wrapped target.
+    /// @return the wrapped target
     Target& target() const { return *m_target; }
-    /// The surface's area in the target's coordinates.
+    /// @brief The surface's area in the target's coordinates.
+    /// @return the surface's area in the target's coordinates
     const srect16& rect() const { return m_rect; }
-    /// Moves the surface's area to a new location on the target, keeping its size.
+    /// @brief Moves the surface's area to a new location on the target, keeping its size.
+    /// @param value the surface's top left on the target
     void location(spoint16 value) { m_rect = srect16(value, m_rect.dimensions()); }
-    /// The width and height in pixels.
+    /// @brief The width and height in pixels.
+    /// @return the width and height in pixels
     size16 dimensions() const { return size16(uint16_t(m_rect.width()), uint16_t(m_rect.height())); }
-    /// The rectangle (0,0) to (width-1,height-1).
+    /// @brief The rectangle (0,0) to (width-1,height-1).
+    /// @return the rectangle (0,0) to (width-1,height-1)
     rect16 bounds() const { return dimensions().bounds(); }
-    /// The part of the surface that lies on the target, in surface
+    /// @brief The part of the surface that lies on the target, in surface
     /// coordinates: what can actually be read or written when the surface
     /// hangs off the target's edges. Empty (x1 > x2) when none of it does.
+    /// @return the part of the surface that lies on the target, in surface coordinates: what can actually be read or written when the surface hangs off the target's edges
     rect16 visible_bounds() const {
         rect16 tr;
         point16 skip;
         if (!to_target(bounds(), &tr, &skip)) return rect16(1, 1, 0, 0);
         return rect16(skip, tr.dimensions());
     }
-    /// The target's palette, or null.
-    const palette_type* palette() const { return m_target->palette(); }
+    /// @brief The target's palette, or null. Only indexed targets have one.
+    /// @return the palette
+    template <typename P = palette_type, typename = helpers::enable_if_t<!helpers::is_palette_none_impl<P>::value>>
+    const P* palette() const {
+        return m_target->palette();
+    }
 
-    /// Reads a pixel. Locations outside the surface or the target give a default pixel.
+    /// @brief Reads a pixel. Locations outside the surface or the target give a default pixel.
+    /// @param location the location
+    /// @param out_pixel receives the pixel
+    /// @return gfx_result::success, or an error
     gfx_result point(point16 location, pixel_type* out_pixel) const {
         if (out_pixel == nullptr) return gfx_result::invalid_argument;
         point16 tp;
@@ -110,36 +124,48 @@ class surface final {
         }
         return m_target->point(tp, out_pixel);
     }
-    /// Reads a pixel. Locations outside the surface or the target give a default pixel.
+    /// @brief Reads a pixel. Locations outside the surface or the target give a default pixel.
+    /// @param location the location
+    /// @return the pixel, or a default pixel outside the surface or the target
     pixel_type point(point16 location) const {
         pixel_type result;
         (void)point(location, &result);
         return result;
     }
-    /// Writes a pixel. Locations outside the surface or the target are ignored.
+    /// @brief Writes a pixel. Locations outside the surface or the target are ignored.
     /// Only for writable targets.
+    /// @param location the location
+    /// @param pixel the pixel
+    /// @return gfx_result::success, or an error
     template <typename T = Target, typename = helpers::enable_if_t<!helpers::is_const_v<T>>>
     gfx_result point(point16 location, pixel_type pixel) {
         point16 tp;
         if (!to_target(location, &tp)) return gfx_result::success;
         return m_target->point(tp, pixel);
     }
-    /// Fills a rectangle of the surface with a pixel, clipped to the surface and
+    /// @brief Fills a rectangle of the surface with a pixel, clipped to the surface and
     /// the target. Uses the target's fill() when it has one. Only for writable targets.
+    /// @param area the rectangle
+    /// @param pixel the pixel
+    /// @return gfx_result::success, or an error
     template <typename T = Target, typename = helpers::enable_if_t<!helpers::is_const_v<T>>>
     gfx_result fill(const rect16& area, pixel_type pixel) {
         rect16 tr;
         if (!to_target(area, &tr)) return gfx_result::success;
         return helpers::fill_rect(*m_target, tr, pixel);
     }
-    /// Fills the whole surface with a pixel. Only for writable targets.
+    /// @brief Fills the whole surface with a pixel. Only for writable targets.
+    /// @param pixel the pixel
+    /// @return gfx_result::success, or an error
     template <typename T = Target, typename = helpers::enable_if_t<!helpers::is_const_v<T>>>
     gfx_result fill(pixel_type pixel) {
         return fill(bounds(), pixel);
     }
-    /// Clears a rectangle of the surface, clipped to the surface and the target.
+    /// @brief Clears a rectangle of the surface, clipped to the surface and the target.
     /// Uses the target's clear() when it has one, otherwise fills with a
     /// default pixel. Only for writable targets.
+    /// @param area the rectangle
+    /// @return gfx_result::success, or an error
     template <typename T = Target, typename = helpers::enable_if_t<!helpers::is_const_v<T>>>
     gfx_result clear(const rect16& area) {
         rect16 tr;
@@ -150,15 +176,20 @@ class surface final {
             return helpers::fill_rect(*m_target, tr, pixel_type());
         }
     }
-    /// Clears the whole surface. Only for writable targets.
+    /// @brief Clears the whole surface. Only for writable targets.
+    /// @return gfx_result::success, or an error
     template <typename T = Target, typename = helpers::enable_if_t<!helpers::is_const_v<T>>>
     gfx_result clear() {
         return clear(bounds());
     }
 
-    /// Passes draw::copy()'s copy_from() hook through to the target, when the
+    /// @brief Passes draw::copy()'s copy_from() hook through to the target, when the
     /// target has one (a display driver's DMA blit, say): location is in
     /// surface coordinates, and the part of the copy off the target is cropped.
+    /// @param src_rect the source rectangle
+    /// @param source the draw source
+    /// @param location the location
+    /// @return gfx_result::success, or an error
     template <typename Source, typename T = Target, typename = helpers::enable_if_t<!helpers::is_const_v<T> && has_copy_from_v<T, Source>>>
     gfx_result copy_from(const rect16& src_rect, const Source& source, point16 location) {
         const rect16 sr = src_rect.normalize();
@@ -181,9 +212,11 @@ class surface final {
                                    point16(uint16_t(x1), uint16_t(y1)));
     }
 
-    /// The target's read-only row memory from location to the edge of the
+    /// @brief The target's read-only row memory from location to the edge of the
     /// surface (or the target, whichever is nearer). Empty outside either, or
     /// when the target has none. Only when the target has cspan().
+    /// @param location the location
+    /// @return the result
     template <typename T = mutable_target, typename = helpers::enable_if_t<has_cspan_v<T>>>
     gfx_cspan cspan(point16 location) const {
         point16 tp;
@@ -193,9 +226,11 @@ class surface final {
         if (s.length > limit) s.length = limit;
         return s;
     }
-    /// The target's writable row memory from location to the edge of the
+    /// @brief The target's writable row memory from location to the edge of the
     /// surface (or the target, whichever is nearer). Empty outside either, or
     /// when the target has none. Only for writable targets that have span().
+    /// @param location the location
+    /// @return the result
     template <typename T = Target, typename = helpers::enable_if_t<!helpers::is_const_v<T> && has_span_v<T>>>
     gfx_span span(point16 location) const {
         point16 tp;
@@ -207,10 +242,10 @@ class surface final {
     }
 };
 
-/// Deduces the target type: `surface s(bmp, srect16(10, 10, 49, 29));`
+/// @brief Deduces the target type: `surface s(bmp, srect16(10, 10, 49, 29));`
 template <typename Target>
 surface(Target&, const srect16&) -> surface<Target>;
-/// Deduces the target type: `surface s(bmp);`
+/// @brief Deduces the target type: `surface s(bmp);`
 template <typename Target>
 surface(Target&) -> surface<Target>;
 }  // namespace gfx

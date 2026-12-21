@@ -22,15 +22,15 @@
 
 namespace gfx {
 
-/// How a bitmap is resized by the draw routines that resample.
+/// @brief How a bitmap is resized by the draw routines that resample.
 enum struct bitmap_resize {
-    /// Cut off or pad, no scaling.
+    /// @brief Cut off or pad, no scaling.
     crop = 0,
-    /// Nearest neighbor.
+    /// @brief Nearest neighbor.
     resize_fast = 1,
-    /// Bilinear filtering.
+    /// @brief Bilinear filtering.
     resize_bilinear = 2,
-    /// Bicubic filtering.
+    /// @brief Bicubic filtering.
     resize_bicubic = 3
 };
 
@@ -335,23 +335,29 @@ struct bitmap_layout final {
     constexpr index_t pos_index(index_t i) const { return width ? pos(i % width, i / width) : 0; }
 };
 
-/// A write-through reference to one pixel in a bitmap's memory.
+/// @brief A write-through reference to one pixel in a bitmap's memory.
 template <typename PixelType>
 struct pixel_proxy final {
-    /// The pixel type.
+    /// @brief The pixel type.
     using pixel_type = PixelType;
     uint8_t* base;
     index_t bitpos;
-    /// Reads the pixel.
+    /// @brief Reads the pixel.
     operator pixel_type() const { return pixel_store<pixel_type>::read(base, bitpos); }
-    /// Writes the pixel.
+    /// @brief Writes the pixel.
+    /// @param v the value
+    /// @return *this
     pixel_proxy& operator=(pixel_type v) {
         pixel_store<pixel_type>::write(base, bitpos, v);
         return *this;
     }
-    /// Copies the pixel (not the reference), so `a[i] = a[j]` works.
+    /// @brief Copies the pixel (not the reference), so `a[i] = a[j]` works.
+    /// @param rhs the other operand
+    /// @return *this
     pixel_proxy& operator=(const pixel_proxy& rhs) { return *this = static_cast<pixel_type>(rhs); }
-    /// Swaps the two pixels the proxies refer to (for std::sort and friends).
+    /// @brief Swaps the two pixels the proxies refer to (for std::sort and friends).
+    /// @param a the first value
+    /// @param b the second value
     friend void swap(pixel_proxy a, pixel_proxy b) {
         const pixel_type t = a;
         a = static_cast<pixel_type>(b);
@@ -359,7 +365,7 @@ struct pixel_proxy final {
     }
 };
 
-/// A random access iterator over a bitmap's pixels, left to right, top to bottom.
+/// @brief A random access iterator over a bitmap's pixels, left to right, top to bottom.
 /// Byte is uint8_t for a mutable iterator (dereferences to a pixel_proxy) or
 /// const uint8_t for a read-only one (dereferences to a pixel by value).
 /// Stepping by one tracks the column and row, so a walk over the pixels does
@@ -389,11 +395,16 @@ class basic_pixel_iterator final
     }
 
    public:
-    /// Constructs an iterator at index over memory with the given layout.
+    /// @brief Constructs an iterator at index over memory with the given layout.
+    /// @param base the bitmap's memory
+    /// @param layout the row layout
+    /// @param index the pixel's index, row by row
     basic_pixel_iterator(byte_pointer_t<Byte> base, bitmap_layout layout, index_t index) : m_base(base), m_layout(layout) { seek(index); }
-    /// The linear index (y * width + x).
+    /// @brief The linear index (y * width + x).
+    /// @return the linear index (y * width + x)
     index_t index() const { return m_index; }
-    /// The pixel at the current position.
+    /// @brief The pixel at the current position.
+    /// @return the pixel at the current position
     typename base::reference deref() const {
         const index_t pos = m_row_pos + m_x * PixelType::bit_depth;
         if constexpr (is_const_v<Byte>) {
@@ -402,13 +413,16 @@ class basic_pixel_iterator final
             return pixel_proxy<PixelType>{m_base, pos};
         }
     }
-    /// Moves n pixels.
+    /// @brief Moves n pixels.
+    /// @param n the count
     void advance(typename base::difference_type n) { seek(index_t(typename base::difference_type(m_index) + n)); }
-    /// The distance from this iterator to rhs.
+    /// @brief The distance from this iterator to rhs.
+    /// @param rhs the other operand
+    /// @return the distance from this iterator to rhs
     typename base::difference_type distance_to(const basic_pixel_iterator& rhs) const {
         return typename base::difference_type(rhs.m_index) - typename base::difference_type(m_index);
     }
-    /// Steps to the next pixel, wrapping to the next row.
+    /// @brief Steps to the next pixel, wrapping to the next row.
     void increment() {
         ++m_index;
         if (++m_x == m_layout.width) {
@@ -416,7 +430,7 @@ class basic_pixel_iterator final
             m_row_pos += m_layout.stride_bits;
         }
     }
-    /// Steps to the previous pixel, wrapping to the previous row.
+    /// @brief Steps to the previous pixel, wrapping to the previous row.
     void decrement() {
         --m_index;
         if (m_x == 0) {
@@ -428,7 +442,7 @@ class basic_pixel_iterator final
     }
 };
 
-/// A run of a bitmap's pixels (the whole bitmap, or one row), usable in a
+/// @brief A run of a bitmap's pixels (the whole bitmap, or one row), usable in a
 /// range-based for loop and with standard algorithms.
 template <typename PixelType, typename Byte>
 class basic_pixel_range final {
@@ -438,24 +452,34 @@ class basic_pixel_range final {
     index_t m_size;
 
    public:
-    /// The iterator type.
+    /// @brief The iterator type.
     using iterator = basic_pixel_iterator<PixelType, Byte>;
-    /// Constructs a range of size pixels from linear index first.
+    /// @brief Constructs a range of size pixels from linear index first.
+    /// @param base the bitmap's memory
+    /// @param layout the row layout
+    /// @param size the size
+    /// @param first the first element
     basic_pixel_range(byte_pointer_t<Byte> base, bitmap_layout layout, index_t size, index_t first = 0)
         : m_base(base), m_layout(layout), m_first(first), m_size(size) {}
-    /// The first pixel.
+    /// @brief The first pixel.
+    /// @return the first pixel
     iterator begin() const { return iterator(m_base, m_layout, m_first); }
-    /// One past the last pixel.
+    /// @brief One past the last pixel.
+    /// @return one past the last pixel
     iterator end() const { return iterator(m_base, m_layout, m_first + m_size); }
-    /// The number of pixels.
+    /// @brief The number of pixels.
+    /// @return the number of pixels
     index_t size() const { return m_size; }
-    /// True if there are no pixels.
+    /// @brief True if there are no pixels.
+    /// @return true if there are no pixels
     bool empty() const { return m_size == 0; }
-    /// The pixel at index i within the range. Not bounds checked.
+    /// @brief The pixel at index i within the range. Not bounds checked.
+    /// @param i the index
+    /// @return the pixel at index i within the range
     typename iterator::reference operator[](index_t i) const { return *iterator(m_base, m_layout, m_first + i); }
 };
 
-/// A random access iterator over a bitmap's rows, top to bottom. Each row is
+/// @brief A random access iterator over a bitmap's rows, top to bottom. Each row is
 /// a basic_pixel_range (by value).
 template <typename PixelType, typename Byte>
 class basic_row_iterator final
@@ -469,22 +493,30 @@ class basic_row_iterator final
     size_t m_y;
 
    public:
-    /// Constructs an iterator at row y over memory with the given layout.
+    /// @brief Constructs an iterator at row y over memory with the given layout.
+    /// @param base the bitmap's memory
+    /// @param layout the row layout
+    /// @param y the y coordinate
     basic_row_iterator(byte_pointer_t<Byte> base, bitmap_layout layout, size_t y) : m_base(base), m_layout(layout), m_y(y) {}
-    /// The row index.
+    /// @brief The row index.
+    /// @return the row index
     size_t y() const { return m_y; }
-    /// The current row's pixels.
+    /// @brief The current row's pixels.
+    /// @return the current row's pixels
     typename base::reference deref() const {
         return basic_pixel_range<PixelType, Byte>(m_base, m_layout, m_layout.width, m_y * m_layout.width);
     }
-    /// Moves n rows.
+    /// @brief Moves n rows.
+    /// @param n the count
     void advance(typename base::difference_type n) { m_y = size_t(typename base::difference_type(m_y) + n); }
-    /// The distance from this iterator to rhs.
+    /// @brief The distance from this iterator to rhs.
+    /// @param rhs the other operand
+    /// @return the distance from this iterator to rhs
     typename base::difference_type distance_to(const basic_row_iterator& rhs) const {
         return typename base::difference_type(rhs.m_y) - typename base::difference_type(m_y);
     }
 };
-/// A bitmap's rows, usable in a range-based for loop.
+/// @brief A bitmap's rows, usable in a range-based for loop.
 template <typename PixelType, typename Byte>
 using basic_row_range = range<basic_row_iterator<PixelType, Byte>>;
 
@@ -502,7 +534,7 @@ struct is_bitmap_of {
     static constexpr bool value = test((T*)nullptr);
 };
 
-/// The read-only part of a bitmap, shared by bitmap and const_bitmap.
+/// @brief The read-only part of a bitmap, shared by bitmap and const_bitmap.
 /// Byte is uint8_t, const uint8_t, or const progmem_byte for pixels in
 /// PROGMEM (which have no span(), cspan() or cbuffer(): their memory can't be
 /// read with ordinary loads).
@@ -512,11 +544,11 @@ class bitmap_core {
     static constexpr bool m_ram = !is_same_v<Byte, const progmem_byte>;
 
    public:
-    /// The pixel type.
+    /// @brief The pixel type.
     using pixel_type = PixelType;
-    /// The palette type (palette_none<pixel_type> for non-indexed bitmaps).
+    /// @brief The palette type (palette_none<pixel_type> for non-indexed bitmaps).
     using palette_type = PaletteType;
-    /// Rows start on multiples of this many bytes; 0 packs rows end to end.
+    /// @brief Rows start on multiples of this many bytes; 0 packs rows end to end.
     static constexpr size_t row_alignment = RowAlignment;
     static_assert(is_pixel_v<PixelType>, "PixelType must be a gfx pixel type");
 
@@ -544,31 +576,44 @@ class bitmap_core {
     constexpr index_t bit_pos(index_t x, index_t y) const { return y * stride_bits_for(m_dimensions.width) + x * PixelType::bit_depth; }
 
    public:
-    /// The width and height in pixels.
+    /// @brief The width and height in pixels.
+    /// @return the width and height in pixels
     constexpr size16 dimensions() const { return m_dimensions; }
-    /// The rectangle (0,0) to (width-1,height-1).
+    /// @brief The rectangle (0,0) to (width-1,height-1).
+    /// @return the rectangle (0,0) to (width-1,height-1)
     constexpr rect16 bounds() const { return m_dimensions.bounds(); }
-    /// True if the bitmap has memory.
+    /// @brief True if the bitmap has memory.
+    /// @return true if the bitmap has memory
     constexpr bool initialized() const { return m_begin != nullptr; }
-    /// The palette, or null.
-    constexpr const palette_type* palette() const { return m_palette; }
-    /// Bytes from the start of one row to the next, or 0 when rows of sub-byte
+    /// @brief The palette, or null. Only indexed bitmaps have one (a
+    /// palette_none bitmap has no palette() at all; see gfx_target.hpp).
+    /// @return the palette
+    template <typename P = palette_type, typename = helpers::enable_if_t<!helpers::is_palette_none_impl<P>::value>>
+    constexpr const P* palette() const {
+        return m_palette;
+    }
+    /// @brief Bytes from the start of one row to the next, or 0 when rows of sub-byte
     /// pixels are packed and don't start on byte boundaries.
+    /// @return the row stride in bytes, or 0 for packed sub-byte rows
     constexpr size_t stride() const {
         const index_t sb = stride_bits_for(m_dimensions.width);
         return (sb & 7) ? 0 : size_t(sb / 8);
     }
-    /// Where a pixel starts, in bits from the start of the bitmap's memory
+    /// @brief Where a pixel starts, in bits from the start of the bitmap's memory
     /// (bit 0 is the most significant bit of the first byte). For pixels
     /// smaller than a byte, where span() can't say: draw::copy uses it for
     /// bit-level row copies. Not bounds checked.
+    /// @param location the location
+    /// @return the bit offset of the pixel at location
     constexpr index_t bit_offset(point16 location) const { return bit_pos(location.x, location.y); }
-    /// The number of pixels (width * height).
+    /// @brief The number of pixels (width * height).
+    /// @return the number of pixels (width * height)
     constexpr index_t size_pixels() const { return index_t(m_dimensions.width) * m_dimensions.height; }
-    /// The number of bytes of memory the bitmap uses: sizeof_buffer(dimensions()).
+    /// @brief The number of bytes of memory the bitmap uses: sizeof_buffer(dimensions()).
+    /// @return the number of bytes of memory the bitmap uses: sizeof_buffer(dimensions())
     constexpr size_t size_bytes() const { return size_t(sizeof_buffer(m_dimensions)); }
 
-    /// Reads a pixel. Locations outside the bitmap give a default pixel.
+    /// @brief Reads a pixel. Locations outside the bitmap give a default pixel.
     /// @param location the pixel to read
     /// @param out_pixel receives the pixel
     /// @return invalid_state if the bitmap has no memory, invalid_argument if out_pixel is null
@@ -582,41 +627,50 @@ class bitmap_core {
         *out_pixel = helpers::pixel_store<pixel_type>::read(m_begin, bit_pos(location.x, location.y));
         return gfx_result::success;
     }
-    /// Reads a pixel. Locations outside the bitmap, or a bitmap with no memory, give a default pixel.
+    /// @brief Reads a pixel. Locations outside the bitmap, or a bitmap with no memory, give a default pixel.
+    /// @param location the location
+    /// @return the pixel, or a default pixel outside the bitmap
     pixel_type point(point16 location) const {
         pixel_type result;
         (void)point(location, &result);
         return result;
     }
-    /// The read-only bytes from location to the end of its row. Empty outside
+    /// @brief The read-only bytes from location to the end of its row. Empty outside
     /// the bitmap or without memory. Byte-aligned pixel types only.
+    /// @param location the location
+    /// @return the result
     template <typename P = PixelType, typename = helpers::enable_if_t<P::byte_aligned && m_ram>>
     gfx_cspan cspan(point16 location) const {
         if (m_begin == nullptr || location.x >= m_dimensions.width || location.y >= m_dimensions.height) return gfx_cspan{nullptr, 0};
         return gfx_cspan{m_begin + (bit_pos(location.x, location.y) >> 3), size_t(m_dimensions.width - location.x) * PixelType::packed_size};
     }
 #ifdef GFX_HAS_PROGMEM
-    /// For pixels in PROGMEM: the flash bytes from location to the end of
+    /// @brief For pixels in PROGMEM: the flash bytes from location to the end of
     /// its row, for memcpy_P. Empty outside the bitmap or without memory.
     /// Byte-aligned pixel types only.
+    /// @param location the location
+    /// @return the result
     template <typename P = PixelType, typename = helpers::enable_if_t<P::byte_aligned && !m_ram>>
     gfx_pspan pspan(point16 location) const {
         if (m_begin == nullptr || location.x >= m_dimensions.width || location.y >= m_dimensions.height) return gfx_pspan{nullptr, 0};
         return gfx_pspan{m_begin + (bit_pos(location.x, location.y) >> 3), size_t(m_dimensions.width - location.x) * PixelType::packed_size};
     }
 #endif
-    /// The bitmap's whole block of memory, read-only (sizeof_buffer() bytes,
+    /// @brief The bitmap's whole block of memory, read-only (sizeof_buffer() bytes,
     /// row padding included). Empty without memory.
+    /// @return the result
     template <bool Ram = m_ram, typename = helpers::enable_if_t<Ram>>
     constexpr gfx_cspan cbuffer() const {
         if (m_begin == nullptr) return gfx_cspan{nullptr, 0};
         return gfx_cspan{m_begin, size_bytes()};
     }
-    /// The pixels, read-only, left to right, top to bottom.
+    /// @brief The pixels, read-only, left to right, top to bottom.
+    /// @return the pixels, read-only, left to right, top to bottom
     basic_pixel_range<pixel_type, const remove_const_t<Byte>> cpixels() const {
         return basic_pixel_range<pixel_type, const remove_const_t<Byte>>(m_begin, layout(), size_pixels());
     }
-    /// The rows, top to bottom, each a read-only range of its pixels.
+    /// @brief The rows, top to bottom, each a read-only range of its pixels.
+    /// @return the rows, top to bottom, each a read-only range of its pixels
     basic_row_range<pixel_type, const remove_const_t<Byte>> crows() const {
         using cb = const remove_const_t<Byte>;
         return basic_row_range<pixel_type, cb>(basic_row_iterator<pixel_type, cb>(m_begin, layout(), 0),
@@ -624,7 +678,9 @@ class bitmap_core {
     }
 
 
-    /// The bytes needed for a bitmap of this type and size.
+    /// @brief The bytes needed for a bitmap of this type and size.
+    /// @param size the size
+    /// @return the bytes needed for a bitmap of this type and size
     static constexpr index_t sizeof_buffer(size16 size) {
         if (size.width == 0 || size.height == 0) return 0;
         if constexpr (RowAlignment == 0) {
@@ -633,12 +689,15 @@ class bitmap_core {
             return stride_bits_for(size.width) / 8 * (size.height - 1) + row_bytes(size.width);
         }
     }
-    /// The bytes needed for a bitmap of this type and size.
+    /// @brief The bytes needed for a bitmap of this type and size.
+    /// @param width the width
+    /// @param height the height
+    /// @return the bytes needed for a bitmap of this type and size
     static constexpr index_t sizeof_buffer(uint16_t width, uint16_t height) { return sizeof_buffer(size16(width, height)); }
 };
 }  // namespace helpers
 
-/// A read-only bitmap over memory it does not own, such as a constexpr array
+/// @brief A read-only bitmap over memory it does not own, such as a constexpr array
 /// or an image in flash. A draw source.
 ///
 /// For pixels in a PROGMEM array, use memory_space::progmem (or the
@@ -671,19 +730,19 @@ class const_bitmap final : public helpers::bitmap_core<PixelType, PaletteType, R
     }
 
    public:
-    /// This type.
+    /// @brief This type.
     using type = const_bitmap;
-    /// Where the pixels live.
+    /// @brief Where the pixels live.
     static constexpr memory_space space = Space;
-    /// Constructs an empty bitmap with no memory.
+    /// @brief Constructs an empty bitmap with no memory.
     constexpr const_bitmap() : base() {}
-    /// Constructs a bitmap over buffer.
+    /// @brief Constructs a bitmap over buffer.
     /// @param dimensions the width and height in pixels
     /// @param buffer the pixel memory, at least sizeof_buffer(dimensions) bytes
     /// @param palette the palette, for indexed pixels
     const_bitmap(size16 dimensions, const void* buffer, const PaletteType* palette = nullptr)
         : base(dimensions, from_pointer(buffer), palette) {}
-    /// Constructs a bitmap over pixels in flash, at GFX_PROGMEM_ADDRESS(array).
+    /// @brief Constructs a bitmap over pixels in flash, at GFX_PROGMEM_ADDRESS(array).
     /// On an AVR with more than 64 KB of flash, this reaches all of it (a
     /// plain pointer only reaches the first 64 KB).
     /// @param dimensions the width and height in pixels
@@ -691,25 +750,31 @@ class const_bitmap final : public helpers::bitmap_core<PixelType, PaletteType, R
     /// @param palette the palette, for indexed pixels
     const_bitmap(size16 dimensions, progmem_address buffer, const PaletteType* palette = nullptr)
         : base(dimensions, from_address(buffer), palette) {}
-    /// The pixels, read-only, left to right, top to bottom.
+    /// @brief The pixels, read-only, left to right, top to bottom.
+    /// @return the pixels, read-only, left to right, top to bottom
     helpers::basic_pixel_range<PixelType, byte_type> pixels() const { return this->cpixels(); }
-    /// The rows, top to bottom, each a read-only range of its pixels.
+    /// @brief The rows, top to bottom, each a read-only range of its pixels.
+    /// @return the rows, top to bottom, each a read-only range of its pixels
     helpers::basic_row_range<PixelType, byte_type> rows() const { return this->crows(); }
-    /// The pixel at linear index (y * width + x). Not bounds checked.
+    /// @brief The pixel at linear index (y * width + x). Not bounds checked.
+    /// @param index the pixel's index, row by row
+    /// @return the pixel at linear index (y * width + x)
     PixelType operator[](index_t index) const {
         return helpers::pixel_store<PixelType>::read(this->m_begin, this->layout().pos_index(index));
     }
-    /// The pixel at location. Not bounds checked.
+    /// @brief The pixel at location. Not bounds checked.
+    /// @param location the location
+    /// @return the pixel at location
     PixelType operator[](point16 location) const {
         return helpers::pixel_store<PixelType>::read(this->m_begin, this->bit_pos(location.x, location.y));
     }
 };
-/// A read-only bitmap over pixels in a PROGMEM array. Where flash reads like
+/// @brief A read-only bitmap over pixels in a PROGMEM array. Where flash reads like
 /// RAM (no GFX_HAS_PROGMEM), this is const_bitmap.
 template <typename PixelType, typename PaletteType = palette_none<PixelType>, size_t RowAlignment = 0>
 using progmem_bitmap = const_bitmap<PixelType, PaletteType, RowAlignment, memory_space::progmem>;
 
-/// A mutable bitmap over memory it does not own. A draw source and destination.
+/// @brief A mutable bitmap over memory it does not own. A draw source and destination.
 /// @tparam PixelType the pixel type
 /// @tparam PaletteType the palette type (needed for indexed pixels)
 /// @tparam RowAlignment 0 to pack rows end to end, or the byte boundary each row starts on
@@ -718,38 +783,43 @@ class bitmap : public helpers::bitmap_core<PixelType, PaletteType, RowAlignment,
     using base = helpers::bitmap_core<PixelType, PaletteType, RowAlignment, uint8_t>;
 
    public:
-    /// This type.
+    /// @brief This type.
     using type = bitmap;
-    /// The read-only counterpart.
+    /// @brief The read-only counterpart.
     using const_type = const_bitmap<PixelType, PaletteType, RowAlignment>;
     using typename base::pixel_type;
     using typename base::palette_type;
 
-    /// Constructs an empty bitmap with no memory.
+    /// @brief Constructs an empty bitmap with no memory.
     constexpr bitmap() : base() {}
-    /// Constructs a bitmap over buffer.
+    /// @brief Constructs a bitmap over buffer.
     /// @param dimensions the width and height in pixels
     /// @param buffer the pixel memory, at least sizeof_buffer(dimensions) bytes
     /// @param palette the palette, for indexed pixels
     constexpr bitmap(size16 dimensions, void* buffer, const PaletteType* palette = nullptr)
         : base(dimensions, (uint8_t*)buffer, palette) {}
 
-    /// A read-only bitmap over the same memory.
+    /// @brief A read-only bitmap over the same memory.
     operator const_type() const { return const_type(this->m_dimensions, this->m_begin, this->m_palette); }
 
-    /// The bytes from location to the end of its row. Empty outside the bitmap
+    /// @brief The bytes from location to the end of its row. Empty outside the bitmap
     /// or without memory. Byte-aligned pixel types only.
+    /// @param location the location
+    /// @return the result
     template <typename P = PixelType, typename = helpers::enable_if_t<P::byte_aligned>>
     gfx_span span(point16 location) const {
         const gfx_cspan c = this->cspan(location);
         return gfx_span{const_cast<uint8_t*>(c.cdata), c.length};
     }
-    /// The bitmap's whole block of memory (sizeof_buffer() bytes, row padding
+    /// @brief The bitmap's whole block of memory (sizeof_buffer() bytes, row padding
     /// included). Empty without memory.
+    /// @return the bitmap's whole block of memory (sizeof_buffer() bytes, row padding included)
     constexpr gfx_span buffer() const { return gfx_span{this->m_begin, this->m_begin ? this->size_bytes() : 0}; }
 
     using base::point;
-    /// Writes a pixel. Locations outside the bitmap are ignored.
+    /// @brief Writes a pixel. Locations outside the bitmap are ignored.
+    /// @param location the location
+    /// @param pixel the pixel
     /// @return invalid_state if the bitmap has no memory
     gfx_result point(point16 location, pixel_type pixel) {
         if (this->m_begin == nullptr) return gfx_result::invalid_state;
@@ -757,37 +827,51 @@ class bitmap : public helpers::bitmap_core<PixelType, PaletteType, RowAlignment,
         helpers::pixel_store<pixel_type>::write(this->m_begin, this->bit_pos(location.x, location.y), pixel);
         return gfx_result::success;
     }
-    /// The pixel at linear index (y * width + x), as a write-through reference. Not bounds checked.
+    /// @brief The pixel at linear index (y * width + x), as a write-through reference. Not bounds checked.
+    /// @param index the pixel's index, row by row
+    /// @return the pixel at linear index (y * width + x), as a write-through reference
     helpers::pixel_proxy<pixel_type> operator[](index_t index) {
         return helpers::pixel_proxy<pixel_type>{this->m_begin, this->layout().pos_index(index)};
     }
-    /// The pixel at linear index (y * width + x). Not bounds checked.
+    /// @brief The pixel at linear index (y * width + x). Not bounds checked.
+    /// @param index the pixel's index, row by row
+    /// @return the pixel at linear index (y * width + x)
     pixel_type operator[](index_t index) const {
         return helpers::pixel_store<pixel_type>::read(this->m_begin, this->layout().pos_index(index));
     }
-    /// The pixel at location, as a write-through reference. Not bounds checked.
+    /// @brief The pixel at location, as a write-through reference. Not bounds checked.
+    /// @param location the location
+    /// @return the pixel at location, as a write-through reference
     helpers::pixel_proxy<pixel_type> operator[](point16 location) {
         return helpers::pixel_proxy<pixel_type>{this->m_begin, this->bit_pos(location.x, location.y)};
     }
-    /// The pixel at location. Not bounds checked.
+    /// @brief The pixel at location. Not bounds checked.
+    /// @param location the location
+    /// @return the pixel at location
     pixel_type operator[](point16 location) const {
         return helpers::pixel_store<pixel_type>::read(this->m_begin, this->bit_pos(location.x, location.y));
     }
-    /// The pixels, writable through proxies, left to right, top to bottom.
+    /// @brief The pixels, writable through proxies, left to right, top to bottom.
+    /// @return the pixels, writable through proxies, left to right, top to bottom
     helpers::basic_pixel_range<pixel_type, uint8_t> pixels() {
         return helpers::basic_pixel_range<pixel_type, uint8_t>(this->m_begin, this->layout(), this->size_pixels());
     }
-    /// The pixels, read-only.
+    /// @brief The pixels, read-only.
+    /// @return the pixels, read-only
     helpers::basic_pixel_range<pixel_type, const uint8_t> pixels() const { return this->cpixels(); }
-    /// The rows, top to bottom, each a range of its pixels, writable through proxies.
+    /// @brief The rows, top to bottom, each a range of its pixels, writable through proxies.
+    /// @return the rows, top to bottom, each a range of its pixels, writable through proxies
     helpers::basic_row_range<pixel_type, uint8_t> rows() {
         using it = helpers::basic_row_iterator<pixel_type, uint8_t>;
         return helpers::basic_row_range<pixel_type, uint8_t>(it(this->m_begin, this->layout(), 0), it(this->m_begin, this->layout(), this->m_dimensions.height));
     }
-    /// The rows, read-only.
+    /// @brief The rows, read-only.
+    /// @return the rows, read-only
     helpers::basic_row_range<pixel_type, const uint8_t> rows() const { return this->crows(); }
 
-    /// Sets every bit of a rectangle to zero. The rectangle is cropped to the bitmap.
+    /// @brief Sets every bit of a rectangle to zero. The rectangle is cropped to the bitmap.
+    /// @param area the rectangle
+    /// @return gfx_result::success, or an error
     gfx_result clear(const rect16& area) {
         if (this->m_begin == nullptr) return gfx_result::invalid_state;
         if (!area.intersects(this->bounds())) return gfx_result::success;
@@ -803,10 +887,14 @@ class bitmap : public helpers::bitmap_core<PixelType, PaletteType, RowAlignment,
         }
         return gfx_result::success;
     }
-    /// Sets every bit of the bitmap to zero.
+    /// @brief Sets every bit of the bitmap to zero.
+    /// @return gfx_result::success, or an error
     gfx_result clear() { return clear(this->bounds()); }
 
-    /// Fills a rectangle with a pixel. The rectangle is cropped to the bitmap.
+    /// @brief Fills a rectangle with a pixel. The rectangle is cropped to the bitmap.
+    /// @param area the rectangle
+    /// @param pixel the color
+    /// @return gfx_result::success, or an error
     gfx_result fill(const rect16& area, pixel_type pixel) {
         if (this->m_begin == nullptr) return gfx_result::invalid_state;
         if (!area.intersects(this->bounds())) return gfx_result::success;
@@ -861,12 +949,14 @@ class bitmap : public helpers::bitmap_core<PixelType, PaletteType, RowAlignment,
         }
         return gfx_result::success;
     }
-    /// Fills the bitmap with a pixel.
+    /// @brief Fills the bitmap with a pixel.
+    /// @param pixel the color
+    /// @return gfx_result::success, or an error
     gfx_result fill(pixel_type pixel) { return fill(this->bounds(), pixel); }
 
 };
 
-/// A bitmap that holds a fixed-size buffer by value: no heap. Works as a global,
+/// @brief A bitmap that holds a fixed-size buffer by value: no heap. Works as a global,
 /// a member or on the stack (mind the stack size). Copying copies the pixels.
 /// @tparam PixelType the pixel type
 /// @tparam Width the width in pixels
@@ -878,24 +968,27 @@ class static_bitmap final : public bitmap<PixelType, PaletteType, RowAlignment> 
     using base = bitmap<PixelType, PaletteType, RowAlignment>;
 
    public:
-    /// The buffer size in bytes.
+    /// @brief The buffer size in bytes.
     static constexpr size_t buffer_size = base::sizeof_buffer(size16(Width, Height));
 
    private:
     alignas(alignof(uint32_t)) uint8_t m_buffer[buffer_size ? buffer_size : 1];
 
    public:
-    /// Constructs the bitmap. The pixels start zeroed.
+    /// @brief Constructs the bitmap. The pixels start zeroed.
     /// @param palette the palette, for indexed pixels
     explicit static_bitmap(const PaletteType* palette = nullptr) : base(size16(Width, Height), nullptr, palette), m_buffer() {
         this->m_begin = m_buffer;
     }
-    /// Copies the pixels and palette pointer.
+    /// @brief Copies the pixels and palette pointer.
+    /// @param rhs the other operand
     static_bitmap(const static_bitmap& rhs) : base(size16(Width, Height), nullptr, rhs.m_palette) {
         this->m_begin = m_buffer;
         memcpy(m_buffer, rhs.m_buffer, sizeof(m_buffer));
     }
-    /// Copies the pixels and palette pointer.
+    /// @brief Copies the pixels and palette pointer.
+    /// @param rhs the other operand
+    /// @return *this
     static_bitmap& operator=(const static_bitmap& rhs) {
         memcpy(m_buffer, rhs.m_buffer, sizeof(m_buffer));
         this->m_palette = rhs.m_palette;
@@ -903,7 +996,7 @@ class static_bitmap final : public bitmap<PixelType, PaletteType, RowAlignment> 
     }
 };
 
-/// Allocates memory for a bitmap and returns a bitmap over it. A helper only:
+/// @brief Allocates memory for a bitmap and returns a bitmap over it. A helper only:
 /// the bitmap does not own the memory and nothing frees it for you.
 /// `bmp.buffer().data` is the allocated pointer; release it with whatever
 /// matches the allocator, e.g.
@@ -923,9 +1016,12 @@ template <typename PixelType, typename PaletteType = palette_none<PixelType>, si
     if (mem == nullptr) return bmp_t();
     return bmp_t(size, mem, palette);
 }
-/// Allocates memory for a bitmap with a malloc-style function (such as
+/// @brief Allocates memory for a bitmap with a malloc-style function (such as
 /// ::malloc or ps_malloc) and returns a bitmap over it. The bitmap does not own
 /// the memory: free `bmp.buffer().data` with the matching function.
+/// @param size the new bitmap's width and height
+/// @param palette the palette (null: none)
+/// @param allocate the malloc-style allocation function
 /// @return the bitmap; initialized() is false if the allocation failed
 template <typename PixelType, typename PaletteType = palette_none<PixelType>, size_t RowAlignment = 0>
 [[nodiscard]] bitmap<PixelType, PaletteType, RowAlignment> create_bitmap(size16 size, void* (*allocate)(size_t), const helpers::type_identity_t<PaletteType>* palette = nullptr) {
@@ -936,29 +1032,39 @@ template <typename PixelType, typename PaletteType = palette_none<PixelType>, si
     return bmp_t(size, mem, palette);
 }
 
-/// The bitmap type matching a draw source's pixel and palette types.
+/// @brief The bitmap type matching a draw source's pixel and palette types.
 template <typename Source>
 using bitmap_type_from = bitmap<typename Source::pixel_type, typename Source::palette_type>;
-/// Creates a bitmap over buffer (at least sizeof_buffer(size) bytes), matching
+/// @brief Creates a bitmap over buffer (at least sizeof_buffer(size) bytes), matching
 /// source's pixel type and palette.
+/// @param source the draw source
+/// @param size the new bitmap's width and height
+/// @param buffer the memory
+/// @return the bitmap
 template <typename Source>
 bitmap_type_from<Source> create_bitmap_from(const Source& source, size16 size, void* buffer) {
-    return bitmap_type_from<Source>(size, buffer, source.palette());
+    return bitmap_type_from<Source>(size, buffer, palette_of(source));
 }
-/// Allocates an empty, writable bitmap matching source's pixel type and palette.
+/// @brief Allocates an empty, writable bitmap matching source's pixel type and palette.
 /// The bitmap does not own the memory: free `bmp.buffer().data` with the
 /// allocator's deallocate (see create_bitmap).
+/// @param source the draw source
+/// @param size the new bitmap's width and height
+/// @param alloc the allocator
 /// @return the bitmap; initialized() is false if the allocation failed
 template <typename Source>
 [[nodiscard]] bitmap_type_from<Source> create_bitmap_from(const Source& source, size16 size, allocator& alloc = default_allocator()) {
-    return create_bitmap<typename Source::pixel_type, typename Source::palette_type>(size, alloc, source.palette());
+    return create_bitmap<typename Source::pixel_type, typename Source::palette_type>(size, alloc, palette_of(source));
 }
-/// Allocates an empty, writable bitmap matching source's pixel type and palette
+/// @brief Allocates an empty, writable bitmap matching source's pixel type and palette
 /// with a malloc-style function. Free `bmp.buffer().data` with the matching function.
+/// @param source the draw source
+/// @param size the new bitmap's width and height
+/// @param allocate the malloc-style allocation function
 /// @return the bitmap; initialized() is false if the allocation failed
 template <typename Source>
 [[nodiscard]] bitmap_type_from<Source> create_bitmap_from(const Source& source, size16 size, void* (*allocate)(size_t)) {
-    return create_bitmap<typename Source::pixel_type, typename Source::palette_type>(size, allocate, source.palette());
+    return create_bitmap<typename Source::pixel_type, typename Source::palette_type>(size, allocate, palette_of(source));
 }
 }  // namespace gfx
 #endif

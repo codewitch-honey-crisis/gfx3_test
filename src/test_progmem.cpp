@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "test_harness.hpp"
+#include "test_clip.hpp"
 
 using namespace gfx;
 
@@ -80,8 +81,8 @@ bool copies_match(const SPal* spal = nullptr, const DPal* dpal = nullptr, copy_m
     for (int pass = 0; pass < 2; ++pass) {
         const srect16* cp = pass ? &clip : nullptr;
         const spoint16 loc(int16_t(pass ? -3 : 2), int16_t(pass ? 2 : 1));
-        ok &= draw::copy(a, loc, ram, sr, mode, cp) == gfx_result::success;
-        ok &= draw::copy(b, loc, pgm, sr, mode, cp) == gfx_result::success;
+        ok &= test::with_clip(cp, [&](const auto& k) { return draw::copy(a, loc, ram, sr, mode, k); }) == gfx_result::success;
+        ok &= test::with_clip(cp, [&](const auto& k) { return draw::copy(b, loc, pgm, sr, mode, k); }) == gfx_result::success;
     }
     ok &= memcmp(d1, d2, sizeof(d1)) == 0;
     return ok;
@@ -204,12 +205,12 @@ TEST(progmem_paths) {
         const srect16* cp = pass ? &clip : nullptr;
         a.clear(a.bounds());
         b.clear(b.bounds());
-        ok &= draw::fast_polygon(a, ram, color<P>::red, cp) == gfx_result::success;
-        ok &= draw::fast_polygon(b, pgm, color<P>::red, cp) == gfx_result::success;
-        ok &= draw::fast_polyline(a, ram, color<P>::green, cp) == gfx_result::success;
-        ok &= draw::fast_polyline(b, pgm, color<P>::green, cp) == gfx_result::success;
-        ok &= draw::fast_filled_polygon(a, ram, color<rgba_pixel<32>>::blue.opacity8(128), fill_rule::even_odd, cp) == gfx_result::success;
-        ok &= draw::fast_filled_polygon(b, pgm, color<rgba_pixel<32>>::blue.opacity8(128), fill_rule::even_odd, cp) == gfx_result::success;
+        ok &= test::with_clip(cp, [&](const auto& k) { return draw::fast_polygon(a, ram, color<P>::red, k); }) == gfx_result::success;
+        ok &= test::with_clip(cp, [&](const auto& k) { return draw::fast_polygon(b, pgm, color<P>::red, k); }) == gfx_result::success;
+        ok &= test::with_clip(cp, [&](const auto& k) { return draw::fast_polyline(a, ram, color<P>::green, k); }) == gfx_result::success;
+        ok &= test::with_clip(cp, [&](const auto& k) { return draw::fast_polyline(b, pgm, color<P>::green, k); }) == gfx_result::success;
+        ok &= test::with_clip(cp, [&](const auto& k) { return draw::fast_filled_polygon(a, ram, color<rgba_pixel<32>>::blue.opacity8(128), fill_rule::even_odd, k); }) == gfx_result::success;
+        ok &= test::with_clip(cp, [&](const auto& k) { return draw::fast_filled_polygon(b, pgm, color<rgba_pixel<32>>::blue.opacity8(128), fill_rule::even_odd, k); }) == gfx_result::success;
         ok &= memcmp(b1, b2, sizeof(b1)) == 0;
     }
     CHECK(ok);

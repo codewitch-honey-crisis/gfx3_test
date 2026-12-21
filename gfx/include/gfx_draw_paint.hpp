@@ -23,22 +23,22 @@
 #include "gfx_geometry.hpp"
 #include "gfx_memory.hpp"
 
-/// Pixels a paint renders per step, on the stack (colors plus alphas).
+/// @brief Pixels a paint renders per step, on the stack (colors plus alphas).
 #ifndef GFX_PAINT_CHUNK
 #define GFX_PAINT_CHUNK 32
 #endif
 
 namespace gfx {
-/// What a paint does outside its own extent: a texture past its source's
+/// @brief What a paint does outside its own extent: a texture past its source's
 /// edges, a gradient past its 0 to 1 range.
 enum struct spread_method {
-    /// The edge continues (SVG's default for gradients).
+    /// @brief The edge continues (SVG's default for gradients).
     pad = 0,
-    /// The paint tiles (SVG patterns).
+    /// @brief The paint tiles (SVG patterns).
     repeat,
-    /// The paint tiles, every other tile mirrored.
+    /// @brief The paint tiles, every other tile mirrored.
     reflect,
-    /// Nothing is drawn outside (transparent): an image through a shape.
+    /// @brief Nothing is drawn outside (transparent): an image through a shape.
     none
 };
 
@@ -292,6 +292,126 @@ inline uint32_t paint_sample_bicubic(const Source& src, int32_t u, int32_t v, in
     for (int k = 0; k < 4; ++k) acc[k] = (acc[k] + (int32_t(1) << 17)) >> 18;
     return paint_unpremul(acc[0], acc[1], acc[2], acc[3]);
 }
+// ---------------------------------------------------------------------------
+// filtering in the destination's own channels. When a source and the
+// destination share an opaque channel layout (rgb565 in either byte order,
+// rgb888, gray8, ...: the same channels at the same bits of the logical
+// value, no alpha, none wider than 8 bits), bilinear and bicubic samples are
+// filtered in those channels and stored as they are: no trip through rgba8888,
+// and no premultiplying (the source is opaque).
+//
+// GFX_PAINT_SMALL (on by default on AVR; GFX_PAINT_NO_SMALL turns it off)
+// leaves these filters out for flash: every texture filters through rgba.
+#if !defined(GFX_PAINT_SMALL) && defined(__AVR__) && !defined(GFX_PAINT_NO_SMALL)
+#define GFX_PAINT_SMALL
+#endif
+
+template <typename A, typename B, size_t I = 0>
+constexpr bool paint_channels_match() {
+    if constexpr (I == A::channels) {
+        return true;
+    } else {
+        using ca = typename A::template channel_by_index<I>;
+        using cb = typename B::template channel_by_index<I>;
+        return is_same_v<typename ca::name_type, typename cb::name_type> && ca::bit_depth == cb::bit_depth && ca::shift == cb::shift && ca::min == cb::min &&
+               ca::max == cb::max && ca::bit_depth <= 8 && paint_channels_match<A, B, I + 1>();
+    }
+}
+template <typename S, typename W>
+constexpr bool paint_same_opaque_layout() {
+#ifdef GFX_PAINT_SMALL
+    if constexpr (true) {
+        return false;
+    } else
+#endif
+    if constexpr (S::is_indexed || W::is_indexed || S::has_alpha || W::has_alpha || S::bit_depth != W::bit_depth || S::channels != W::channels ||
+                  S::bit_depth > 32) {
+        return false;
+    } else {
+        return paint_channels_match<S, W>();
+    }
+}
+// a logical value's channels, by index
+template <typename P, size_t I = 0>
+GFX_FORCE_INLINE void paint_unpack(uint32_t lv, int32_t* ch) {
+    if constexpr (I < P::channels) {
+        using c = typename P::template channel_by_index<I>;
+        ch[I] = int32_t((lv >> c::shift) & uint32_t(c::value_mask));
+        paint_unpack<P, I + 1>(lv, ch);
+    } else {
+        (void)lv;
+        (void)ch;
+    }
+}
+// channels (clamped to their ranges) back to a logical value
+template <typename P, size_t I = 0>
+GFX_FORCE_INLINE uint32_t paint_pack(const int32_t* ch) {
+    if constexpr (I < P::channels) {
+        using c = typename P::template channel_by_index<I>;
+        int32_t v = ch[I];
+        if (v < int32_t(c::min)) v = int32_t(c::min);
+        if (v > int32_t(c::max)) v = int32_t(c::max);
+        return (uint32_t(v) << c::shift) | paint_pack<P, I + 1>(ch);
+    } else {
+        (void)ch;
+        return 0;
+    }
+}
+template <typename Source>
+GFX_FORCE_INLINE uint32_t paint_texel_logical(const Source& src, int32_t x, int32_t y, int32_t w, int32_t h, spread_method s) {
+    return uint32_t(paint_read(src, paint_spread_index(x, w, s), paint_spread_index(y, h, s)).logical_value());
+}
+// bilinear in the source's channels (spread is not none: every tap exists)
+template <typename Source>
+inline uint32_t paint_filter_bilinear(const Source& src, int32_t u, int32_t v, int32_t w, int32_t h, spread_method s) {
+    using S = typename Source::pixel_type;
+    u -= 32768;
+    v -= 32768;
+    const int32_t x0 = u >> 16, y0 = v >> 16;
+    const uint32_t fx = (uint32_t(u) >> 8) & 0xFFu, fy = (uint32_t(v) >> 8) & 0xFFu;
+    if (fx == 0 && fy == 0) return paint_texel_logical(src, x0, y0, w, h, s);
+    const uint32_t wx[2] = {256u - fx, fx}, wy[2] = {256u - fy, fy};
+    int32_t acc[S::channels] = {};
+    for (int j = 0; j < 2; ++j) {
+        if (wy[j] == 0) continue;
+        for (int i = 0; i < 2; ++i) {
+            const uint32_t wt = wx[i] * wy[j];
+            if (wt == 0) continue;
+            int32_t ch[S::channels];
+            paint_unpack<S>(paint_texel_logical(src, x0 + i, y0 + j, w, h, s), ch);
+            for (size_t k = 0; k < S::channels; ++k) acc[k] += ch[k] * int32_t(wt);
+        }
+    }
+    for (size_t k = 0; k < S::channels; ++k) acc[k] = (acc[k] + 32768) >> 16;
+    return paint_pack<S>(acc);
+}
+// bicubic (Catmull-Rom) in the source's channels
+template <typename Source>
+inline uint32_t paint_filter_bicubic(const Source& src, int32_t u, int32_t v, int32_t w, int32_t h, spread_method s) {
+    using S = typename Source::pixel_type;
+    u -= 32768;
+    v -= 32768;
+    const int32_t x0 = u >> 16, y0 = v >> 16;
+    const uint32_t fx = (uint32_t(u) >> 8) & 0xFFu, fy = (uint32_t(v) >> 8) & 0xFFu;
+    if (fx == 0 && fy == 0) return paint_texel_logical(src, x0, y0, w, h, s);
+    int32_t wx[4], wy[4];
+    paint_cubic_weights(fx, wx);
+    paint_cubic_weights(fy, wy);
+    int32_t acc[S::channels] = {};
+    for (int j = 0; j < 4; ++j) {
+        if (wy[j] == 0) continue;
+        int32_t row[S::channels] = {};
+        for (int i = 0; i < 4; ++i) {
+            if (wx[i] == 0) continue;
+            int32_t ch[S::channels];
+            paint_unpack<S>(paint_texel_logical(src, x0 - 1 + i, y0 - 1 + j, w, h, s), ch);
+            for (size_t k = 0; k < S::channels; ++k) row[k] += ch[k] * wx[i];  // < 2^25
+        }
+        for (size_t k = 0; k < S::channels; ++k) acc[k] += ((row[k] + 512) >> 10) * (wy[j] >> 4);
+    }
+    for (size_t k = 0; k < S::channels; ++k) acc[k] = (acc[k] + (int32_t(1) << 17)) >> 18;
+    return paint_pack<S>(acc);
+}
 template <typename T, typename = void>
 struct paint_is_fixed {
     static constexpr bool value = false;
@@ -316,7 +436,7 @@ GFX_FORCE_INLINE int32_t paint_coord_raw(Coord c) {
 }
 }  // namespace helpers
 
-/// Samples a draw source at a point, with any interpolation and spread: the same
+/// @brief Samples a draw source at a point, with any interpolation and spread: the same
 /// resampling the textures use, for code of your own (fonts, scalers).
 /// Coordinates are in source pixels, where pixel i covers [i, i + 1) and its
 /// center is i + 0.5; they can be integers, any math::fixed, or floats.
@@ -327,6 +447,7 @@ GFX_FORCE_INLINE int32_t paint_coord_raw(Coord c) {
 /// @param out_pixel receives the sample, converted to OutPixel (not indexed)
 /// @param interpolation how to resample
 /// @param spread what lies outside the source
+/// @return gfx_result::success, or an error
 template <typename Source, typename Coord, typename OutPixel>
 gfx_result sample(const Source& source, Coord x, Coord y, OutPixel* out_pixel, resample_mode interpolation = resample_mode::bilinear,
                   spread_method spread = spread_method::pad) {
@@ -355,7 +476,7 @@ gfx_result sample(const Source& source, Coord x, Coord y, OutPixel* out_pixel, r
 // ---------------------------------------------------------------------------
 // textures
 
-/// A paint that draws any draw source (a bitmap, a surface, a gradient, later
+/// @brief A paint that draws any draw source (a bitmap, a surface, a gradient, later
 /// an image), in the source's own pixel type and palette,
 /// converted to the destination's as it's drawn. The source is held by
 /// reference: it must outlive the texture.
@@ -368,43 +489,62 @@ class texture final {
     static_assert(is_draw_source_v<Source>, "a texture's source must be a draw source (see gfx_target.hpp)");
 
    public:
-    /// Marks paint types.
+    /// @brief Marks paint types.
     static constexpr bool is_paint = true;
-    /// The source's type.
+    /// @brief The source's type.
     using source_type = Source;
-    /// The source's pixel type.
+    /// @brief The source's pixel type.
     using pixel_type = typename Source::pixel_type;
-    /// The source's palette type.
+    /// @brief The source's palette type.
     using palette_type = typename Source::palette_type;
 
-    /// The source.
+    /// @brief The source.
     const Source& source;
-    /// Texture pixels to the shape's coordinates.
+    /// @brief Texture pixels to the shape's coordinates.
     matrix placement;
-    /// What lies past the source's edges.
+    /// @brief What lies past the source's edges.
     spread_method spread;
-    /// How the source is resampled.
+    /// @brief How the source is resampled.
     resample_mode interpolation;
-    /// The paint's opacity, 0 to 255 (SVG's fill-opacity).
+    /// @brief The paint's opacity, 0 to 255 (SVG's fill-opacity).
     uint8_t opacity;
 
-    /// A texture at the shape's origin.
+    /// @brief A texture at the shape's origin.
+    /// @param src the source
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param interpolation_mode how to resample
+    /// @param opacity_ the opacity, 0 to 255
     texture(const Source& src, spread_method spread_ = spread_method::repeat, resample_mode interpolation_mode = resample_mode::automatic, uint8_t opacity_ = 255)
-        : source(src), placement(matrix::create_translate(math::fixed16_16(0), math::fixed16_16(0))), spread(spread_), interpolation(interpolation_mode), opacity(opacity_) {}
-    /// A texture whose top left is at offset in the shape's coordinates.
+        : source(src), placement(matrix::create_translate(fixed16_16(0), fixed16_16(0))), spread(spread_), interpolation(interpolation_mode), opacity(opacity_) {}
+    /// @brief A texture whose top left is at offset in the shape's coordinates.
+    /// @param src the source
+    /// @param offset the shape coordinates of the texture's top left
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param interpolation_mode how to resample
+    /// @param opacity_ the opacity, 0 to 255
     texture(const Source& src, spoint16 offset, spread_method spread_ = spread_method::repeat, resample_mode interpolation_mode = resample_mode::automatic,
             uint8_t opacity_ = 255)
         : source(src),
-          placement(matrix::create_translate(math::fixed16_16(offset.x), math::fixed16_16(offset.y))),
+          placement(matrix::create_translate(fixed16_16(offset.x), fixed16_16(offset.y))),
           spread(spread_),
           interpolation(interpolation_mode),
           opacity(opacity_) {}
-    /// A texture placed by a matrix (texture pixels to the shape's coordinates).
+    /// @brief A texture placed by a matrix (texture pixels to the shape's coordinates).
+    /// @param src the source
+    /// @param placement_ the placement (texture pixels to the shape's coordinates)
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param interpolation_mode how to resample
+    /// @param opacity_ the opacity, 0 to 255
     texture(const Source& src, const matrix& placement_, spread_method spread_ = spread_method::repeat, resample_mode interpolation_mode = resample_mode::automatic,
             uint8_t opacity_ = 255)
         : source(src), placement(placement_), spread(spread_), interpolation(interpolation_mode), opacity(opacity_) {}
 #ifndef GFX_NO_FLOATING_POINT
-    /// A texture placed by a float matrix (held as 16.16).
+    /// @brief A texture placed by a float matrix (held as 16.16).
+    /// @param src the source
+    /// @param placement_ the placement (texture pixels to the shape's coordinates)
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param interpolation_mode how to resample
+    /// @param opacity_ the opacity, 0 to 255
     texture(const Source& src, const matrixr& placement_, spread_method spread_ = spread_method::repeat,
             resample_mode interpolation_mode = resample_mode::automatic, uint8_t opacity_ = 255)
         : source(src),
@@ -414,8 +554,14 @@ class texture final {
           interpolation(interpolation_mode),
           opacity(opacity_) {}
 #endif
-    /// A texture mapping the source rectangle src_rect onto dst_rect in the
+    /// @brief A texture mapping the source rectangle src_rect onto dst_rect in the
     /// shape's coordinates (pixel corners: the rectangles' outer edges meet).
+    /// @param src the source
+    /// @param src_rect the source rectangle
+    /// @param dst_rect the destination rectangle
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param interpolation_mode how to resample
+    /// @param opacity_ the opacity, 0 to 255
     texture(const Source& src, const rect16& src_rect, const srect16& dst_rect, spread_method spread_ = spread_method::pad,
             resample_mode interpolation_mode = resample_mode::automatic, uint8_t opacity_ = 255)
         : source(src), placement(), spread(spread_), interpolation(interpolation_mode), opacity(opacity_) {
@@ -435,51 +581,64 @@ class texture final {
 // ---------------------------------------------------------------------------
 // gradients
 
-/// A gradient's color stop: a position from 0 to 1 along the gradient, and a
+/// @brief A gradient's color stop: a position from 0 to 1 along the gradient, and a
 /// color. Every stop of a gradient has the same pixel type.
 template <typename PixelType>
 struct gradient_stop final {
     static_assert(is_pixel_v<PixelType>, "a stop's color must be a pixel");
-    /// The pixel type.
+    /// @brief The pixel type.
     using pixel_type = PixelType;
-    /// The position, Q16: 65536 is 1.0.
+    /// @brief The position, Q16: 65536 is 1.0.
     uint32_t offset;
-    /// The color.
+    /// @brief The color.
     PixelType color;
-    /// A stop at 0 in the pixel type's default color.
+    /// @brief A stop at 0 in the pixel type's default color.
     constexpr gradient_stop() : offset(0), color() {}
-    /// A stop at a fixed-point position (0 to 1, clamped).
-    constexpr gradient_stop(math::ufixed16_16 offset_, PixelType color_) : offset(offset_.raw > 65536u ? 65536u : offset_.raw), color(color_) {}
+    /// @brief A stop at a fixed-point position (0 to 1, clamped).
+    /// @param offset_ the stop's position along the gradient, 0 to 1
+    /// @param color_ the stop's color
+    constexpr gradient_stop(ufixed16_16 offset_, PixelType color_) : offset(offset_.raw > 65536u ? 65536u : offset_.raw), color(color_) {}
 #ifndef GFX_NO_FLOATING_POINT
-    /// A stop at a position from 0 to 1 (clamped).
+    /// @brief A stop at a position from 0 to 1 (clamped).
+    /// @param offset_ the stop's position along the gradient, 0 to 1
+    /// @param color_ the stop's color
     constexpr gradient_stop(float offset_, PixelType color_)
         : offset(offset_ <= 0.0f ? 0u : (offset_ >= 1.0f ? 65536u : uint32_t(offset_ * 65536.0f + 0.5f))), color(color_) {}
-    /// A stop at a position from 0 to 1 (clamped).
+    /// @brief A stop at a position from 0 to 1 (clamped).
+    /// @param offset_ the stop's position along the gradient, 0 to 1
+    /// @param color_ the stop's color
     constexpr gradient_stop(double offset_, PixelType color_) : gradient_stop(float(offset_), color_) {}
 #endif
-    /// A stop at 0 or 1 (other integers clamp).
+    /// @brief A stop at 0 or 1 (other integers clamp).
+    /// @param offset_ the stop's position along the gradient, 0 to 1
+    /// @param color_ the stop's color
     constexpr gradient_stop(int offset_, PixelType color_) : offset(offset_ <= 0 ? 0u : 65536u), color(color_) {}
 };
 
-/// A gradient coordinate, angle or radius: an integer, any math::fixed, or a
+/// @brief A gradient coordinate, angle or radius: an integer, any math::fixed, or a
 /// float, held as 16.16. Converts implicitly, so arguments can be mixed.
 struct gradient_coord final {
-    /// The value, 16.16 raw.
+    /// @brief The value, 16.16 raw.
     int32_t raw;
-    /// An integer.
+    /// @brief An integer.
+    /// @param value the coordinate, in pixels
     constexpr gradient_coord(int value) : raw(int32_t(value) * 65536) {}
-    /// Any fixed-point value.
+    /// @brief Any fixed-point value.
+    /// @param value the coordinate, in pixels
+    /// @return the result
     template <typename T, int Frac>
     constexpr gradient_coord(math::fixed<T, Frac> value) : raw(int32_t(math::fx_rescale<Frac, 16>(int32_t(value.raw)))) {}
 #ifndef GFX_NO_FLOATING_POINT
-    /// A float.
+    /// @brief A float.
+    /// @param value the coordinate, in pixels
     gradient_coord(float value) : raw(helpers::paint_float_raw(value)) {}
-    /// A double.
+    /// @brief A double.
+    /// @param value the coordinate, in pixels
     gradient_coord(double value) : raw(helpers::paint_float_raw(float(value))) {}
 #endif
 };
 
-/// What all gradients share: the stops (a caller array, never copied; RAM or
+/// @brief What all gradients share: the stops (a caller array, never copied; RAM or
 /// PROGMEM), the stops' palette when indexed, the spread, the gradient's own
 /// matrix (SVG's gradientTransform, from gradient space to the shape's
 /// coordinates), the opacity, and the size it has as a draw source.
@@ -493,45 +652,53 @@ struct gradient_coord final {
 template <typename Derived, typename PixelType, typename PaletteType, memory_space Space>
 class gradient_base {
    public:
-    /// Marks paint types.
+    /// @brief Marks paint types.
     static constexpr bool is_paint = true;
-    /// Marks gradients.
+    /// @brief Marks gradients.
     static constexpr bool is_gradient = true;
-    /// The stops' pixel type.
+    /// @brief The stops' pixel type.
     using pixel_type = PixelType;
-    /// The stops' palette type.
+    /// @brief The stops' palette type.
     using palette_type = PaletteType;
-    /// A stop.
+    /// @brief A stop.
     using stop_type = gradient_stop<PixelType>;
-    /// How the stops are held: a pointer, or a flash address for PROGMEM.
+    /// @brief How the stops are held: a pointer, or a flash address for PROGMEM.
     using stops_pointer = typename helpers::memory_pointer<Space, stop_type>::type;
 
-    /// The stops.
+    /// @brief The stops.
     stops_pointer stops;
-    /// How many stops.
+    /// @brief How many stops.
     size_t stops_count;
-    /// The stops' palette (indexed pixel types), else null.
+    /// @brief The stops' palette (indexed pixel types), else null.
     const palette_type* stops_palette;
-    /// What lies past 0 and 1.
+    /// @brief What lies past 0 and 1.
     spread_method spread;
-    /// Gradient space to the shape's coordinates.
+    /// @brief Gradient space to the shape's coordinates.
     matrix transform;
-    /// The paint's opacity, 0 to 255.
+    /// @brief The paint's opacity, 0 to 255.
     uint8_t opacity;
-    /// The size as a draw source (pixels from 0, 0).
+    /// @brief The size as a draw source (pixels from 0, 0).
     size16 size;
 
-    /// The stops' palette.
+    /// @brief The stops' palette.
+    /// @return the stops' palette
     const palette_type* palette() const { return stops_palette; }
-    /// The size as a draw source.
+    /// @brief The size as a draw source.
+    /// @return the size as a draw source
     size16 dimensions() const { return size; }
-    /// The bounds as a draw source.
+    /// @brief The bounds as a draw source.
+    /// @return the bounds as a draw source
     rect16 bounds() const { return size.bounds(); }
-    /// The color at a pixel's center, in the gradient's own space (its
+    /// @brief The color at a pixel's center, in the gradient's own space (its
     /// transform applied): the slow, general draw source path.
+    /// @param location the location
+    /// @param out_pixel receives the pixel
+    /// @return gfx_result::success, or an error
     gfx_result point(point16 location, pixel_type* out_pixel) const;
 
-    /// Sets the gradient's matrix (copy).
+    /// @brief Sets the gradient's matrix (copy).
+    /// @param m the transform
+    /// @return a copy of the gradient with the matrix
     [[nodiscard]] Derived transformed(const matrix& m) const {
         Derived d(static_cast<const Derived&>(*this));
         d.transform = m;
@@ -544,12 +711,12 @@ class gradient_base {
           stops_count(count),
           stops_palette(pal),
           spread(spread_),
-          transform(matrix::create_translate(math::fixed16_16(0), math::fixed16_16(0))),
+          transform(matrix::create_translate(fixed16_16(0), fixed16_16(0))),
           opacity(255),
           size(32767, 32767) {}
 };
 
-/// A linear gradient from (x1, y1), where it is 0, to (x2, y2), where it is
+/// @brief A linear gradient from (x1, y1), where it is 0, to (x2, y2), where it is
 /// 1, in gradient space. Endpoints are 16.16; constructors take integers,
 /// any math::fixed, or floats.
 template <typename PixelType, typename PaletteType = palette_none<PixelType>, memory_space Space = memory_space::ram>
@@ -557,21 +724,39 @@ class linear_gradient final : public gradient_base<linear_gradient<PixelType, Pa
     using base = gradient_base<linear_gradient<PixelType, PaletteType, Space>, PixelType, PaletteType, Space>;
 
    public:
-    /// The start, 16.16 raw.
+    /// @brief The start, 16.16 raw.
     int32_t x1, y1;
-    /// The end, 16.16 raw.
+    /// @brief The end, 16.16 raw.
     int32_t x2, y2;
-    /// A gradient over a caller array of stops (count stops).
+    /// @brief A gradient over a caller array of stops (count stops).
+    /// @param x1_ the first x coordinate
+    /// @param y1_ the first y coordinate
+    /// @param x2_ the second x coordinate
+    /// @param y2_ the second y coordinate
+    /// @param stops_ the stops (a view: they must outlive the gradient)
+    /// @param count the number of elements
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param palette the palette (null: none)
     linear_gradient(gradient_coord x1_, gradient_coord y1_, gradient_coord x2_, gradient_coord y2_, typename base::stops_pointer stops_, size_t count,
                     spread_method spread_ = spread_method::pad, const PaletteType* palette = nullptr)
         : base(stops_, count, palette, spread_), x1(x1_.raw), y1(y1_.raw), x2(x2_.raw), y2(y2_.raw) {}
-    /// A gradient between two points, over an array of stops.
+    /// @brief A gradient between two points, over an array of stops.
+    /// @param from the start point (offset 0)
+    /// @param to the end point (offset 1)
+    /// @param stops_ the stops (a view: they must outlive the gradient)
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param palette the palette (null: none)
     template <size_t N, memory_space S = Space, typename = helpers::enable_if_t<S == memory_space::ram>>
     linear_gradient(spoint16 from, spoint16 to, const gradient_stop<PixelType> (&stops_)[N], spread_method spread_ = spread_method::pad,
                     const PaletteType* palette = nullptr)
         : linear_gradient(from.x, from.y, to.x, to.y, stops_, N, spread_, palette) {}
 #ifndef GFX_NO_FLOATING_POINT
-    /// A gradient between two points, over an array of stops.
+    /// @brief A gradient between two points, over an array of stops.
+    /// @param from the start point (offset 0)
+    /// @param to the end point (offset 1)
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param palette the palette (null: none)
+    /// @param stops_ the stops (a view: they must outlive the gradient)
     template <size_t N, memory_space S = Space, typename = helpers::enable_if_t<S == memory_space::ram>>
     linear_gradient(pointf from, pointf to, const gradient_stop<PixelType> (&stops_)[N], spread_method spread_ = spread_method::pad,
                     const PaletteType* palette = nullptr)
@@ -579,7 +764,7 @@ class linear_gradient final : public gradient_base<linear_gradient<PixelType, Pa
 #endif
 };
 
-/// A radial gradient as SVG draws one: 0 at the focal circle (fx, fy, fr), 1
+/// @brief A radial gradient as SVG draws one: 0 at the focal circle (fx, fy, fr), 1
 /// at the circle (cx, cy, r), and the circles between interpolated. With the
 /// focal point at the center and fr 0 it's the plain radial, which has a fast
 /// path. A focal circle outside the outer one makes a cone, as in SVG 2;
@@ -589,25 +774,52 @@ class radial_gradient final : public gradient_base<radial_gradient<PixelType, Pa
     using base = gradient_base<radial_gradient<PixelType, PaletteType, Space>, PixelType, PaletteType, Space>;
 
    public:
-    /// The outer circle, 16.16 raw.
+    /// @brief The outer circle, 16.16 raw.
     int32_t cx, cy, r;
-    /// The focal circle, 16.16 raw.
+    /// @brief The focal circle, 16.16 raw.
     int32_t fx, fy, fr;
-    /// SVG's full form, over a caller array of stops.
+    /// @brief SVG's full form, over a caller array of stops.
+    /// @param cx_ the center's x coordinate
+    /// @param cy_ the center's y coordinate
+    /// @param r_ the radius
+    /// @param fx_ the focal point's x coordinate
+    /// @param fy_ the focal point's y coordinate
+    /// @param fr_ the focal radius
+    /// @param stops_ the stops (a view: they must outlive the gradient)
+    /// @param count the number of elements
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param palette the palette (null: none)
     radial_gradient(gradient_coord cx_, gradient_coord cy_, gradient_coord r_, gradient_coord fx_, gradient_coord fy_, gradient_coord fr_,
                     typename base::stops_pointer stops_, size_t count, spread_method spread_ = spread_method::pad, const PaletteType* palette = nullptr)
         : base(stops_, count, palette, spread_), cx(cx_.raw), cy(cy_.raw), r(r_.raw), fx(fx_.raw), fy(fy_.raw), fr(fr_.raw) {}
-    /// A plain radial gradient (focal point at the center).
+    /// @brief A plain radial gradient (focal point at the center).
+    /// @param cx_ the center's x coordinate
+    /// @param cy_ the center's y coordinate
+    /// @param r_ the radius
+    /// @param stops_ the stops (a view: they must outlive the gradient)
+    /// @param count the number of elements
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param palette the palette (null: none)
     radial_gradient(gradient_coord cx_, gradient_coord cy_, gradient_coord r_, typename base::stops_pointer stops_, size_t count,
                     spread_method spread_ = spread_method::pad, const PaletteType* palette = nullptr)
         : radial_gradient(cx_, cy_, r_, cx_, cy_, gradient_coord(0), stops_, count, spread_, palette) {}
-    /// A plain radial gradient over an array of stops.
+    /// @brief A plain radial gradient over an array of stops.
+    /// @param center the center
+    /// @param radius the radius
+    /// @param stops_ the stops (a view: they must outlive the gradient)
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param palette the palette (null: none)
     template <size_t N, memory_space S = Space, typename = helpers::enable_if_t<S == memory_space::ram>>
     radial_gradient(spoint16 center, int16_t radius, const gradient_stop<PixelType> (&stops_)[N], spread_method spread_ = spread_method::pad,
                     const PaletteType* palette = nullptr)
         : radial_gradient(center.x, center.y, radius, stops_, N, spread_, palette) {}
 #ifndef GFX_NO_FLOATING_POINT
-    /// A plain radial gradient over an array of stops.
+    /// @brief A plain radial gradient over an array of stops.
+    /// @param center the center
+    /// @param radius the radius
+    /// @param spread_ what lies outside the paint (see spread_method)
+    /// @param palette the palette (null: none)
+    /// @param stops_ the stops (a view: they must outlive the gradient)
     template <size_t N, memory_space S = Space, typename = helpers::enable_if_t<S == memory_space::ram>>
     radial_gradient(pointf center, float radius, const gradient_stop<PixelType> (&stops_)[N], spread_method spread_ = spread_method::pad,
                     const PaletteType* palette = nullptr)
@@ -615,7 +827,7 @@ class radial_gradient final : public gradient_base<radial_gradient<PixelType, Pa
 #endif
 };
 
-/// A conic (sweep) gradient around (cx, cy): 0 at start_angle, rising
+/// @brief A conic (sweep) gradient around (cx, cy): 0 at start_angle, rising
 /// clockwise on screen to 1 a full turn later (0 degrees is east, as gfx's
 /// arcs). Not in SVG; for gauges and color wheels.
 template <typename PixelType, typename PaletteType = palette_none<PixelType>, memory_space Space = memory_space::ram>
@@ -623,65 +835,91 @@ class conic_gradient final : public gradient_base<conic_gradient<PixelType, Pale
     using base = gradient_base<conic_gradient<PixelType, PaletteType, Space>, PixelType, PaletteType, Space>;
 
    public:
-    /// The center, 16.16 raw.
+    /// @brief The center, 16.16 raw.
     int32_t cx, cy;
-    /// The start angle, Q16 degrees.
+    /// @brief The start angle, Q16 degrees.
     int32_t start;
-    /// A conic gradient over a caller array of stops.
+    /// @brief A conic gradient over a caller array of stops.
+    /// @param cx_ the center's x coordinate
+    /// @param cy_ the center's y coordinate
+    /// @param start_angle the start, in degrees
+    /// @param stops_ the stops (a view: they must outlive the gradient)
+    /// @param count the number of elements
+    /// @param palette the palette (null: none)
     conic_gradient(gradient_coord cx_, gradient_coord cy_, gradient_coord start_angle, typename base::stops_pointer stops_, size_t count,
                    const PaletteType* palette = nullptr)
         : base(stops_, count, palette, spread_method::pad), cx(cx_.raw), cy(cy_.raw), start(start_angle.raw) {}
-    /// A conic gradient over an array of stops, start angle in whole degrees.
+    /// @brief A conic gradient over an array of stops, start angle in whole degrees.
+    /// @param center the center
+    /// @param start_angle the start, in degrees
+    /// @param stops_ the stops (a view: they must outlive the gradient)
+    /// @param palette the palette (null: none)
     template <size_t N, memory_space S = Space, typename = helpers::enable_if_t<S == memory_space::ram>>
     conic_gradient(spoint16 center, int16_t start_angle, const gradient_stop<PixelType> (&stops_)[N], const PaletteType* palette = nullptr)
         : conic_gradient(center.x, center.y, start_angle, stops_, N, palette) {}
 };
 
 // deduction from an array of stops
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N>
 linear_gradient(spoint16, spoint16, const gradient_stop<P> (&)[N]) -> linear_gradient<P>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N>
 linear_gradient(spoint16, spoint16, const gradient_stop<P> (&)[N], spread_method) -> linear_gradient<P>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N, typename Pal>
 linear_gradient(spoint16, spoint16, const gradient_stop<P> (&)[N], spread_method, const Pal*) -> linear_gradient<P, Pal>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N>
 radial_gradient(spoint16, int16_t, const gradient_stop<P> (&)[N]) -> radial_gradient<P>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N>
 radial_gradient(spoint16, int16_t, const gradient_stop<P> (&)[N], spread_method) -> radial_gradient<P>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N, typename Pal>
 radial_gradient(spoint16, int16_t, const gradient_stop<P> (&)[N], spread_method, const Pal*) -> radial_gradient<P, Pal>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N>
 conic_gradient(spoint16, int16_t, const gradient_stop<P> (&)[N]) -> conic_gradient<P>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N, typename Pal>
 conic_gradient(spoint16, int16_t, const gradient_stop<P> (&)[N], const Pal*) -> conic_gradient<P, Pal>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, typename... Rest>
 linear_gradient(gradient_coord, gradient_coord, gradient_coord, gradient_coord, const gradient_stop<P>*, size_t, Rest...) -> linear_gradient<P>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, typename... Rest>
 radial_gradient(gradient_coord, gradient_coord, gradient_coord, gradient_coord, gradient_coord, gradient_coord, const gradient_stop<P>*, size_t, Rest...)
     -> radial_gradient<P>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, typename... Rest>
 radial_gradient(gradient_coord, gradient_coord, gradient_coord, const gradient_stop<P>*, size_t, Rest...) -> radial_gradient<P>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, typename... Rest>
 conic_gradient(gradient_coord, gradient_coord, gradient_coord, const gradient_stop<P>*, size_t, Rest...) -> conic_gradient<P>;
 #ifndef GFX_NO_FLOATING_POINT
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N>
 linear_gradient(pointf, pointf, const gradient_stop<P> (&)[N]) -> linear_gradient<P>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N>
 linear_gradient(pointf, pointf, const gradient_stop<P> (&)[N], spread_method) -> linear_gradient<P>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N>
 radial_gradient(pointf, float, const gradient_stop<P> (&)[N]) -> radial_gradient<P>;
+/// @brief Deduces the gradient's pixel type (and palette type) from its stops.
 template <typename P, size_t N>
 radial_gradient(pointf, float, const gradient_stop<P> (&)[N], spread_method) -> radial_gradient<P>;
 #endif
 
 #ifdef GFX_HAS_PROGMEM
-/// A linear gradient whose stops are in PROGMEM.
+/// @brief A linear gradient whose stops are in PROGMEM.
 template <typename P, typename Pal = palette_none<P>>
 using progmem_linear_gradient = linear_gradient<P, Pal, memory_space::progmem>;
-/// A radial gradient whose stops are in PROGMEM.
+/// @brief A radial gradient whose stops are in PROGMEM.
 template <typename P, typename Pal = palette_none<P>>
 using progmem_radial_gradient = radial_gradient<P, Pal, memory_space::progmem>;
-/// A conic gradient whose stops are in PROGMEM.
+/// @brief A conic gradient whose stops are in PROGMEM.
 template <typename P, typename Pal = palette_none<P>>
 using progmem_conic_gradient = conic_gradient<P, Pal, memory_space::progmem>;
 #else
@@ -1234,25 +1472,30 @@ gfx_result gradient_base<Derived, P, Pal, Space>::point(point16 location, pixel_
     }
 }
 
-/// One color as a paint, with its own palette when indexed (a bare pixel
+/// @brief One color as a paint, with its own palette when indexed (a bare pixel
 /// passed as a color is taken to be in the destination's palette).
 template <typename PixelType, typename PaletteType = palette_none<PixelType>>
 struct solid_paint final {
-    /// Marks paint types.
+    /// @brief Marks paint types.
     static constexpr bool is_paint = true;
-    /// The color's pixel type.
+    /// @brief The color's pixel type.
     using pixel_type = PixelType;
-    /// The color's palette type.
+    /// @brief The color's palette type.
     using palette_type = PaletteType;
-    /// The color.
+    /// @brief The color.
     PixelType color;
-    /// Its palette when indexed, else null.
+    /// @brief Its palette when indexed, else null.
     const PaletteType* color_palette;
-    /// The paint's opacity, 0 to 255.
+    /// @brief The paint's opacity, 0 to 255.
     uint8_t opacity;
+    /// @brief Constructs a solid paint.
+    /// @param color_ the color
+    /// @param palette_ the color's palette when it is indexed, else null
+    /// @param opacity_ the paint's opacity, 0 to 255
     constexpr solid_paint(PixelType color_, const PaletteType* palette_ = nullptr, uint8_t opacity_ = 255)
         : color(color_), color_palette(palette_), opacity(opacity_) {}
-    /// The palette.
+    /// @brief The palette.
+    /// @return the palette
     const PaletteType* palette() const { return color_palette; }
 };
 
@@ -1331,7 +1574,10 @@ class gradient_context final {
         if (m_opacity == 0) m_valid = false;
         build(g, cache);
     }
+    /// @brief Not copyable.
     gradient_context(const gradient_context&) = delete;
+    /// @brief Not copyable.
+    /// @return *this
     gradient_context& operator=(const gradient_context&) = delete;
     ~gradient_context() {
         if (m_cache != nullptr) m_cache->release_front();
@@ -1484,11 +1730,36 @@ class texture_context final {
         }
         int32_t u, v;
         m_map.at(x, y, &u, &v);
+        if (m_sampler == resample_mode::nearest) {
+            // the source pixel itself, converted straight to W (cached)
+            for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) {
+                const int32_t ix = paint_spread_index(u >> 16, m_w, m_spread), iy = paint_spread_index(v >> 16, m_h, m_spread);
+                if (ix < 0 || iy < 0) {
+                    al[i] = 0;
+                    continue;
+                }
+                direct(paint_read(m_src, ix, iy), px + i, al + i);
+            }
+            if (m_opacity != 255) {
+                for (int k = 0; k < n; ++k) al[k] = uint8_t(div255(uint32_t(al[k]) * m_opacity));
+            }
+            return;
+        }
+        if constexpr (paint_same_opaque_layout<S, W>()) {
+            // filtered in W's own channels: every tap exists unless the
+            // spread is none
+            if (m_spread != spread_method::none) {
+                if (m_sampler == resample_mode::bicubic) {
+                    for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) px[i] = W::from_logical(typename W::int_type(paint_filter_bicubic(m_src, u, v, m_w, m_h, m_spread)));
+                } else {
+                    for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) px[i] = W::from_logical(typename W::int_type(paint_filter_bilinear(m_src, u, v, m_w, m_h, m_spread)));
+                }
+                for (int k = 0; k < n; ++k) al[k] = m_opacity;
+                return;
+            }
+        }
         uint32_t c[GFX_PAINT_CHUNK];
         switch (m_sampler) {
-            case resample_mode::nearest:
-                for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) c[i] = paint_sample_nearest(m_src, u, v, m_w, m_h, m_spread);
-                break;
             case resample_mode::bicubic:
                 for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) c[i] = paint_sample_bicubic(m_src, u, v, m_w, m_h, m_spread);
                 break;
@@ -1529,7 +1800,7 @@ struct paint_context_select<W, G, enable_if_t<is_gradient_v<G>>> {
     using type = gradient_context<W, G>;
     template <typename Xf>
     static type make(const G& g, const Xf& m, draw_cache* cache) {
-        return type(g, matrix::create_translate(math::fixed16_16(0), math::fixed16_16(0)), 255, m, cache);
+        return type(g, matrix::create_translate(fixed16_16(0), fixed16_16(0)), 255, m, cache);
     }
 };
 template <typename W, typename Source>
@@ -1667,36 +1938,47 @@ namespace helpers {
 template <typename W, typename P, typename Pal>
 class any_paint_context;
 }
-/// Any draw source whose pixels are of type PixelType (and palette
+/// @brief Any draw source whose pixels are of type PixelType (and palette
 /// PaletteType), behind function pointers: what any_paint holds for a texture
 /// chosen at runtime. Holds the source by reference.
 template <typename PixelType, typename PaletteType = palette_none<PixelType>>
 class erased_source final {
    public:
-    /// The pixel type.
+    /// @brief The pixel type.
     using pixel_type = PixelType;
-    /// The palette type.
+    /// @brief The palette type.
     using palette_type = PaletteType;
+    /// @brief An empty source (reads nothing).
     erased_source() : m_obj(nullptr), m_point(nullptr), m_cspan(nullptr), m_dim(0, 0), m_pal(nullptr) {}
-    /// Erases a draw source of this pixel and palette type.
+    /// @brief Erases a draw source of this pixel and palette type.
+    /// @param src the source
+    /// @return the result
     template <typename Source>
-    explicit erased_source(const Source& src) : m_obj(&src), m_point(&point_of<Source>), m_cspan(&cspan_of<Source>), m_dim(src.dimensions()), m_pal(src.palette()) {
+    explicit erased_source(const Source& src) : m_obj(&src), m_point(&point_of<Source>), m_cspan(&cspan_of<Source>), m_dim(src.dimensions()), m_pal(palette_of(src)) {
         static_assert(is_draw_source_v<Source>, "source must be a draw source (see gfx_target.hpp)");
         static_assert(helpers::is_same_v<typename Source::pixel_type, PixelType> && helpers::is_same_v<typename Source::palette_type, PaletteType>,
                       "the source's pixel and palette types must be the erased source's");
     }
-    /// The size.
+    /// @brief The size.
+    /// @return the size
     size16 dimensions() const { return m_dim; }
-    /// The bounds.
+    /// @brief The bounds.
+    /// @return the bounds
     rect16 bounds() const { return m_dim.bounds(); }
-    /// The palette.
+    /// @brief The palette.
+    /// @return the palette
     const palette_type* palette() const { return m_pal; }
-    /// A pixel.
+    /// @brief A pixel.
+    /// @param location the location
+    /// @param out_pixel receives the pixel
+    /// @return gfx_result::success, or an error
     gfx_result point(point16 location, pixel_type* out_pixel) const {
         if (m_obj == nullptr) return gfx_result::invalid_state;
         return m_point(m_obj, location, out_pixel);
     }
-    /// Row memory, when the source has it (else empty).
+    /// @brief Row memory, when the source has it (else empty).
+    /// @param location the location
+    /// @return the bytes from location to the end of its row, or an empty span
     gfx_cspan cspan(point16 location) const {
         if (m_obj == nullptr) return gfx_cspan{nullptr, 0};
         return m_cspan(m_obj, location);
@@ -1724,7 +2006,7 @@ class erased_source final {
     const palette_type* m_pal;
 };
 
-/// A paint chosen at runtime, with no heap: one color, a linear, radial or
+/// @brief A paint chosen at runtime, with no heap: one color, a linear, radial or
 /// conic gradient, or a texture over any draw source, all of pixel type
 /// PixelType and palette PaletteType. For an SVG renderer reading fill="red"
 /// or fill="url(#g)". Draws switch on its kind once per span, not per pixel.
@@ -1733,33 +2015,43 @@ class erased_source final {
 template <typename PixelType, typename PaletteType = palette_none<PixelType>>
 class any_paint final {
    public:
-    /// Marks paint types.
+    /// @brief Marks paint types.
     static constexpr bool is_paint = true;
-    /// The pixel type.
+    /// @brief The pixel type.
     using pixel_type = PixelType;
-    /// The palette type.
+    /// @brief The palette type.
     using palette_type = PaletteType;
-    /// What the paint holds.
+    /// @brief What the paint holds.
     enum struct kind { none = 0, solid, linear, radial, conic, texture };
 
-    /// No paint: draws nothing.
+    /// @brief No paint: draws nothing.
     any_paint() : m_kind(kind::none), m_none() {}
-    /// One color (with its palette when indexed).
+    /// @brief One color (with its palette when indexed).
+    /// @param color the color
+    /// @param palette the palette (null: none)
+    /// @param opacity the opacity, 0 to 255
     any_paint(PixelType color, const PaletteType* palette = nullptr, uint8_t opacity = 255) : m_kind(kind::solid), m_solid(color, palette, opacity) {}
-    /// A linear gradient.
+    /// @brief A linear gradient.
+    /// @param g the green channel
     any_paint(const linear_gradient<PixelType, PaletteType>& g) : m_kind(kind::linear), m_linear(g) {}
-    /// A radial gradient.
+    /// @brief A radial gradient.
+    /// @param g the green channel
     any_paint(const radial_gradient<PixelType, PaletteType>& g) : m_kind(kind::radial), m_radial(g) {}
-    /// A conic gradient.
+    /// @brief A conic gradient.
+    /// @param g the green channel
     any_paint(const conic_gradient<PixelType, PaletteType>& g) : m_kind(kind::conic), m_conic(g) {}
-    /// A texture over any source of this pixel and palette type.
+    /// @brief A texture over any source of this pixel and palette type.
+    /// @param t the value
+    /// @return a texture over any source of this pixel and palette type
     template <typename Source>
     any_paint(const texture<Source>& t) : m_kind(kind::texture), m_tex(t) {}
-    /// A draw source at its own origin.
+    /// @brief A draw source at its own origin.
+    /// @param src the source
     template <typename Source, typename = helpers::enable_if_t<is_draw_source_v<Source> && !helpers::is_paint_impl<Source>::value>>
     any_paint(const Source& src) : m_kind(kind::texture), m_tex(texture<Source>(src)) {}
 
-    /// What it holds.
+    /// @brief What it holds.
+    /// @return the kind of paint held
     kind which() const { return m_kind; }
 
    private:
@@ -1821,7 +2113,7 @@ class any_paint_context final {
             : tex(texture<tsrc>(p.m_tex.source, p.m_tex.placement, p.m_tex.spread, p.m_tex.interpolation, p.m_tex.opacity), m, c) {}
         ~ctx() {}
     };
-    static matrix unplaced() { return matrix::create_translate(math::fixed16_16(0), math::fixed16_16(0)); }
+    static matrix unplaced() { return matrix::create_translate(fixed16_16(0), fixed16_16(0)); }
     template <typename Xf>
     static ctx make(const paint_t& p, const Xf& m, draw_cache* c) {
         switch (p.m_kind) {
@@ -1839,7 +2131,10 @@ class any_paint_context final {
    public:
     template <typename Xf>
     any_paint_context(const paint_t& p, const Xf& m, draw_cache* c) : m_kind(p.m_kind), m_c(make(p, m, c)) {}
+    /// @brief Not copyable.
     any_paint_context(const any_paint_context&) = delete;
+    /// @brief Not copyable.
+    /// @return *this
     any_paint_context& operator=(const any_paint_context&) = delete;
     // the union doesn't know which context it holds: a gradient's gives back
     // its table
@@ -1884,31 +2179,391 @@ struct paint_context_select<W, any_paint<P, Pal>, void> {
 };
 }  // namespace helpers
 
-namespace draw {
-/// Draws part of a source into a rectangle of the destination, scaled to fit,
-/// anti-aliased at the rectangle's edges: a convenience over a texture paint.
-/// @param destination the draw destination
-/// @param destination_rect where the source lands (pixel corners: its
-///        outer edges)
-/// @param source the draw source
-/// @param source_rect the part of the source to draw
-/// @param interpolation how to resample (automatic: nearest one to one, bilinear
-///        shrinking, bicubic enlarging)
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
-/// @param clip optional clipping rectangle
-template <typename Destination, typename Source>
-gfx_result stretch(Destination& destination, const srect16& destination_rect, const Source& source, const rect16& source_rect,
-                   resample_mode interpolation = resample_mode::automatic, draw_cache* cache = nullptr, const srect16* clip = nullptr) {
-    const srect16 d = destination_rect.normalize();
-    const texture<Source> t(source, source_rect, d, spread_method::pad, interpolation);
-    // the rectangle's outer edges: pixel corners x1 to x2 + 1
-    return rasterize(destination, rounded_rectangle_edges(d, ssize16(0, 0)), t, fill_rule::non_zero, cache, clip);
+namespace helpers {
+// a source with its alpha ignored: copy_mode::replace under a clip shape
+template <typename Source>
+struct opaque_source;
+template <typename T>
+struct is_opaque_source {
+    static constexpr bool value = false;
+};
+template <typename S>
+struct is_opaque_source<opaque_source<S>> {
+    static constexpr bool value = true;
+};
+template <typename Source>
+struct opaque_source final {
+    using pixel_type = typename Source::pixel_type;
+    using palette_type = typename Source::palette_type;
+    const Source& src;
+    size16 dimensions() const { return src.dimensions(); }
+    rect16 bounds() const { return src.bounds(); }
+    const palette_type* palette() const { return palette_of(src); }
+    gfx_result point(point16 location, pixel_type* out_pixel) const {
+        const gfx_result r = src.point(location, out_pixel);
+        if (r == gfx_result::success) out_pixel->opacity8_in_place(255);
+        return r;
+    }
+};
+// the texture of a copy: the source moved by whole pixels, then placed by m
+// (when the copy's rectangle is drawn untransformed at m's snapped bounds)
+template <typename Source>
+GFX_FORCE_INLINE texture<Source> copy_texture(const Source& src, spoint16 offset, const matrix& m, resample_mode rs, uint8_t op) {
+    return texture<Source>(src, matrix::create_translate(offset.x, offset.y) * m, spread_method::pad, rs, op);
 }
-/// The same, for the whole source.
-template <typename Destination, typename Source>
-gfx_result stretch(Destination& destination, const srect16& destination_rect, const Source& source, resample_mode interpolation = resample_mode::automatic,
-                   draw_cache* cache = nullptr, const srect16* clip = nullptr) {
-    return stretch(destination, destination_rect, source, source.bounds(), interpolation, cache, clip);
+#ifndef GFX_NO_FLOATING_POINT
+template <typename Source>
+GFX_FORCE_INLINE texture<Source> copy_texture(const Source& src, spoint16 offset, const matrixr& m, resample_mode rs, uint8_t op) {
+    return texture<Source>(src, matrixr::create_translate(float(offset.x), float(offset.y)) * m, spread_method::pad, rs, op);
+}
+#endif
+// a scale-and-move transform takes the copy's rectangle (pixel corners) to
+// one whose corners lie within 1/64 px of whole pixels: those snapped bounds
+// (a stretch's destination rectangle), drawn untransformed so its edges are
+// exact. False for rotations, skews and fractional placements.
+template <typename Xform>
+bool copy_snap_bounds(const Xform& x, const srect16& r, srect16* out) {
+    if (x.b != 0 || x.c != 0) return false;
+    int32_t px[2], py[2];
+    x.map(int32_t(r.x1) * raster_one, int32_t(r.y1) * raster_one, &px[0], &py[0]);
+    x.map((int32_t(r.x2) + 1) * raster_one, (int32_t(r.y2) + 1) * raster_one, &px[1], &py[1]);
+    int32_t v[4] = {px[0], py[0], px[1], py[1]};
+    for (int i = 0; i < 4; ++i) {
+        const int32_t w = (v[i] + raster_one / 2) & ~int32_t(raster_one - 1);
+        if (v[i] - w > 4 || w - v[i] > 4) return false;
+        if (w < -32768 * raster_one || w > 32768 * raster_one) return false;
+        v[i] = w / raster_one;
+    }
+    const int32_t x1 = v[0] < v[2] ? v[0] : v[2], x2 = v[0] < v[2] ? v[2] : v[0];
+    const int32_t y1 = v[1] < v[3] ? v[1] : v[3], y2 = v[1] < v[3] ? v[3] : v[1];
+    if (x2 <= x1 || y2 <= y1) return false;
+    *out = srect16(int16_t(x1), int16_t(y1), int16_t(x2 - 1), int16_t(y2 - 1));
+    return true;
+}
+// copy() through the rasterizer: the landing rectangle drawn with the source
+// as a texture moved by whole pixels, then through m (identity_matrix: read
+// directly, no resampling) and clip (any clip: a rect or a clip shape). The
+// spread is pad, so a resampled copy's edges stay opaque.
+template <typename Destination, typename Source, typename Transform, typename Clip>
+gfx_result copy_raster(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity,
+                       const Transform& m, resample_mode interpolation, draw_cache* cache, const Clip& clip) {
+    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
+    static_assert(is_draw_source_v<Source>, "source must be a draw source (see gfx_target.hpp)");
+    if (opacity == 0 && mode == copy_mode::blend) return gfx_result::success;
+    const rect16 sr = source_rect.normalize().crop(source.bounds());
+    if (!sr.intersects(source.bounds())) return gfx_result::success;
+    const int32_t x1 = int32_t(location.x), y1 = int32_t(location.y);
+    const int32_t x2 = x1 + int32_t(sr.width()) - 1, y2 = y1 + int32_t(sr.height()) - 1;
+    if (x2 < -32768 || y2 < -32768 || x1 > 32767 || y1 > 32767) return gfx_result::success;
+    const srect16 dr(int16_t(x1 < -32768 ? -32768 : x1), int16_t(y1 < -32768 ? -32768 : y1), int16_t(x2 > 32767 ? 32767 : x2), int16_t(y2 > 32767 ? 32767 : y2));
+    // source pixel (sx, sy) lands at (sx + dx, sy + dy), before m
+    const spoint16 offset(int16_t(x1 - int32_t(sr.x1)), int16_t(y1 - int32_t(sr.y1)));
+    const uint8_t op = mode == copy_mode::replace ? uint8_t(255) : opacity;
+    if constexpr (Source::pixel_type::has_alpha && !is_opaque_source<Source>::value) {
+        if (mode == copy_mode::replace) {
+            const opaque_source<Source> os{source};
+            return copy_raster(destination, location, os, source_rect, copy_mode::blend, op, m, interpolation, cache, clip);
+        }
+    }
+    if constexpr (!is_same<Transform, identity_matrix>::value) {
+        // a stretch: exact edges at the snapped destination rectangle
+        srect16 snapped;
+        if (copy_snap_bounds(make_raster_xform(m), dr, &snapped)) {
+            const texture<Source> t = copy_texture(source, offset, m, interpolation, op);
+            return raster_draw(destination, rounded_rectangle_edges(snapped, ssize16(0, 0)), t, fill_rule::non_zero, identity_matrix(), cache, clip);
+        }
+    }
+    const texture<Source> t(source, offset, spread_method::pad, interpolation, op);
+    return raster_draw(destination, rounded_rectangle_edges(dr, ssize16(0, 0)), t, fill_rule::non_zero, m, cache, clip);
+}
+// copy() with a transform: matrix::identity with no clip or a clip rectangle
+// is the plain 1:1 copy, at no cost; anything else goes through copy_raster
+template <bool Fade, typename Destination, typename Source, typename Transform, typename Clip>
+gfx_result copy_xf(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity,
+                   const Transform& m, resample_mode interpolation, draw_cache* cache, const Clip& clip) {
+    if constexpr (is_same<Transform, identity_matrix>::value && is_rect_clip_v<Clip>) {
+        (void)m;
+        (void)cache;
+        (void)interpolation;
+        if constexpr (Fade) {
+            return draw::copy(destination, location, source, source_rect, mode, opacity, clip);
+        } else {
+            (void)opacity;
+            return draw::copy(destination, location, source, source_rect, mode, clip);
+        }
+    } else {
+        return copy_raster(destination, location, source, source_rect, mode, opacity, m, interpolation, cache, clip);
+    }
+}
+}  // namespace helpers
+
+namespace draw {
+// copy() through a clip shape, or through a transform. These go through the
+// rasterizer (the source as a texture moved by whole pixels; resampled under
+// a transform), so edges are anti-aliased against the clip shape and the
+// transformed rectangle. In replace mode the source's alpha is ignored, and
+// edge pixels blend by their coverage. The forms without a cache use the
+// GFX_DRAW_CACHE_STACK_SIZE stack buffer. A transform moves the copied
+// rectangle and its pixels together (location is before the transform).
+//
+// A stretch (gfx 2.x's scaled draw::bitmap) is a copy through a fit matrix:
+//   draw::copy(dst, spoint16(0, 0), src, src_rect, copy_mode::blend,
+//              matrix::create_fit_to(ssize16(w, h), bounds), resample_mode::bilinear);
+// where w and h are src_rect's size. Its edges land exactly on bounds.
+
+/// @brief Copies a rectangle of a source inside a clip shape.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param clip the clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Shape>
+gfx_result copy(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode, const shape_clip<Shape>& clip) {
+    return helpers::copy_raster(destination, location, source, source_rect, mode, uint8_t(255), identity_matrix(), resample_mode::nearest, nullptr, clip);
+}
+/// @brief Copies all of a source inside a clip shape.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param clip the clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Shape>
+gfx_result copy(Destination& destination, spoint16 location, const Source& source, copy_mode mode, const shape_clip<Shape>& clip) {
+    return helpers::copy_raster(destination, location, source, source.bounds(), mode, uint8_t(255), identity_matrix(), resample_mode::nearest, nullptr, clip);
+}
+/// @brief Copies a rectangle of a source at an opacity inside a clip shape.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param clip the clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Shape>
+gfx_result copy(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity, const shape_clip<Shape>& clip) {
+    return helpers::copy_raster(destination, location, source, source_rect, mode, opacity, identity_matrix(), resample_mode::nearest, nullptr, clip);
+}
+/// @brief Copies all of a source at an opacity inside a clip shape.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param clip the clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Shape>
+gfx_result copy(Destination& destination, spoint16 location, const Source& source, copy_mode mode, uint8_t opacity, const shape_clip<Shape>& clip) {
+    return helpers::copy_raster(destination, location, source, source.bounds(), mode, opacity, identity_matrix(), resample_mode::nearest, nullptr, clip);
+}
+/// @brief Copies a rectangle of a source inside a clip shape, to an unsigned location.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param clip the clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Shape>
+gfx_result copy(Destination& destination, point16 location, const Source& source, const rect16& source_rect, copy_mode mode, const shape_clip<Shape>& clip) {
+    return helpers::copy_raster(destination, (spoint16)location, source, source_rect, mode, uint8_t(255), identity_matrix(), resample_mode::nearest, nullptr, clip);
+}
+/// @brief Copies all of a source inside a clip shape, to an unsigned location.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param clip the clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Shape>
+gfx_result copy(Destination& destination, point16 location, const Source& source, copy_mode mode, const shape_clip<Shape>& clip) {
+    return helpers::copy_raster(destination, (spoint16)location, source, source.bounds(), mode, uint8_t(255), identity_matrix(), resample_mode::nearest, nullptr, clip);
+}
+/// @brief Copies a rectangle of a source at an opacity inside a clip shape, to an unsigned location.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param clip the clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Shape>
+gfx_result copy(Destination& destination, point16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity, const shape_clip<Shape>& clip) {
+    return helpers::copy_raster(destination, (spoint16)location, source, source_rect, mode, opacity, identity_matrix(), resample_mode::nearest, nullptr, clip);
+}
+/// @brief Copies all of a source at an opacity inside a clip shape, to an unsigned location.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param clip the clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Shape>
+gfx_result copy(Destination& destination, point16 location, const Source& source, copy_mode mode, uint8_t opacity, const shape_clip<Shape>& clip) {
+    return helpers::copy_raster(destination, (spoint16)location, source, source.bounds(), mode, opacity, identity_matrix(), resample_mode::nearest, nullptr, clip);
+}
+/// @brief Copies a rectangle of a source through a transform.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
+                                                                                                  const Source& source, const rect16& source_rect,
+                                                                                                  copy_mode mode, const Transform& m,
+                                                                                                  resample_mode interpolation = resample_mode::automatic,
+                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, location, source, source_rect, mode, uint8_t(255), m, interpolation, cache, clip);
+}
+/// @brief Copies all of a source through a transform.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
+                                                                                                  const Source& source, copy_mode mode, const Transform& m,
+                                                                                                  resample_mode interpolation = resample_mode::automatic,
+                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, location, source, source.bounds(), mode, uint8_t(255), m, interpolation, cache, clip);
+}
+/// @brief Copies a rectangle of a source at an opacity through a transform.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
+                                                                                                  const Source& source, const rect16& source_rect,
+                                                                                                  copy_mode mode, uint8_t opacity, const Transform& m,
+                                                                                                  resample_mode interpolation = resample_mode::automatic,
+                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, location, source, source_rect, mode, opacity, m, interpolation, cache, clip);
+}
+/// @brief Copies all of a source at an opacity through a transform.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
+                                                                                                  const Source& source, copy_mode mode, uint8_t opacity,
+                                                                                                  const Transform& m,
+                                                                                                  resample_mode interpolation = resample_mode::automatic,
+                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, location, source, source.bounds(), mode, opacity, m, interpolation, cache, clip);
+}
+/// @brief Copies a rectangle of a source through a transform, to an unsigned location.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
+                                                                                                  const Source& source, const rect16& source_rect,
+                                                                                                  copy_mode mode, const Transform& m,
+                                                                                                  resample_mode interpolation = resample_mode::automatic,
+                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, (spoint16)location, source, source_rect, mode, uint8_t(255), m, interpolation, cache, clip);
+}
+/// @brief Copies all of a source through a transform, to an unsigned location.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
+                                                                                                  const Source& source, copy_mode mode, const Transform& m,
+                                                                                                  resample_mode interpolation = resample_mode::automatic,
+                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, (spoint16)location, source, source.bounds(), mode, uint8_t(255), m, interpolation, cache, clip);
+}
+/// @brief Copies a rectangle of a source at an opacity through a transform, to an unsigned location.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
+                                                                                                  const Source& source, const rect16& source_rect,
+                                                                                                  copy_mode mode, uint8_t opacity, const Transform& m,
+                                                                                                  resample_mode interpolation = resample_mode::automatic,
+                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, (spoint16)location, source, source_rect, mode, opacity, m, interpolation, cache, clip);
+}
+/// @brief Copies all of a source at an opacity through a transform, to an unsigned location.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
+                                                                                                  const Source& source, copy_mode mode, uint8_t opacity,
+                                                                                                  const Transform& m,
+                                                                                                  resample_mode interpolation = resample_mode::automatic,
+                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, (spoint16)location, source, source.bounds(), mode, opacity, m, interpolation, cache, clip);
 }
 }  // namespace draw
 }  // namespace gfx

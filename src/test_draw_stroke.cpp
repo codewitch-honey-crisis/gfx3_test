@@ -120,10 +120,10 @@ void random_geometry(geometry& g) {
 int16_t g_dash[5];
 // a random style: width 1/16 to about 19 px, any cap, join and limit, maybe dashed
 stroke_style random_style() {
-    stroke_style s(math::fixed24_8::from_raw(rnd(300 * 16) + 16), line_cap(rnd(3)), line_join(rnd(3)), math::fixed24_8::from_raw(rnd(6 * 256) + 256));
+    stroke_style s(fixed24_8::from_raw(rnd(300 * 16) + 16), line_cap(rnd(3)), line_join(rnd(3)), fixed24_8::from_raw(rnd(6 * 256) + 256));
     const int nd = rnd(5);
     for (int i = 0; i < nd; ++i) g_dash[i] = int16_t(rnd(20));
-    if (nd != 0) s = s.dashed(g_dash, size_t(nd), math::fixed24_8::from_raw(rnd(100 * 256) - 50 * 256));
+    if (nd != 0) s = s.dashed(g_dash, size_t(nd), fixed24_8::from_raw(rnd(100 * 256) - 50 * 256));
     return s;
 }
 }  // namespace
@@ -146,7 +146,7 @@ TEST(stroke_line_areas) {
     }
     // fractional widths through a stroke style
     clear(b);
-    CHECK(draw::line(b, srect16(10, 20, 110, 20), white, stroke_style(math::fixed24_8::from_raw(640))) == gfx_result::success);  // 2.5 px
+    CHECK(draw::line(b, srect16(10, 20, 110, 20), white, stroke_style(fixed24_8::from_raw(640))) == gfx_result::success);  // 2.5 px
     CHECK(near(area(b), 250.0, 0.5, 2));
     save("stroke_lines.bmp", b);
 }
@@ -289,7 +289,7 @@ TEST(stroke_identical_with_any_cache) {
         const srect16 cr(30, 40, 170, 150);
         clear(b);
         draw_cache c64(g_cache, 64);
-        CHECK(draw::path(b, g, white, s, &c64, &cr) == gfx_result::success);
+        CHECK(draw::path(b, g, white, s, &c64, cr) == gfx_result::success);
         bool ok = true;
         for (int y = 0; y < H; ++y) {
             for (int x = 0; x < W; ++x) ok = ok && at(b, x, y) == (cr.intersects(spoint16(int16_t(x), int16_t(y))) ? at(a, x, y) : 0);
@@ -309,11 +309,11 @@ TEST(stroke_dashes) {
     CHECK(at(b, 15, 20) == 255 && at(b, 25, 20) == 0 && at(b, 35, 20) == 255);
     // an offset of 10 swaps on and off
     clear(c);
-    CHECK(draw::line(c, srect16(10, 20, 110, 20), white, stroke_style(4).dashed(d1, math::fixed24_8(10))) == gfx_result::success);
+    CHECK(draw::line(c, srect16(10, 20, 110, 20), white, stroke_style(4).dashed(d1, fixed24_8(10))) == gfx_result::success);
     CHECK(at(c, 15, 20) == 0 && at(c, 25, 20) == 255);
     // a negative offset is the same as its positive remainder
     clear(b);
-    CHECK(draw::line(b, srect16(10, 20, 110, 20), white, stroke_style(4).dashed(d1, math::fixed24_8(-10))) == gfx_result::success);
+    CHECK(draw::line(b, srect16(10, 20, 110, 20), white, stroke_style(4).dashed(d1, fixed24_8(-10))) == gfx_result::success);
     CHECK(same(b, c));
     // an odd count repeats: {10} is {10, 10}
     const int16_t d2[] = {10};
@@ -338,7 +338,7 @@ TEST(stroke_dashes) {
     CHECK(draw::line(b, srect16(10, 20, 110, 20), white, stroke_style(4).dashed(d5)) == gfx_result::success);
     CHECK(same(b, c));
     // fixed-point lengths
-    const math::fixed24_8 d6[] = {math::fixed24_8(10), math::fixed24_8(10)};
+    const fixed24_8 d6[] = {fixed24_8(10), fixed24_8(10)};
     clear(b);
     CHECK(draw::line(b, srect16(10, 20, 110, 20), white, stroke_style(4).dashed(d6)) == gfx_result::success);
     clear(c);
@@ -439,7 +439,7 @@ TEST(stroke_geometry) {
     // a geometry's circle is the ellipse stroke's ring, pixel for pixel
     {
         geometry g(g_geo, sizeof(g_geo));
-        CHECK(g.circle(math::fixed24_8::from_raw(60 * 256 + 128), math::fixed24_8::from_raw(60 * 256 + 128), 50) == gfx_result::success);
+        CHECK(g.circle(fixed24_8::from_raw(60 * 256 + 128), fixed24_8::from_raw(60 * 256 + 128), 50) == gfx_result::success);
         clear(a);
         clear(b);
         CHECK(draw::path(a, g, white, 6) == gfx_result::success);
@@ -450,8 +450,8 @@ TEST(stroke_geometry) {
     {
         static const spoint16 Z[] = {{20, 40}, {80, 20}, {60, 90}, {130, 60}, {100, 30}};
         geometry g(g_geo, sizeof(g_geo));
-        CHECK(g.move_to(math::fixed24_8::from_raw(20 * 256 + 128), math::fixed24_8::from_raw(40 * 256 + 128)) == gfx_result::success);
-        for (int i = 1; i < 5; ++i) CHECK(g.line_to(math::fixed24_8::from_raw(Z[i].x * 256 + 128), math::fixed24_8::from_raw(Z[i].y * 256 + 128)) == gfx_result::success);
+        CHECK(g.move_to(fixed24_8::from_raw(20 * 256 + 128), fixed24_8::from_raw(40 * 256 + 128)) == gfx_result::success);
+        for (int i = 1; i < 5; ++i) CHECK(g.line_to(fixed24_8::from_raw(Z[i].x * 256 + 128), fixed24_8::from_raw(Z[i].y * 256 + 128)) == gfx_result::success);
         for (int j = 0; j < 3; ++j) {
             clear(a);
             clear(b);
@@ -600,14 +600,14 @@ TEST(stroke_transforms) {
         clear(a);
         clear(b);
         CHECK(draw::path(a, g3, white, 9, line_cap::round, line_join::round, 4) == gfx_result::success);
-        CHECK(draw::path(b, g1, white, 3, line_cap::round, line_join::round, 4, matrix::create_scale(math::fixed16_16(3), math::fixed16_16(3))) == gfx_result::success);
+        CHECK(draw::path(b, g1, white, 3, line_cap::round, line_join::round, 4, matrix::create_scale(fixed16_16(3), fixed16_16(3))) == gfx_result::success);
         CHECK(near(area(b), area(a), 3.0, 5));
         // an uneven scale widens the pen one way: a horizontal line 2 wide,
         // scaled 1 by 4, is 8 tall
         clear(b);
         geometry gl(g_geo, 1024);
         CHECK(gl.line(10, 10, 110, 10) == gfx_result::success);
-        CHECK(draw::path(b, gl, white, stroke_style(2), matrix::create_scale(math::fixed16_16(1), math::fixed16_16(4))) == gfx_result::success);
+        CHECK(draw::path(b, gl, white, stroke_style(2), matrix::create_scale(fixed16_16(1), fixed16_16(4))) == gfx_result::success);
         CHECK(near(area(b), 800, 1.0, 3));
     }
 #ifndef GFX_NO_FLOATING_POINT
@@ -648,7 +648,7 @@ TEST(stroke_clips_and_overloads) {
     // a clip rect crops
     const srect16 cr(0, 0, 100, 219);
     clear(a);
-    CHECK(draw::rectangle(a, srect16(30, 30, 170, 150), white, 25, line_join::miter, 4, nullptr, &cr) == gfx_result::success);
+    CHECK(draw::rectangle(a, srect16(30, 30, 170, 150), white, 25, line_join::miter, 4, nullptr, cr) == gfx_result::success);
     CHECK(at(a, 150, 30) == 0 && at(a, 40, 30) == 255);
     // unsigned overloads
     clear(a);
@@ -737,8 +737,8 @@ TEST(stroke_estimates_bound) {
         if (s.cells_estimate() < w.cells) ++under;
     };
     for (int it = 0; it < 3000; ++it) {
-        const helpers::stroke_params p(stroke_style(math::fixed24_8::from_raw(rnd(40 * 256) + 16), line_cap(rnd(3)), line_join(rnd(3)),
-                                                    math::fixed24_8::from_raw(rnd(10 * 256) + 256)));
+        const helpers::stroke_params p(stroke_style(fixed24_8::from_raw(rnd(40 * 256) + 16), line_cap(rnd(3)), line_join(rnd(3)),
+                                                    fixed24_8::from_raw(rnd(10 * 256) + 256)));
         const int n = rnd(10) + 2;
         for (int i = 0; i < n; ++i) pts[i] = spoint16(int16_t(rnd(300)), int16_t(rnd(300)));
         chk(stroke_edges<helpers::stroke_path_source<const_spath16, false>>(helpers::stroke_path_source<const_spath16, false>(const_spath16(size_t(n), pts)), p));

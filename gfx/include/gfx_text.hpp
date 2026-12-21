@@ -24,7 +24,7 @@ namespace gfx {
     struct text_info final {
         text_handle text;
         size_t text_byte_count; // might need to be codepoint count? but i think it's byte count, because it was before in gfx2
-        math::fixed24_8 font_size; // negative numbers are invalid
+        fixed24_8 font_size; // negative numbers are invalid
         // a font_size of zero is valid, indicates no size, and is typically used for auto sizing wherein it fits the entire text within the margins provided
         // when doing so overflow should be clipped, and justified as indicatedsize_t text_byte_count;
         const font* text_font;
@@ -77,7 +77,7 @@ namespace gfx {
          /// @param in_out_x The position of the x coord, in = current, out = next = supports subpixels
          /// @param in_out_y The position of the y coord, in = current, out = next = supports subpixels
          /// @return true if there's more room to advance, otherwise false // TODO: return might be true if advanced, otherwise false (subtle difference)
-         virtual bool advance(const text_info* info, const srect16& bounds, unsigned int position, math::fixed24_8* in_out_x, math::fixed24_8* in_out_y) = 0;
+         virtual bool advance(const text_info* info, const srect16& bounds, unsigned int position, fixed24_8* in_out_x, fixed24_8* in_out_y) = 0;
          // look at gfx2's text layouting for an example. i think it's in gfx_font. it doesn't do justification or anything tho
     };
     // TODO: word wrap might be better off as a separate text_layout derivative?
