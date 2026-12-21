@@ -27,7 +27,7 @@ Take a look at the proposals also see anywhere for // TODOs (remove the todo com
 
 Nothing is nailed down in the new code. It's all proposal and may need significant adjustments. It's intended as a kind of direction.
 
-We'll need draw::fast_icon() and draw::icon() probably to satisfy the font draws.
+We'll need draw::fast_icon() and draw::icon() probably to satisfy the font draws. i suspect draw::icon will be tricky. we also may need an internal version of it that does a fraction of a texture or gradient such that we can string icons font glyphs together and texturize an entire text block. same with clipping regions. tricky.  (the partial stuff should not be exposed directly to the user, it will be used by draw::text())
 
 Also help me understand non-rectangular clip region use because i thought the first class draws like shape draws all supported that. I do want that, plus stretch and copy and such, to all support that. The idea is that first class (rasterized) draws all support the high level features that the rasterizer provides, including texturing/gradients (where applicable), transformation, and irregular clips. The API should reflect that, so things like filled_ellipse may need to be changed accordingly. keep simpler hot/fast paths internally for when the high level features aren't used so we don't hemorrage performance. Also the apis say "rect" for their dest target rect argument or whatever. it should be "bounds"
 
