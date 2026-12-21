@@ -28,6 +28,7 @@ add_executable(gfx3_test
     src/test_geometry.cpp
     src/test_draw_stroke.cpp
     src/test_draw_paint.cpp
+    src/test_draw_icon.cpp
 )
 
 if(MSVC)

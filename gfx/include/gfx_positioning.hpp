@@ -736,6 +736,11 @@ using progmem_spath16 = progmem_pathx<int16_t>;
 using point16 = pointx<uint16_t>;
 /// @brief A size with 16-bit unsigned values.
 using size16 = sizex<uint16_t>;
+/// @brief The size of a w by h rectangle after r.
+/// @param size the size before turning
+/// @param r the rotation
+/// @return size, with width and height swapped when r turns by an odd number of quarters
+constexpr size16 rotate_size(size16 size, rotation r) { return rotation_swaps_axes(r) ? size16(size.height, size.width) : size; }
 /// @brief A rectangle with 16-bit unsigned coordinates.
 using rect16 = rectx<uint16_t>;
 /// @brief A mutable path with 16-bit unsigned coordinates.

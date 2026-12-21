@@ -472,6 +472,34 @@ struct gfx_cspan final {
     constexpr explicit operator bool() const { return cdata != nullptr && length != 0; }
 };
 /// @brief The resample mode for stretching, and font interpolation
+/// @brief One of the eight ways to turn and flip a rectangle by quarter turns,
+/// numbered like TFT_eSPI's screen rotations 0-7. Bits 0-1 count quarter turns
+/// clockwise from upright; bit 2 mirrors the image left to right (as in
+/// backward text) before it turns. An odd value (value & 1) swaps width and
+/// height. draw::fast_icon takes one; any other angle is a matrix.
+enum struct rotation : uint8_t {
+    /// @brief Upright.
+    r0 = 0,
+    /// @brief A quarter turn clockwise: the top edge becomes the right edge.
+    r90 = 1,
+    /// @brief Upside down.
+    r180 = 2,
+    /// @brief A quarter turn counterclockwise: the top edge becomes the left edge.
+    r270 = 3,
+    /// @brief Mirrored left to right.
+    mirror_r0 = 4,
+    /// @brief Mirrored left to right, then a quarter turn clockwise.
+    mirror_r90 = 5,
+    /// @brief Mirrored left to right, then upside down (the same as mirrored top to bottom).
+    mirror_r180 = 6,
+    /// @brief Mirrored left to right, then a quarter turn counterclockwise.
+    mirror_r270 = 7
+};
+/// @brief Whether r swaps width and height (an odd number of quarter turns).
+/// @param r the rotation
+/// @return true for r90, r270, mirror_r90 and mirror_r270
+constexpr bool rotation_swaps_axes(rotation r) { return (uint8_t(r) & 1) != 0; }
+
 enum struct resample_mode {
     /// @brief Do not resample
     none = 0, // TODO: this might? not be valid everywhere, and the current code that uses this does not handle it yet. check over any code that uses resample_mode to make sure it handles "none". with font_decoders this gets the nearest native font size

@@ -8,7 +8,6 @@ int main(int argc, char** argv) {
     auto bmp = create_bitmap<rgb_pixel<16>>(size16(64, 64));
     if (!bmp.initialized()) return 1;
     bmp.clear(bmp.bounds());
-    allocator& heap = default_allocator();
-    heap.deallocate(heap.state, bmp.buffer().data, bmp.buffer().length);
+    free_bitmap(bmp);
     return 0;
 }

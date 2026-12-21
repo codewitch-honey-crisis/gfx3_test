@@ -504,7 +504,8 @@ gfx_result blend_row_impl(blend_generic, Destination& dst, int x, int y, int wid
 // destinations blend in rgba and map back to the palette. Anything else goes
 // through point(). Each path caches its last result, so a run over a uniform
 // background blends once.
-// TODO: I want 4 bit and 1 bit *cov handling which will be used as fast paths by draw::icon like gfx v2 does with 8-bit icons. A big reason is font glyph caching, as this can save significant memory and is no loss, on say, 8-gray e-paper or monochrome displays
+// blend_row_cov (below) takes 1-, 2-, 4- and 8-bit coverage, packed, and can
+// invert it: icons and font glyphs.
 template <typename Destination>
 gfx_result blend_row(Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, uint8_t alpha) {
     static_assert(is_draw_source_v<Destination>, "blending reads the destination: it must be a draw source too");
@@ -512,6 +513,125 @@ gfx_result blend_row(Destination& dst, int x, int y, int width, typename Destina
     // decided once per row, so neither loop tests for coverage per pixel
     if (cov == nullptr) return blend_run_impl(typename blend_tag<Destination>::type{}, dst, x, y, width, px, alpha);
     return blend_row_impl(typename blend_tag<Destination>::type{}, dst, x, y, width, px, cov, alpha);
+}
+
+// reads packed coverage values of Bits bits (1, 2, 4 or 8), most significant
+// bits first within each byte, as sub-byte bitmaps store pixels
+template <unsigned Bits>
+struct coverage_reader final {
+    static_assert(Bits == 1 || Bits == 2 || Bits == 4 || Bits == 8, "coverage is 1, 2, 4 or 8 bits");
+    static constexpr uint32_t max = (1u << Bits) - 1u;
+    const uint8_t* p;
+    uint8_t shift;  // the current value's shift within *p
+    GFX_FORCE_INLINE coverage_reader(const uint8_t* data, unsigned bit_offset) : p(data + (bit_offset >> 3)), shift(uint8_t(8u - Bits - (bit_offset & 7u))) {}
+    GFX_FORCE_INLINE uint32_t get() const {
+        if constexpr (Bits == 8) {
+            return *p;
+        } else {
+            return (uint32_t(*p) >> shift) & max;
+        }
+    }
+    GFX_FORCE_INLINE void next() {
+        if constexpr (Bits == 8) {
+            ++p;
+        } else {
+            if (shift == 0) {
+                shift = uint8_t(8u - Bits);
+                ++p;
+            } else {
+                shift = uint8_t(shift - Bits);
+            }
+        }
+    }
+    // n values (xor flip) as 8-bit coverage into out, or-ing them into any
+    // and and-ing them into all; a whole byte at a time once aligned
+    GFX_FORCE_INLINE void decode(int n, uint32_t flip, uint8_t* out, uint32_t* any, uint32_t* all) {
+        uint32_t a = *any, l = *all;
+        int k = 0;
+        if constexpr (Bits < 8) {
+            constexpr int per = int(8u / Bits);
+            while (k < n && shift != uint8_t(8u - Bits)) {
+                const uint32_t v = get() ^ flip;
+                next();
+                a |= v;
+                l &= v;
+                out[k++] = expand(v);
+            }
+            const uint32_t fb = flip ? 0xFFu : 0u;
+            for (; n - k >= per; k += per) {
+                const uint32_t b = uint32_t(*p++) ^ fb;
+                for (int j = 0; j < per; ++j) {
+                    const uint32_t v = (b >> (8u - Bits * unsigned(j + 1))) & max;
+                    a |= v;
+                    l &= v;
+                    out[k + j] = expand(v);
+                }
+            }
+        }
+        for (; k < n; ++k) {
+            const uint32_t v = get() ^ flip;
+            next();
+            a |= v;
+            l &= v;
+            out[k] = expand(v);
+        }
+        *any = a;
+        *all = l;
+    }
+    // a value (0..max) as 8-bit coverage
+    static GFX_FORCE_INLINE uint8_t expand(uint32_t v) {
+        if constexpr (Bits == 1) return uint8_t(v ? 255u : 0u);
+        else if constexpr (Bits == 2) return uint8_t(v * 85u);
+        else if constexpr (Bits == 4) return uint8_t(v * 17u);
+        else return uint8_t(v);
+    }
+};
+
+/// @brief Pixels of partial coverage blend_row_cov expands per step, on the stack.
+#ifndef GFX_COVERAGE_CHUNK
+#define GFX_COVERAGE_CHUNK 32
+#endif
+
+// Blends px over pixels [x, x + width) of row y (inside the destination) by
+// packed coverage: Bits bits per pixel (1, 2, 4 or 8), most significant bits
+// first, starting bit_offset bits into cov (a multiple of Bits, as a bitmap's
+// pixels are; 0..7 is enough: whole bytes move cov). Each pixel's alpha is
+// alpha times its coverage; invert uses max minus the coverage. This is how
+// icons and font glyphs reach blend_row's fast paths without a row expanded
+// to 8 bits first:
+// - uninverted 8-bit coverage is blend_row itself;
+// - otherwise the row is decoded GFX_COVERAGE_CHUNK pixels at a time: an
+//   all-clear chunk is skipped, an all-solid one is one blend_run_impl (a
+//   store when alpha is 255), and any other goes to the per-pixel blender in
+//   one call. (Splitting rows into runs instead cost a span lookup per run,
+//   and glyph rows are mostly short runs: about 3x slower.)
+// The destination must be readable.
+template <unsigned Bits, typename Destination>
+gfx_result blend_row_cov(Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, unsigned bit_offset, bool invert,
+                         uint8_t alpha) {
+    static_assert(is_draw_source_v<Destination>, "blending reads the destination: it must be a draw source too");
+    using reader = coverage_reader<Bits>;
+    using tag = typename blend_tag<Destination>::type;
+    if (width <= 0 || alpha == 0) return gfx_result::success;
+    if constexpr (Bits == 8) {
+        if (!invert) return blend_row(dst, x, y, width, px, cov + (bit_offset >> 3), alpha);
+    }
+    const uint32_t flip = invert ? reader::max : 0u;  // v ^ max is max - v
+    reader rd(cov, bit_offset);
+    uint8_t chunk[GFX_COVERAGE_CHUNK];
+    int i = 0;
+    while (i < width) {
+        const int n = width - i < GFX_COVERAGE_CHUNK ? width - i : GFX_COVERAGE_CHUNK;
+        uint32_t any = 0, all = reader::max;
+        rd.decode(n, flip, chunk, &any, &all);
+        if (any != 0) {
+            const gfx_result r =
+                all == reader::max ? blend_run_impl(tag{}, dst, x + i, y, n, px, alpha) : blend_row_impl(tag{}, dst, x + i, y, n, px, chunk, alpha);
+            if (r != gfx_result::success) return r;
+        }
+        i += n;
+    }
+    return gfx_result::success;
 }
 
 // Writes one solid color to a destination, clipped. The color is converted to

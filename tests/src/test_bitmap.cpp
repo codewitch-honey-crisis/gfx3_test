@@ -226,16 +226,20 @@ TEST(bitmap_create_with_allocator) {
     auto clone = create_bitmap_from(src, size16(6, 2), a);
     CHECK(clone.palette() == &pal);
     CHECK_EQ(heap.live, 200u + 6);  // 12 four-bit pixels
-    // the caller frees: buffer() of a create_bitmap() result is the allocation
-    a.deallocate(a.state, b.buffer().data, b.buffer().length);
-    a.deallocate(a.state, clone.buffer().data, clone.buffer().length);
+    // the caller frees through the same allocator; the bitmap is reset
+    free_bitmap(b, a);
+    free_bitmap(clone, a);
+    CHECK(!b.initialized());
+    CHECK(!clone.initialized());
     CHECK_EQ(heap.live, 0u);
     CHECK_EQ(heap.allocations, 2u);
+    free_bitmap(b, a);  // a second free does nothing
+    CHECK_EQ(heap.live, 0u);
     // no allocator: the default (heap) allocator, freed through it
     auto m = create_bitmap<gsc_pixel<8>>(size16(3, 3));
     CHECK(m.initialized());
-    allocator& d = default_allocator();
-    d.deallocate(d.state, m.buffer().data, m.buffer().length);
+    free_bitmap(m);
+    CHECK(!m.initialized());
 }
 
 TEST(bitmap_draw_copy) {

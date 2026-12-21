@@ -22,4 +22,5 @@
 #include "gfx_geometry.hpp"
 #include "gfx_draw_stroke.hpp"
 #include "gfx_draw_paint.hpp"
+#include "gfx_draw_icon.hpp"
 #endif

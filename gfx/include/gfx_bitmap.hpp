@@ -998,8 +998,7 @@ class static_bitmap final : public bitmap<PixelType, PaletteType, RowAlignment> 
 
 /// @brief Allocates memory for a bitmap and returns a bitmap over it. A helper only:
 /// the bitmap does not own the memory and nothing frees it for you.
-/// `bmp.buffer().data` is the allocated pointer; release it through the same
-/// allocator: `alloc.deallocate(alloc.state, bmp.buffer().data, bmp.buffer().length)`.
+/// Release it with free_bitmap(bmp, alloc), passing the same allocator.
 /// To use another heap (ps_malloc, a DMA heap), wrap its functions in an
 /// `allocator`.
 /// @tparam PixelType the pixel type
@@ -1031,8 +1030,7 @@ bitmap_type_from<Source> create_bitmap_from(const Source& source, size16 size, v
     return bitmap_type_from<Source>(size, buffer, palette_of(source));
 }
 /// @brief Allocates an empty, writable bitmap matching source's pixel type and palette.
-/// The bitmap does not own the memory: free `bmp.buffer().data` with the
-/// allocator's deallocate (see create_bitmap).
+/// The bitmap does not own the memory: release it with free_bitmap(bmp, alloc).
 /// @param source the draw source
 /// @param size the new bitmap's width and height
 /// @param alloc the allocator
@@ -1040,6 +1038,23 @@ bitmap_type_from<Source> create_bitmap_from(const Source& source, size16 size, v
 template <typename Source>
 [[nodiscard]] bitmap_type_from<Source> create_bitmap_from(const Source& source, size16 size, allocator& alloc = default_allocator()) {
     return create_bitmap<typename Source::pixel_type, typename Source::palette_type>(size, alloc, palette_of(source));
+}
+/// @brief Frees a bitmap made by create_bitmap or create_bitmap_from and resets it, so
+/// initialized() is false afterward. Pass the allocator that created it. An
+/// uninitialized bitmap is left alone, so freeing twice is harmless.
+/// Only for bitmaps whose buffer came from an allocator: not for bitmaps over
+/// caller memory or static_bitmap.
+/// @tparam PixelType the pixel type
+/// @tparam PaletteType the palette type
+/// @tparam RowAlignment the row alignment
+/// @param bmp the bitmap to free
+/// @param alloc the allocator it was created with (default: default_allocator(), the heap)
+template <typename PixelType, typename PaletteType, size_t RowAlignment>
+void free_bitmap(bitmap<PixelType, PaletteType, RowAlignment>& bmp, allocator& alloc = default_allocator()) {
+    if (!bmp.initialized()) return;
+    const gfx_span buf = bmp.buffer();
+    alloc.deallocate(alloc.state, buf.data, buf.length);
+    bmp = bitmap<PixelType, PaletteType, RowAlignment>();
 }
 }  // namespace gfx
 #endif

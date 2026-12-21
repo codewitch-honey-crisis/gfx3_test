@@ -514,8 +514,8 @@ The cache is shared by the gradient table (`hold_front`), the rasterizer (cells,
 
 ### Icons and text (from the user's notes; with phase 8)
 
-- `draw::fast_icon(dst, bounds, alpha_source, color, clip)` and `draw::icon(...)` (rasterized: paints, transforms, shape clips), as 2.x's icon draw, used by text for glyphs. Fast paths for 8-, 4- and 1-bit coverage in `blend_row` (the `gfx_draw_common.hpp` TODOs), since glyph caches store those.
-- An internal form of `icon` that paints only part of a paint's area, so text can texture or gradient a whole text block across glyphs, and clip the block, without building an image of it first. Not public; `draw::text()` uses it, one glyph window at a time.
+- **Built (session 15):** `draw::fast_icon(dst, location, alpha_source, color, rotation = r0, invert = false, clip)` and `draw::icon(dst, location, alpha_source, paint, m, resample_mode, invert, cache, clip)` (plus an identity form), in `gfx_draw_icon.hpp`. `gfx::rotation` (`r0..r270`, `mirror_r0..mirror_r270`; TFT_eSPI's 0-7) is in `gfx_core.hpp`. Packed 1/2/4/8-bit coverage with invert goes to the blenders through `helpers::blend_row_cov`. See the handoff's Session 15.
+- **Built (session 15):** the internal glyph-window form, `helpers::icon_draw(..., source_rect, ...)`. The paint lies in shape space and doesn't move with the icon's location, so a gradient or texture spans a string drawn glyph by glyph, clipped as a block, with no image of the string.
 - `draw::text()` takes a text info and a matrix like the other rasterized draws. A raster font goes through the texture machinery; a vector font may reuse cached glyph coverage when size and rotation match exactly.
 - `resample_mode::none` (added by the user for fonts: the nearest native font size) is treated as bilinear by textures today.
 

@@ -1,6 +1,8 @@
-# gfx 3.0 handoff (2026-12-21, sessions 2-14)
+# gfx 3.0 handoff (2026-12-21, sessions 2-15)
 
 ## NOTES from user after review.
+
+(Session 15 did the first two paragraphs and the rotation enum: `free_bitmap`, 1/2/4-bit coverage blends with invert, `draw::fast_icon`, `draw::icon` and its internal glyph-window form. Fonts are next. See Session 15.)
 
 we definitely need a convenience method, free_bitmap that takes an allocator and defaults to the default. man that current model is cumbersome. Do that and then continue with draw::icon and draw::fast_icon so we can get to the fonts. use gfx2 as a reference. Note how there's a fast path that calls into the row blending for 8-bit alpha glyphs.
 I also want that for 1 bit and 4 bit so we'll have to modify the blend methods in draw_common in order to accept 4 bit and 1 bit coverage spans. See the todos in that file.
@@ -9,6 +11,10 @@ We'll be using that functionality for font drawing. We probably need a way to dr
 fast_icon should take the usual fast_ parameters, like gfx2 draw icon. I'm debating about it taking a uint8_t or enum struct rotation parameter that can rotate in increments of 90 degrees. It will take a PixelColor and the Source is an alpha transparency map like 2. the reason for the rotation is i could potentially save font_cache space by not having to cache font glyphs at each different rotation. the tradeoff is the draw itself is slower. but either way when we get to fonts they should still be able to produce glyphs at any rotation. If you can thing of enum struct for rotation to put in gfx_core do so, but i don't have the verbage to articulate what rotation 0-7 means in english. 0-3 are increments of 90 degrees from top dead. 4-7 are flipped versions of 0-3. it's weird. but since i want to potentially use backward text, i want all 8. Bodmer/TFT_eSPI at github if you need it as a reference. it's the screen rotations. rotation&1 dictates portrait vs landscape basically
 
 draw::icon doesn't take the rotation. instead, it takes a draw cache, a matrix, a gradient/texture/color, potential dithering, clip regions etc like the other first class draw:: methods
+______________________________________________________________
+New: | paint rrect 200x150 radial focal |  |  | 26.36 ms | 104.56 ms | 95.59 ms |  |  | 0.28x |
+
+This above is terrible. is there a way to improve it? if it's a lot of work skip it as it probably won't be used that often. it just seems bad, while most of the benchmarks are otherwise quite good (excepting PC which is hamstrung by not using the FPU - that's fine. I want it to run on PC, but PCs are so fast i don't want to optimize for PC necessarily - i would be interested in checking this on an Arm with an FPU. I have a teensy 4.1 and if you added that to the esp32 benchmarks pio ini and made any necessary code compatibility changes i wouldn't complain)
 
 
 ## Repositories
@@ -26,12 +32,12 @@ command to apply it from the gfx3_test folder) when files are removed.
 
 ```
 git clone https://github.com/codewitch-honey-crisis/gfx3_test.git && cd gfx3_test
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && (cd build && ./gfx3_test)
-cmake -S . -B build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build build_pgm -j && (cd build_pgm && ./gfx3_test)
-test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr
+cmake -S tests -B tests/build -DCMAKE_BUILD_TYPE=Release && cmake --build tests/build -j && (cd tests/build && ./gfx3_test)
+cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build tests/build_pgm -j && (cd tests/build_pgm && ./gfx3_test)
+test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits)
 ```
 
-Expect 150 tests, 214,848 checks, 0 failures in the normal build (151 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 148 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.` and `14 passed, 0 failed.` from the AVR test (five programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 157 tests, 214,996 checks, 0 failures in the normal build (158 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 155 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.` and `6 passed, 0 failed.` from the AVR test (six programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -53,7 +59,8 @@ What the cloud workspace allowed in session 5:
 | 7 Paints | Done (session 12): `gfx_draw_paint.hpp`. Textures, gradients (linear, radial with SVG's focal form, conic), `solid_paint`, `any_paint`, gradient sources. Session 13: textures filter in the destination's channels; `draw::stretch` became `draw::copy` with a transform. |
 | API cleanup (session 13) | Done: one raster entry point, clips by reference, `bounds`, fixed aliases in `gfx`, the palette model, shape clips and transforms on `copy`, Doxygen comments. See Session 13. |
 
-| 8+ Fonts, images | Not started. |
+| 8 Icons (session 15) | Done: `draw::fast_icon`, `draw::icon`, 1/2/4/8-bit coverage blends (`gfx_draw_icon.hpp`, `blend_row_cov`), `gfx::rotation`. |
+| 8+ Fonts, images | Not started. Icons are their glyph path. |
 
 | Rasterizer perf (session 11) | Thin strokes reach 2.x `aa_` with a cache (the polyline 1.3-1.5x, Espmon's graph 1.2-4.3x); no-cache wide strokes and tiny shapes still lose. See Session 11. |
 | Bench (`bench/`) | gfx2 vs gfx3 head to head, plus gfx3-only cases. Desktop, ESP32 and ESP8266 (ESP-01, sram group only), with collatable CSV. The user considers perf good for now (end of session 5). |
@@ -788,12 +795,30 @@ The focal radial (about 6 ms) and the plain radial are the open paint losses (se
 - **`scratch/`:** `main` returns `int` (gcc rejected `void main`; MSVC only warned), the bench's copied comment replaced, the gfx binary folder is under the build folder, the redundant `../gfx/include` include dropped (htcw_gfx carries it, with C++17 and `/Zc:__cplusplus`), `CMAKE_EXPORT_COMPILE_COMMANDS` on. Builds and runs on gcc. **The VS Code + CMake Tools + MSVC IntelliSense problem is not reproduced or confirmed fixed** (no Windows here): waiting on the user's details (which folder is opened, the exact IntelliSense error).
 - **Checked:** release (150 tests, 214,848 checks), scratch on gcc.
 
+## Session 15: free_bitmap, rotation, packed coverage, icons
+
+The user's review notes at the top, in their order. Decided with the user at the start: the enum is `rotation` with `r0..r270` and `mirror_r0..mirror_r270`; `fast_icon` keeps `invert` but not 2.x's back color (an opaque background is a `fast_filled_rectangle` first); `draw::icon` is placed by a location plus a matrix and takes `resample_mode` and `invert`. Mid-session the user asked for the row blenders to take an invert flag so icons reach the fast paths: `blend_row_cov` takes it.
+
+- **`free_bitmap(bmp, alloc = default_allocator())`** (`gfx_bitmap.hpp`): deallocates a `create_bitmap`/`create_bitmap_from` result through its allocator and resets the bitmap (`initialized()` false), so a second free does nothing. The test and `scratch/` use it.
+- **`enum struct rotation : uint8_t`** (`gfx_core.hpp`): bits 0-1 are quarter turns clockwise from upright, bit 2 mirrors left to right first (backward text), so value & 1 swaps width and height, as TFT_eSPI's 0-7 does. `rotation_swaps_axes(r)` in `gfx_core.hpp`, `rotate_size(size16, r)` in `gfx_positioning.hpp` (next to `size16`). Whether TFT_eSPI's 4-7 mirror on the same axis per panel wasn't checked: ours are defined by the docs, and `mirror_r180` is the top-to-bottom flip.
+- **`helpers::blend_row_cov<Bits>(dst, x, y, width, px, cov, bit_offset, invert, alpha)`** (`gfx_draw_common.hpp`, replacing the TODO): 1, 2, 4 or 8-bit coverage, MSB first, from a bit offset that is a multiple of Bits (as bitmap pixels are). Uninverted 8-bit is `blend_row`. Everything else decodes `GFX_COVERAGE_CHUNK` (32) pixels at a time (a byte at a time once aligned, `coverage_reader::decode`): an all-clear chunk is skipped, an all-solid one is one `blend_run_impl` (a store at alpha 255), any other is one `blend_row_impl` call. A first version split rows into runs (skip/fill/expand per run): about 3x slower than 8-bit on glyph-like data, since each run costs a span lookup. Desktop, a 24x32 glyph onto 565 at alpha 255: 1-bit 1.2 us, 4-bit 1.65 us, 8-bit 1.0 us (ad hoc timing, not in `bench/`).
+- **`draw::fast_icon(dst, location, source, color, rotation = r0, invert = false, clip)`** (`gfx_draw_icon.hpp`): any draw source with an alpha channel; the color's own alpha multiplies the icon's. RAM bitmaps of one alpha channel at 1/2/4/8 bits (`helpers::icon_packed`: `cbuffer()` and `bit_offset()`) are read as packed rows: rows read forward (r0, mirror_r180) go straight to `blend_row_cov`; turned rows and other sources (PROGMEM, rgba, anything with alpha) fill 8-bit chunks (`helpers::icon_rows`) for `blend_row`. An 8-bit packed row read forward and not inverted is passed with no copy (2.x's fast path). Write-only destinations get the pixels at least half covered, opaque.
+- **`draw::icon(dst, location, source, paint, m, resample_mode = automatic, invert = false, cache = nullptr, clip)`** and `icon(dst, location, source, paint, invert = false, cache = nullptr, clip)` (identity). Any paint, any clip (rect or shape). The paint lies in the shape's coordinates under m and doesn't move with `location`: icons drawn one after another share one gradient or texture. A `draw_cache*` passed where `invert` goes would convert to bool silently, so a five-argument overload taking it there `static_assert`s ("pass invert before the cache"). It must stay fixed-arity: a variadic version (`draw_cache*, Rest&&...`) was ambiguous on MSVC (C2666) for `icon(..., false, nullptr, clip)`, since MSVC treats `false` as a null pointer constant; gcc shows the same misbehavior with a literal `0` for invert.
+  - `matrix::identity` with a rect clip never rasterizes: a color is `fast_icon`; a paint renders each row's alpha as coverage through the paint's own span renderer.
+  - Otherwise the icon's rectangle is rasterized through m (`copy_snap_bounds` first: a scale-and-move landing on whole pixels is drawn untransformed at those bounds, like copy). The "paint" handed to `raster_draw` is `helpers::icon_mask<Paint, Source, Transform>`, which `span_renderer_select` maps to `icon_mask_renderer`: it wraps the paint's own renderer (`solid_span_renderer` for a color, so palettes and write-only destinations behave as in every other draw; `paint_span_renderer` for paints), samples the icon's alpha per pixel (whole-pixel moves read directly; nearest or bilinear with pad edges, since the rectangle's coverage does the edge anti-aliasing; bicubic and none are bilinear here) and multiplies it into the coverage. Both the paint and the mask use the icon_mask's own transform, so the snapped path doesn't move either.
+- **The glyph-window form (the user's "partial windows into textures/gradients"):** `helpers::icon_draw(dst, location, source, source_rect, paint, m, interpolation, invert, cache, clip)`, which `draw::icon` calls with the whole source. `source_rect` picks a glyph out of a cache or atlas; since the paint stays in shape space, text draws each glyph at its pen position with one paint and one matrix and the gradient runs across the string, with no image of the string built. Test: two halves drawn apart equal the whole.
+- **Tests** (`tests/src/test_draw_icon.cpp`, 7 tests): the rotation enum and the inverse walk against turning forward; `blend_row_cov` at 1/2/4/8 bits, offsets, invert and alpha against `blend_row` on expanded coverage (gray8, 888, 8888, 565 both orders with a one-step tolerance for its 5-bit cache, EGA indexed, 1-bit generic); `fast_icon` in all eight rotations against a per-pixel reference built by turning forward (gray8, 888 exact; 565 within a step), clipped and off the edges; rgba and PROGMEM sources equal packed ones; invert equals the inverted map; write-only; `draw::icon` identity equals `fast_icon` and a gradient rectangle, a whole-pixel matrix move equals the moved identity draw, the paint follows the matrix (equals `rasterize` of the rectangle), a 2x nearest stretch is 2x2 blocks, a matrix quarter turn equals `fast_icon` r90 exactly, a clip shape equals `filled_ellipse`, and a scaled, turned, bilinear gradient icon (`icon_transformed.bmp`, `icon_rotations.bmp`).
+- **AVR:** a sixth program, `test_avr/avr_test_icon.cpp` (102 KB): `fast_icon` from 1- and 4-bit maps in RAM and in real flash, all rotations, 565 translucent, `draw::icon` transformed with a gradient and through a clip shape. It builds on the desktop too (prints its hashes).
+- **Removed:** the commented `fast_icon` sketch in `gfx_draw_fast.hpp`; the old `gfx_draw_icon.hpp` proposal (replaced); the rotation TODO in `gfx_text.hpp` (now points at `gfx::rotation`). `gfx.hpp` includes `gfx_draw_icon.hpp`.
+- **Checked:** release (157 tests, 214,996 checks), PROGMEM emulate (158), `GFX_NO_FLOATING_POINT` (155), ASan/UBSan, `GFX_STRICT`, gcc `-Wconversion -Wsign-conversion`, clang `-Wpedantic -Wconversion -Wsign-conversion` (only htcw_bits warns), the six AVR programs. Not checked: `-m32` (no multilib package in this workspace), MSVC, xtensa.
+
 ## Next steps
 
 1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
 2. **Dithering and drop shadows** (designs in the plan; open questions there: AA versus threshold by default, how a dithered copy is spelled, whether the named draws take a `shadow_style`).
 3. **Paint perf:** the focal radial (0.03x the canvas) and the plain radial (0.54x); see Session 12's "Still behind". Device runs of the new paint cases (the canvas has a hardware float sqrt on desktop only).
-4. **Fonts and icons (phase 8):** talk the plan's requirements and the icon notes through with the user first.
+4. **Fonts (phase 8):** icons are done (session 15); glyphs draw through `helpers::icon_draw` (a color, untransformed: `fast_icon_impl` with a rotation). Talk the font decoders and the glyph cache through with the user first (`gfx_font.hpp`, `gfx_text.hpp` are their proposals). Open: does `draw::fast_text` take a `rotation` or carry it in the layout; the glyph cache's allocator (the plan's sub-allocator note).
+   - Icon follow-ups if wanted: bench cases in `bench/` (gfx2 `draw::icon` vs `fast_icon` at 8/4/1 bits); a mono/gray4 destination fast path (the `blend_tag` TODO); `draw::icon` taking a rotation without a matrix.
 5. **Espmon on gfx3 + new UIX** (unchanged from before): port the graph and bar controls, then measure the whole frame on a device.
 6. **Possible rasterizer perf work:** small shapes' per-call setup (short line, r8 circle, the 24x24 gradient rectangle); the per-row divides in `row()` on M0.
 7. **If no-cache draws matter:** decide with the user between a per-pixel thin-stroke path and leaving it to caches.
@@ -843,6 +868,7 @@ When convenient, not blocking:
 - **gcc's fortify check** follows pointer provenance through `base + (p - base)`. In the pool, the block is addressed by index.
 - **MSVC C4146:** don't negate a value that might be unsigned, even in a branch that can't run. `math::abs`/`round_div` branch on `helpers::is_signed_v` with `if constexpr`.
 - **Left shift of a negative value is undefined in C++17.** Multiply by `(1 << n)` instead; `fx_from_int`, `fx_rescale` and `fx_div` do.
+- **MSVC treats `false` as a null pointer constant.** An overload taking a pointer where another takes a `bool` is viable for `false` there; with forwarding references elsewhere it can tie (C2666, session 15's `draw::icon` guard). Test such overload sets on gcc with a literal `0`, which converts to both everywhere.
 - **Avoid the names `min`/`max` in headers:** Windows defines them as macros.
 - **Most vexing parse:** `point16 p(uint16_t(x), uint16_t(y));` declares a function. Use braces.
 - **Check warnings with a Release build.** gcc's `-Warray-bounds` and `-Wmaybe-uninitialized` only show up at -O2.

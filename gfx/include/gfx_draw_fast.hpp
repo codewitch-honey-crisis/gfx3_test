@@ -1352,9 +1352,7 @@ GFX_FAST_CLIP_RESULT(Clip) fast_filled_polygon(Destination& destination, progmem
 }
 #endif
 #undef GFX_FAST_CLIP_RESULT
-// TODO: (both)
-//template <typename Destination, typename Source, typename PixelType>
-//gfx_result fast_icon(Destination& destination, const srect16& bounds, const Source& source, uint8_t rotation, bool invert, PixelType color, const Clip& clip = Clip())
+// draw::fast_icon and draw::icon are in gfx_draw_icon.hpp
 
 // #include "gfx_text.hpp"
 // #include "gfx_font.hpp"

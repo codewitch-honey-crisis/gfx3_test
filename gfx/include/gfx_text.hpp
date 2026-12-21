@@ -5,7 +5,7 @@
 #include "gfx_math.hpp"
 #include "gfx_positioning.hpp"
 namespace gfx {
-    // TODO: I am using TFT_eSPI's convention for rotation (0-7) for font glyph rotation. it may need to be an enum struct but i can't think of any good names for the members of text_rotation
+    // Glyph rotation uses gfx::rotation (gfx_core.hpp): TFT_eSPI's 0-7, as r0..r270 and mirror_r0..mirror_r270.
     using margins16 = rect16;
     using smargins16 = srect16;
     enum struct text_justify {
