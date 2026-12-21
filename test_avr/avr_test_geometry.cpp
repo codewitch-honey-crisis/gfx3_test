@@ -69,7 +69,7 @@ int main() {
         for (int pass_no = 0; pass_no < 2; ++pass_no) {
             bitmap<gsc_pixel<8>> b(size16(64, 48), ram1);
             b.fill(gsc_pixel<8>(0));
-            draw_cache* c = pass_no ? &tiny : nullptr;
+            draw_cache& c = pass_no ? (draw_cache&)tiny : draw_cache_none;
             bool ok;
             if (kind == 0) {
                 geometry g(cmds, sizeof(cmds));
@@ -101,7 +101,7 @@ int main() {
         bool ok = g.move_to(0, 0) == gfx_result::success;
         ok &= g.arc_to(30, 30, 0, false, true, 60, 0) == gfx_result::success;
         ok &= g.close() == gfx_result::success;
-        ok &= draw::filled_ellipse(b, srect16(0, 0, 63, 47), gsc_pixel<8>(255), &tiny,
+        ok &= draw::filled_ellipse(b, srect16(0, 0, 63, 47), gsc_pixel<8>(255), tiny,
                                    draw::clip_to(draw::transform(g, matrix::create_translate(int16_t(2), int16_t(40))))) == gfx_result::success;
         uint32_t sum;
         const uint32_t h = hash(&sum);

@@ -5,14 +5,18 @@ Test harness for gfx 3.0 development. The in-progress library lives in `gfx/`
 
 ## Layout
 
-The root holds no CMake project. Each project is a folder of its own, so open
-the one you want (in VS Code with CMake Tools: open that folder, or set
-`cmake.sourceDirectory` to it).
+Open the root in VS Code: its CMake project includes everything that uses gfx3
+(gfx, tests, scratch and gfx3's bench), so IntelliSense works in all of it. Each
+folder is still a project of its own too. `bench/` has to be opened on its own (it
+builds gfx2 as well, and both libraries are named `htcw_gfx`), and so does `esp32/`
+(PlatformIO). When you add a header to `gfx/include/`, add it to `gfx/CMakeLists.txt`:
+CMake Tools only knows how to parse files that a target lists.
 
 ```
 gfx/                    gfx3 library under development (CMake target htcw_gfx)
   include/              the headers (gfx.hpp is the umbrella header)
-  source/gfx_core.cpp
+  source/
+gfx2/                   gfx 2.11.9, patched to survive running out of memory; the bench's other half (see gfx2/CHANGES.md)
 tests/                  the test program (gfx3_test)
   CMakeLists.txt
   src/                  runner (main.cpp), test_*.cpp, test_harness.hpp, bmp_out.hpp

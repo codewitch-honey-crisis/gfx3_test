@@ -132,7 +132,7 @@ int main() {
         const gradient_stop<g8> st[] = {{0, g8(60)}, {1, g8(255)}};
         const linear_gradient lg(spoint16(0, 0), spoint16(13, 9), st);
         const matrix m = matrix::create_scale(fixed16_16(3), fixed16_16(3)) * matrix::create_rotate(30) * matrix::create_translate(int16_t(26), int16_t(2));
-        const bool ok = draw::icon(b, spoint16(0, 0), i4, lg, m, resample_mode::bilinear, false, &cache) == gfx_result::success;
+        const bool ok = draw::icon(b, spoint16(0, 0), i4, lg, m, resample_mode::bilinear, false, cache) == gfx_result::success;
         const uint32_t h = hash(64u * 48u, &sum);
         report(ok, h, sum, 0x7558EB44ul, 83199ul, "icon transformed");
     }
@@ -141,7 +141,7 @@ int main() {
         bitmap<g8> b(size16(64, 48), ram1);
         b.fill(g8(0));
         const matrix m = matrix::create_scale(fixed16_16(4), fixed16_16(4));
-        const bool ok = draw::icon(b, spoint16(1, 1), p4, g8(255), m, resample_mode::nearest, true, &cache,
+        const bool ok = draw::icon(b, spoint16(1, 1), p4, g8(255), m, resample_mode::nearest, true, cache,
                                    draw::clip_to(ellipse_edges(srect16(4, 4, 59, 43)))) == gfx_result::success;
         const uint32_t h = hash(64u * 48u, &sum);
         report(ok, h, sum, 0x3C3EE200ul, 212691ul, "icon clip shape");

@@ -16,6 +16,10 @@
 ///   Any gfx_memory allocator works, such as an arena over a static buffer.
 /// - A buffer first, then an allocator: small shapes never touch the allocator.
 ///
+/// Every anti-aliased draw comes with and without a cache, taken by reference:
+/// `draw::line(dst, r, ink, 3, line_cap::round, cache)`. Code that must pass one
+/// but has none passes draw_cache_none.
+///
 /// high_water() is the most memory any one draw wanted. A cache at least that
 /// big draws those shapes without banding.
 ///
@@ -42,6 +46,10 @@ class draw_cache {
     size_t m_high_water;
     size_t m_front;  // bytes held at the front for this draw (a paint's table)
 
+    // draw_cache_none: a cache no draw writes to, so everything can share it
+    static constexpr size_t none_max = size_t(-1);
+    bool is_none() const { return m_max == none_max && m_alloc == nullptr; }
+
     bool owns_block() const { return m_data != nullptr && m_data != m_first; }
     void free_block() {
         if (owns_block()) m_alloc->deallocate(m_alloc->state, m_data, m_size);
@@ -60,6 +68,13 @@ class draw_cache {
     }
 
    public:
+    /// @cond
+    // draw_cache_none's constructor: constexpr, so it's ready before any other
+    // static object draws
+    struct none_tag final {};
+    constexpr explicit draw_cache(none_tag)
+        : m_alloc(nullptr), m_first(nullptr), m_first_size(0), m_data(nullptr), m_size(0), m_max(none_max), m_high_water(0), m_front(0) {}
+    /// @endcond
     /// @brief Constructs a cache over a fixed buffer. It never grows; shapes that
     /// don't fit are drawn in bands.
     /// @param buffer the memory (any alignment; it is aligned to max_align inside)
@@ -116,7 +131,7 @@ class draw_cache {
     /// @brief Records that a draw wanted bytes, for high_water(). reserve() does this.
     /// @param bytes the number of bytes
     void note_wanted(size_t bytes) {
-        if (bytes > m_high_water) m_high_water = bytes;
+        if (bytes > m_high_water && !is_none()) m_high_water = bytes;
     }
     /// @brief Makes size() at least bytes if it can, growing through the allocator.
     /// The contents are not kept, except a part held by hold_front(), which
@@ -171,13 +186,22 @@ class draw_cache {
     /// @return the held part, or null when nothing is held
     void* front() const { return m_front != 0 ? m_data : nullptr; }
     /// @brief Gives back what hold_front() held.
-    void release_front() { m_front = 0; }
+    void release_front() {
+        if (m_front != 0) m_front = 0;  // no write to draw_cache_none
+    }
     /// @brief Returns memory taken from the allocator (keeping a caller buffer).
     void release() {
+        if (is_none()) return;
         m_front = 0;
         free_block();
     }
 };
+
+/// @brief No cache: pass it where a draw_cache is wanted and there isn't one, and
+/// the draw works in its stack buffer, as the overloads without a cache do.
+/// `draw_cache& c = have_ram ? big : draw_cache_none;`. It holds no memory and
+/// no draw changes it, so any number of threads can share it.
+extern draw_cache draw_cache_none;
 
 /// @brief A draw_cache with its own storage of Size bytes, for a static or global
 /// cache: `static static_draw_cache<4096> cache;`. Pass it anywhere a

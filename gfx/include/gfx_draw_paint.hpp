@@ -2468,16 +2468,34 @@ gfx_result copy(Destination& destination, point16 location, const Source& source
 /// @param m matrix::identity (no cost), a matrix or a matrixr
 /// @param interpolation how to resample (automatic: nearest for whole-pixel
 ///   moves, bilinear shrinking, bicubic enlarging)
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
                                                                                                   const Source& source, const rect16& source_rect,
                                                                                                   copy_mode mode, const Transform& m,
-                                                                                                  resample_mode interpolation = resample_mode::automatic,
-                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
-    return helpers::copy_xf<false>(destination, location, source, source_rect, mode, uint8_t(255), m, interpolation, cache, clip);
+                                                                                                  resample_mode interpolation = resample_mode::automatic, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, location, source, source_rect, mode, uint8_t(255), m, interpolation, nullptr, clip);
+}
+/// @brief copy() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
+                                                                                                  const Source& source, const rect16& source_rect,
+                                                                                                  copy_mode mode, const Transform& m,
+                                                                                                  resample_mode interpolation,
+                                                                                                  draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, location, source, source_rect, mode, uint8_t(255), m, interpolation, &cache, clip);
 }
 /// @brief Copies all of a source through a transform.
 /// @param destination the draw destination
@@ -2487,15 +2505,31 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param m matrix::identity (no cost), a matrix or a matrixr
 /// @param interpolation how to resample (automatic: nearest for whole-pixel
 ///   moves, bilinear shrinking, bicubic enlarging)
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
                                                                                                   const Source& source, copy_mode mode, const Transform& m,
-                                                                                                  resample_mode interpolation = resample_mode::automatic,
-                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
-    return helpers::copy_xf<false>(destination, location, source, source.bounds(), mode, uint8_t(255), m, interpolation, cache, clip);
+                                                                                                  resample_mode interpolation = resample_mode::automatic, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, location, source, source.bounds(), mode, uint8_t(255), m, interpolation, nullptr, clip);
+}
+/// @brief copy() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
+                                                                                                  const Source& source, copy_mode mode, const Transform& m,
+                                                                                                  resample_mode interpolation,
+                                                                                                  draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, location, source, source.bounds(), mode, uint8_t(255), m, interpolation, &cache, clip);
 }
 /// @brief Copies a rectangle of a source at an opacity through a transform.
 /// @param destination the draw destination
@@ -2507,16 +2541,35 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param m matrix::identity (no cost), a matrix or a matrixr
 /// @param interpolation how to resample (automatic: nearest for whole-pixel
 ///   moves, bilinear shrinking, bicubic enlarging)
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
                                                                                                   const Source& source, const rect16& source_rect,
                                                                                                   copy_mode mode, uint8_t opacity, const Transform& m,
-                                                                                                  resample_mode interpolation = resample_mode::automatic,
-                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
-    return helpers::copy_xf<true>(destination, location, source, source_rect, mode, opacity, m, interpolation, cache, clip);
+                                                                                                  resample_mode interpolation = resample_mode::automatic, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, location, source, source_rect, mode, opacity, m, interpolation, nullptr, clip);
+}
+/// @brief copy() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
+                                                                                                  const Source& source, const rect16& source_rect,
+                                                                                                  copy_mode mode, uint8_t opacity, const Transform& m,
+                                                                                                  resample_mode interpolation,
+                                                                                                  draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, location, source, source_rect, mode, opacity, m, interpolation, &cache, clip);
 }
 /// @brief Copies all of a source at an opacity through a transform.
 /// @param destination the draw destination
@@ -2527,16 +2580,34 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param m matrix::identity (no cost), a matrix or a matrixr
 /// @param interpolation how to resample (automatic: nearest for whole-pixel
 ///   moves, bilinear shrinking, bicubic enlarging)
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
                                                                                                   const Source& source, copy_mode mode, uint8_t opacity,
                                                                                                   const Transform& m,
-                                                                                                  resample_mode interpolation = resample_mode::automatic,
-                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
-    return helpers::copy_xf<true>(destination, location, source, source.bounds(), mode, opacity, m, interpolation, cache, clip);
+                                                                                                  resample_mode interpolation = resample_mode::automatic, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, location, source, source.bounds(), mode, opacity, m, interpolation, nullptr, clip);
+}
+/// @brief copy() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location,
+                                                                                                  const Source& source, copy_mode mode, uint8_t opacity,
+                                                                                                  const Transform& m,
+                                                                                                  resample_mode interpolation,
+                                                                                                  draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, location, source, source.bounds(), mode, opacity, m, interpolation, &cache, clip);
 }
 /// @brief Copies a rectangle of a source through a transform, to an unsigned location.
 /// @param destination the draw destination
@@ -2547,16 +2618,34 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param m matrix::identity (no cost), a matrix or a matrixr
 /// @param interpolation how to resample (automatic: nearest for whole-pixel
 ///   moves, bilinear shrinking, bicubic enlarging)
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
                                                                                                   const Source& source, const rect16& source_rect,
                                                                                                   copy_mode mode, const Transform& m,
-                                                                                                  resample_mode interpolation = resample_mode::automatic,
-                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
-    return helpers::copy_xf<false>(destination, (spoint16)location, source, source_rect, mode, uint8_t(255), m, interpolation, cache, clip);
+                                                                                                  resample_mode interpolation = resample_mode::automatic, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, (spoint16)location, source, source_rect, mode, uint8_t(255), m, interpolation, nullptr, clip);
+}
+/// @brief copy() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
+                                                                                                  const Source& source, const rect16& source_rect,
+                                                                                                  copy_mode mode, const Transform& m,
+                                                                                                  resample_mode interpolation,
+                                                                                                  draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, (spoint16)location, source, source_rect, mode, uint8_t(255), m, interpolation, &cache, clip);
 }
 /// @brief Copies all of a source through a transform, to an unsigned location.
 /// @param destination the draw destination
@@ -2566,15 +2655,31 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param m matrix::identity (no cost), a matrix or a matrixr
 /// @param interpolation how to resample (automatic: nearest for whole-pixel
 ///   moves, bilinear shrinking, bicubic enlarging)
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
                                                                                                   const Source& source, copy_mode mode, const Transform& m,
-                                                                                                  resample_mode interpolation = resample_mode::automatic,
-                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
-    return helpers::copy_xf<false>(destination, (spoint16)location, source, source.bounds(), mode, uint8_t(255), m, interpolation, cache, clip);
+                                                                                                  resample_mode interpolation = resample_mode::automatic, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, (spoint16)location, source, source.bounds(), mode, uint8_t(255), m, interpolation, nullptr, clip);
+}
+/// @brief copy() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
+                                                                                                  const Source& source, copy_mode mode, const Transform& m,
+                                                                                                  resample_mode interpolation,
+                                                                                                  draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::copy_xf<false>(destination, (spoint16)location, source, source.bounds(), mode, uint8_t(255), m, interpolation, &cache, clip);
 }
 /// @brief Copies a rectangle of a source at an opacity through a transform, to an unsigned location.
 /// @param destination the draw destination
@@ -2586,16 +2691,35 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param m matrix::identity (no cost), a matrix or a matrixr
 /// @param interpolation how to resample (automatic: nearest for whole-pixel
 ///   moves, bilinear shrinking, bicubic enlarging)
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
                                                                                                   const Source& source, const rect16& source_rect,
                                                                                                   copy_mode mode, uint8_t opacity, const Transform& m,
-                                                                                                  resample_mode interpolation = resample_mode::automatic,
-                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
-    return helpers::copy_xf<true>(destination, (spoint16)location, source, source_rect, mode, opacity, m, interpolation, cache, clip);
+                                                                                                  resample_mode interpolation = resample_mode::automatic, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, (spoint16)location, source, source_rect, mode, opacity, m, interpolation, nullptr, clip);
+}
+/// @brief copy() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param source_rect the part of the source to copy
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
+                                                                                                  const Source& source, const rect16& source_rect,
+                                                                                                  copy_mode mode, uint8_t opacity, const Transform& m,
+                                                                                                  resample_mode interpolation,
+                                                                                                  draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, (spoint16)location, source, source_rect, mode, opacity, m, interpolation, &cache, clip);
 }
 /// @brief Copies all of a source at an opacity through a transform, to an unsigned location.
 /// @param destination the draw destination
@@ -2606,16 +2730,34 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param m matrix::identity (no cost), a matrix or a matrixr
 /// @param interpolation how to resample (automatic: nearest for whole-pixel
 ///   moves, bilinear shrinking, bicubic enlarging)
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
                                                                                                   const Source& source, copy_mode mode, uint8_t opacity,
                                                                                                   const Transform& m,
-                                                                                                  resample_mode interpolation = resample_mode::automatic,
-                                                                                                  draw_cache* cache = nullptr, const Clip& clip = Clip()) {
-    return helpers::copy_xf<true>(destination, (spoint16)location, source, source.bounds(), mode, opacity, m, interpolation, cache, clip);
+                                                                                                  resample_mode interpolation = resample_mode::automatic, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, (spoint16)location, source, source.bounds(), mode, opacity, m, interpolation, nullptr, clip);
+}
+/// @brief copy() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param location where the source rectangle's top left lands (before the transform)
+/// @param source the draw source
+/// @param mode blend or replace; see copy_mode
+/// @param opacity 0 (invisible) to 255
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: nearest for whole-pixel
+///   moves, bilinear shrinking, bicubic enlarging)
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location,
+                                                                                                  const Source& source, copy_mode mode, uint8_t opacity,
+                                                                                                  const Transform& m,
+                                                                                                  resample_mode interpolation,
+                                                                                                  draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::copy_xf<true>(destination, (spoint16)location, source, source.bounds(), mode, opacity, m, interpolation, &cache, clip);
 }
 }  // namespace draw
 }  // namespace gfx

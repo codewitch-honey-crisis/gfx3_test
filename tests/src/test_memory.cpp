@@ -268,3 +268,60 @@ TEST(memory_helpers) {
     d.deallocate(d.state, q, 16);
     CHECK(d.allocate(d.state, 16, max_align * 2) == nullptr);
 }
+
+TEST(allocator_caps_of_each) {
+    alignas(max_align) static uint8_t buf[512];
+    const allocator_caps heap = default_allocator().caps;
+    CHECK(heap.deallocate && heap.reallocate && heap.fragments && !heap.fixed_size);
+    arena_allocator arena(buf, sizeof(buf));
+    const allocator_caps ac = arena.as_allocator().caps;
+    CHECK(!ac.deallocate && ac.deallocate_recent && !ac.reallocate && ac.reallocate_recent && ac.fixed_size && !ac.fragments);
+    chunked_arena_allocator over_heap(default_allocator()), over_arena(arena);
+    CHECK(!over_heap.as_allocator().caps.fixed_size && over_arena.as_allocator().caps.fixed_size);
+    fixed_pool_allocator<32, 4> pool;
+    CHECK(pool.as_allocator().caps.deallocate && pool.as_allocator().caps.fixed_size && !pool.as_allocator().caps.fragments);
+    // one that says nothing promises nothing
+    tracking_heap h;
+    const allocator plain = h.with_realloc();
+    CHECK(!plain.caps.deallocate && !plain.caps.reallocate && !plain.caps.fixed_size);
+}
+
+TEST(stats_allocator_counts) {
+    alignas(max_align) static uint8_t buf[1024];
+    arena_allocator arena(buf, sizeof(buf));
+    stats_allocator stats(arena);
+    allocator& a = stats;
+    CHECK(stats.has_totals() && stats.capacity() == 1024 && stats.available() == 1024);
+    void* p = a.allocate(a.state, 100, 4);
+    void* q = a.allocate(a.state, 50, 4);
+    CHECK(p != nullptr && q != nullptr);
+    CHECK(stats.live() == 150 && stats.blocks() == 2 && stats.allocations() == 2);
+    q = a.reallocate(a.state, q, 50, 80, 4);  // the newest: in place
+    CHECK(stats.live() == 180 && stats.moves() == 0);
+    p = a.reallocate(a.state, p, 100, 120, 4);  // an older one: moves, stranding 100 bytes
+    CHECK(stats.live() == 200 && stats.moves() == 1 && stats.reallocations() == 2);
+    CHECK_EQ(stats.wasted(), arena.used() - 200);
+    CHECK(stats.wasted() >= 100 && stats.available() == arena.remaining());
+    CHECK(a.allocate(a.state, 5000, 4) == nullptr);
+    CHECK(stats.failures() == 1 && stats.largest_request() == 5000 && stats.live() == 200);
+    a.deallocate(a.state, p, 120);
+    CHECK(stats.live() == 80 && stats.blocks() == 1 && stats.peak() == 200 && stats.peak_blocks() == 2 && stats.deallocations() == 1);
+    stats.reset_stats();
+    CHECK(stats.peak() == 80 && stats.failures() == 0 && stats.live() == 80);
+    arena.reset();
+    stats.forget_blocks();
+    CHECK(stats.live() == 0 && stats.wasted() == 0);
+    // over a plain allocator: no totals; caps pass through, and so does having no reallocate
+    tracking_heap h;
+    allocator inner = h.without_realloc();
+    stats_allocator s2(inner);
+    CHECK(!s2.has_totals() && s2.capacity() == 0 && s2.as_allocator().reallocate == nullptr);
+    stats_allocator s3(default_allocator());
+    CHECK(s3.as_allocator().caps.deallocate && s3.as_allocator().reallocate != nullptr);
+    // as a draw cache's memory
+    {
+        draw_cache c(s3);
+        CHECK(c.reserve(3000) && s3.live() == 3000);
+    }
+    CHECK(s3.live() == 0 && s3.peak() == 3000);
+}

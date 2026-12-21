@@ -1,0 +1,136 @@
+bench,lib,target,group,case,variant,ns_per_call,calls
+bench,gfx2,teensy41@600MHz-ram2,sram,bitmap fill 320x48,,27173.4,20475
+bench,gfx2,teensy41@600MHz-ram2,sram,point x1000,,78387.9,10235
+bench,gfx2,teensy41@600MHz-ram2,sram,line vertical 40,,1179.3,430075
+bench,gfx2,teensy41@600MHz-ram2,sram,line diagonal 300x40,,17464.5,40955
+bench,gfx2,teensy41@600MHz-ram2,sram,rectangle 200x40,,4132.0,122875
+bench,gfx2,teensy41@600MHz-ram2,sram,filled rectangle 200x40,,14787.6,40955
+bench,gfx2,teensy41@600MHz-ram2,sram,filled rectangle 200x40 alpha,,246033.3,2555
+bench,gfx2,teensy41@600MHz-ram2,sram,ellipse 120x40,,32297.2,20475
+bench,gfx2,teensy41@600MHz-ram2,sram,filled ellipse 120x40,,29578.3,20475
+bench,gfx2,teensy41@600MHz-ram2,sram,filled ellipse 120x40 alpha,,141874.9,5115
+bench,gfx2,teensy41@600MHz-ram2,sram,rounded rectangle 200x40 r20x4,,23527.2,40955
+bench,gfx2,teensy41@600MHz-ram2,sram,filled rounded rect 200x40 r20x4,,31682.1,20475
+bench,gfx2,teensy41@600MHz-ram2,sram,arc quarter 60x20,,15041.1,40955
+bench,gfx2,teensy41@600MHz-ram2,sram,filled arc quarter 60x20,,16571.0,40955
+bench,gfx2,teensy41@600MHz-ram2,sram,polygon star 10pt small,,27671.8,20475
+bench,gfx2,teensy41@600MHz-ram2,sram,filled polygon star 10pt small evenodd,,77768.0,10235
+bench,gfx2,teensy41@600MHz-ram2,sram,aa line w1 300x40,aa,517129.4,1275
+bench,gfx2,teensy41@600MHz-ram2,sram,aa line w1 300x40,aa+cache,516702.0,1275
+bench,gfx2,teensy41@600MHz-ram2,sram,aa line w3 short 20x6,aa,21224.6,40955
+bench,gfx2,teensy41@600MHz-ram2,sram,aa line w3 short 20x6,aa+cache,20773.0,40955
+bench,gfx2,teensy41@600MHz-ram2,sram,aa polyline 32pt w3 round,aa,1194063.0,635
+bench,gfx2,teensy41@600MHz-ram2,sram,aa polyline 32pt w3 round,aa+cache,1193692.9,635
+bench,gfx2,teensy41@600MHz-ram2,sram,aa polygon star small w2 miter,aa,340093.9,2555
+bench,gfx2,teensy41@600MHz-ram2,sram,aa polygon star small w2 miter,aa+cache,339636.0,2555
+bench,gfx2,teensy41@600MHz-ram2,sram,aa rrect stroke 200x40 r12 w3,aa,807779.5,635
+bench,gfx2,teensy41@600MHz-ram2,sram,aa rrect stroke 200x40 r12 w3,aa+cache,807315.0,635
+bench,gfx2,teensy41@600MHz-ram2,sram,aa arc 270deg r20 w4,aa,177552.3,5115
+bench,gfx2,teensy41@600MHz-ram2,sram,aa arc 270deg r20 w4,aa+cache,177136.9,5115
+bench,gfx2,teensy41@600MHz-ram2,sram,aa filled circle r8,aa,27831.7,20475
+bench,gfx2,teensy41@600MHz-ram2,sram,aa filled circle r8,aa+cache,27443.7,20475
+bench,gfx2,teensy41@600MHz-ram2,sram,aa filled rrect 200x40 r12,aa,277019.6,2555
+bench,gfx2,teensy41@600MHz-ram2,sram,aa filled rrect 200x40 r12,aa+cache,276683.0,2555
+bench,gfx2,teensy41@600MHz-ram2,sram,ega 4bpp point x1000,,850070.9,635
+bench,gfx2,teensy41@600MHz-ram2,sram,ega 4bpp ellipse 120x40,,271287.7,2555
+bench,gfx2,teensy41@600MHz-ram2,sram,ega 4bpp filled ellipse 120x40,,74194.9,10235
+bench,gfx2,teensy41@600MHz-ram2,sram,1bpp point x1000,,85020.0,10235
+bench,gfx2,teensy41@600MHz-ram2,sram,copy 565 to 565 64x40,,6447.5,81915
+bench,gfx2,teensy41@600MHz-ram2,sram,copy 888 to 565 64x40,,378029.4,2555
+bench,gfx2,teensy41@600MHz-ram2,sram,copy rgba8888 to 565 64x40 alpha,,130313.8,5115
+bench,gfx2,teensy41@600MHz-ram2,sram,copy scroll 300x40 within,,15297.8,40955
+bench,gfx2,teensy41@600MHz-ram2,draw,point x1000,,78385.9,10235
+bench,gfx2,teensy41@600MHz-ram2,draw,line horizontal 300,,1093.4,471035
+bench,gfx2,teensy41@600MHz-ram2,draw,line vertical 220,,4163.6,122875
+bench,gfx2,teensy41@600MHz-ram2,draw,line diagonal 290x190,,65653.6,10235
+bench,gfx2,teensy41@600MHz-ram2,draw,line short 20x6,,2915.5,184315
+bench,gfx2,teensy41@600MHz-ram2,draw,line mostly offscreen,,72892.5,10235
+bench,gfx2,teensy41@600MHz-ram2,draw,rectangle 200x150,,8527.3,61435
+bench,gfx2,teensy41@600MHz-ram2,draw,filled rectangle 200x150,,65469.5,10235
+bench,gfx2,teensy41@600MHz-ram2,draw,filled rectangle 4x4 (per-call cost),,405.1,1249275
+bench,gfx2,teensy41@600MHz-ram2,draw,filled rectangle 320x240,,209929.5,2555
+bench,gfx2,teensy41@600MHz-ram2,draw,filled rectangle 200x150 alpha,,966858.3,635
+bench,gfx2,teensy41@600MHz-ram2,draw,ellipse 200x150,,63611.6,10235
+bench,gfx2,teensy41@600MHz-ram2,draw,filled ellipse 200x150,,127477.0,5115
+bench,gfx2,teensy41@600MHz-ram2,draw,filled ellipse 16x16,,9488.6,61435
+bench,gfx2,teensy41@600MHz-ram2,draw,filled ellipse 200x150 clipped,,71942.4,10235
+bench,gfx2,teensy41@600MHz-ram2,draw,filled ellipse 200x150 alpha,,839960.6,635
+bench,gfx2,teensy41@600MHz-ram2,draw,rounded rectangle 200x150 r24x18,,32960.2,20475
+bench,gfx2,teensy41@600MHz-ram2,draw,filled rounded rect 200x150 r24x18,,112673.5,5115
+bench,gfx2,teensy41@600MHz-ram2,draw,arc quarter 100x75,,26303.3,20475
+bench,gfx2,teensy41@600MHz-ram2,draw,filled arc quarter 100x75,,56917.0,10235
+bench,gfx2,teensy41@600MHz-ram2,draw,polygon star 10pt,,112486.8,5115
+bench,gfx2,teensy41@600MHz-ram2,draw,filled polygon star 10pt evenodd,,402972.5,1275
+bench,gfx2,teensy41@600MHz-ram2,draw,copy 565 to 565 64x40,,6443.9,81915
+bench,gfx2,teensy41@600MHz-ram2,draw,copy 888 to 565 64x40,,373763.2,2555
+bench,gfx2,teensy41@600MHz-ram2,draw,copy rgba8888 to 565 64x40 alpha,,131315.7,5115
+bench,gfx2,teensy41@600MHz-ram2,draw,copy scroll 300x200 within,,222448.1,2555
+bench,gfx2,teensy41@600MHz-ram2,pixel,convert rgb888 to rgb565 x1024,,51218.4,10235
+bench,gfx2,teensy41@600MHz-ram2,pixel,convert rgba8888 over rgb565 x1024,,163132.9,5115
+bench,gfx2,teensy41@600MHz-ram2,pixel,bitmap fill 320x240,,214669.3,2555
+bench,gfx2,teensy41@600MHz-ram2,pixel,bitmap clear 320x240,,205195.7,2555
+bench,gfx2,teensy41@600MHz-ram2,aa,line w1 290x190,aa,2163492.1,315
+bench,gfx2,teensy41@600MHz-ram2,aa,line w1 290x190,aa+cache,2163079.4,315
+bench,gfx2,teensy41@600MHz-ram2,aa,line w1 290x190,canvas,500513.7,1275
+bench,gfx2,teensy41@600MHz-ram2,aa,line w5 290x190,aa,2288888.9,315
+bench,gfx2,teensy41@600MHz-ram2,aa,line w5 290x190,aa+cache,2288476.2,315
+bench,gfx2,teensy41@600MHz-ram2,aa,line w5 290x190,canvas,586380.4,1275
+bench,gfx2,teensy41@600MHz-ram2,aa,line w3 short 20x6,aa,21237.9,40955
+bench,gfx2,teensy41@600MHz-ram2,aa,line w3 short 20x6,aa+cache,20766.3,40955
+bench,gfx2,teensy41@600MHz-ram2,aa,line w3 short 20x6,canvas,54846.1,10235
+bench,gfx2,teensy41@600MHz-ram2,aa,polyline 32pt w3 round,aa,3603129.0,155
+bench,gfx2,teensy41@600MHz-ram2,aa,polyline 32pt w3 round,aa+cache,3602677.4,155
+bench,gfx2,teensy41@600MHz-ram2,aa,polyline 32pt w3 round,canvas,16866142.9,35
+bench,gfx2,teensy41@600MHz-ram2,aa,graph 101pt w4 bevel alpha,aa,2909650.8,315
+bench,gfx2,teensy41@600MHz-ram2,aa,graph 101pt w4 bevel alpha,aa+cache,2909285.7,315
+bench,gfx2,teensy41@600MHz-ram2,aa,graph 101pt w4 bevel alpha,canvas,2157920.6,315
+bench,gfx2,teensy41@600MHz-ram2,aa,graph tail 5pt clipped,aa,59570.1,10235
+bench,gfx2,teensy41@600MHz-ram2,aa,graph tail 5pt clipped,aa+cache,59176.8,10235
+bench,gfx2,teensy41@600MHz-ram2,aa,graph tail 5pt clipped,canvas,71140.7,10235
+bench,gfx2,teensy41@600MHz-ram2,aa,polygon star w2 miter,aa,1320803.1,635
+bench,gfx2,teensy41@600MHz-ram2,aa,polygon star w2 miter,aa+cache,1320763.8,635
+bench,gfx2,teensy41@600MHz-ram2,aa,polygon star w2 miter,canvas,1797317.5,315
+bench,gfx2,teensy41@600MHz-ram2,aa,filled rrect 24x24 r6,aa,51238.4,10235
+bench,gfx2,teensy41@600MHz-ram2,aa,filled rrect 24x24 r6,aa+cache,50906.2,10235
+bench,gfx2,teensy41@600MHz-ram2,aa,filled rrect 24x24 r6,canvas,46977.8,20475
+bench,gfx2,teensy41@600MHz-ram2,aa,filled rrect 200x150 r24,aa,760043.1,1275
+bench,gfx2,teensy41@600MHz-ram2,aa,filled rrect 200x150 r24,aa+cache,759690.2,1275
+bench,gfx2,teensy41@600MHz-ram2,aa,filled rrect 200x150 r24,canvas,273849.3,2555
+bench,gfx2,teensy41@600MHz-ram2,aa,rrect stroke 200x150 r24 w3,aa,2841841.3,315
+bench,gfx2,teensy41@600MHz-ram2,aa,rrect stroke 200x150 r24 w3,aa+cache,2841412.7,315
+bench,gfx2,teensy41@600MHz-ram2,aa,rrect stroke 200x150 r24 w3,canvas,568074.5,1275
+bench,gfx2,teensy41@600MHz-ram2,aa,filled circle r8,aa,27826.6,20475
+bench,gfx2,teensy41@600MHz-ram2,aa,filled circle r8,aa+cache,27450.1,20475
+bench,gfx2,teensy41@600MHz-ram2,aa,filled circle r8,canvas,53316.6,10235
+bench,gfx2,teensy41@600MHz-ram2,aa,filled circle r100,aa,1565063.0,635
+bench,gfx2,teensy41@600MHz-ram2,aa,filled circle r100,aa+cache,1564559.1,635
+bench,gfx2,teensy41@600MHz-ram2,aa,filled circle r100,canvas,654462.7,1275
+bench,gfx2,teensy41@600MHz-ram2,aa,filled arc 270deg r60,aa,1089771.7,635
+bench,gfx2,teensy41@600MHz-ram2,aa,filled arc 270deg r60,aa+cache,1089409.4,635
+bench,gfx2,teensy41@600MHz-ram2,aa,filled arc 270deg r60,canvas,279185.9,2555
+bench,gfx2,teensy41@600MHz-ram2,aa,arc 270deg r60 w4,aa,868787.4,635
+bench,gfx2,teensy41@600MHz-ram2,aa,arc 270deg r60 w4,aa+cache,868378.0,635
+bench,gfx2,teensy41@600MHz-ram2,aa,arc 270deg r60 w4,canvas,712584.3,1275
+bench,gfx2,teensy41@600MHz-ram2,aa,filled polygon star 10pt,canvas,755729.4,1275
+bench,gfx2,teensy41@600MHz-ram2,aa,filled polygon star 10pt evenodd,canvas,763960.8,1275
+bench,gfx2,teensy41@600MHz-ram2,aa,paint rrect 200x150 linear,canvas,3141301.6,315
+bench,gfx2,teensy41@600MHz-ram2,aa,paint rrect 200x150 radial,canvas,4884419.4,155
+bench,gfx2,teensy41@600MHz-ram2,aa,paint rrect 200x150 texture,canvas,4083322.6,155
+bench,gfx2,teensy41@600MHz-ram2,aa,paint rrect 200x150 radial focal,canvas,4884387.1,155
+bench,gfx2,teensy41@600MHz-ram2,aa,paint rrect 200x150 texture rotated 30deg nearest,canvas,7509800.0,75
+bench,gfx2,teensy41@600MHz-ram2,aa,paint rrect 200x150 linear repeat 5 stops,canvas,3342161.3,155
+bench,gfx2,teensy41@600MHz-ram2,aa,paint circle r100 linear alpha,canvas,4675064.5,155
+bench,gfx2,teensy41@600MHz-ram2,aa,paint rrect 24x24 linear,canvas,160850.4,5115
+bench,gfx2,teensy41@600MHz-ram2,aa,paint stroke rrect 200x150 w8 linear,canvas,1613555.6,315
+bench,gfx2,teensy41@600MHz-ram2,aa,paint stretch 32x32 to 200x150 nearest,canvas,7174266.7,75
+bench,gfx2,teensy41@600MHz-ram2,aa,paint stretch 32x32 to 200x150 bilinear,aa,63174666.7,15
+bench,gfx2,teensy41@600MHz-ram2,aa,paint stretch 32x32 to 200x150 bicubic,aa,162583333.3,15
+bench,gfx2,teensy41@600MHz-ram2,aa,paint stretch 32x32 to 200x150 nearest,aa,7260866.7,75
+bench,gfx2,teensy41@600MHz-ram2,aa,filled path heart 2 cubics,canvas,542662.7,1275
+bench,gfx2,teensy41@600MHz-ram2,aa,filled path circle r100 2 arcs,canvas,665803.9,1275
+bench,gfx2,teensy41@600MHz-ram2,aa,filled path cloud 7 quads,canvas,404431.4,1275
+bench,gfx2,teensy41@600MHz-ram2,fmt,1bpp filled rectangle 200x150,,18711.1,40955
+bench,gfx2,teensy41@600MHz-ram2,fmt,1bpp filled ellipse 200x150,,105841.6,5115
+bench,gfx2,teensy41@600MHz-ram2,fmt,1bpp line diagonal 290x190,,65371.3,10235
+bench,gfx2,teensy41@600MHz-ram2,fmt,rgb888 filled rectangle 200x150,,228956.9,2555
+bench,gfx2,teensy41@600MHz-ram2,fmt,rgb888 filled ellipse 200x150,,259025.4,2555

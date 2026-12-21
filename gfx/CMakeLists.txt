@@ -15,6 +15,34 @@ FetchContent_MakeAvailable(htcw_io)
 
 add_library(htcw_gfx STATIC
     source/gfx_core.cpp
+    source/gfx_draw_cache.cpp
+    # The headers, for the editor: VS Code's CMake Tools only tells IntelliSense
+    # how to parse files that belong to a target. Unlisted, a header loses its
+    # include path as soon as CMake has configured. They aren't compiled.
+    include/gfx.hpp
+    include/gfx_bitmap.hpp
+    include/gfx_color.hpp
+    include/gfx_core.hpp
+    include/gfx_draw_cache.hpp
+    include/gfx_draw_common.hpp
+    include/gfx_draw_copy.hpp
+    include/gfx_draw_fast.hpp
+    include/gfx_draw_icon.hpp
+    include/gfx_draw_paint.hpp
+    include/gfx_draw_raster.hpp
+    include/gfx_draw_shapes.hpp
+    include/gfx_draw_stroke.hpp
+    include/gfx_font.hpp
+    include/gfx_geometry.hpp
+    include/gfx_math.hpp
+    include/gfx_matrix.hpp
+    include/gfx_memory.hpp
+    include/gfx_palette.hpp
+    include/gfx_pixel.hpp
+    include/gfx_positioning.hpp
+    include/gfx_surface.hpp
+    include/gfx_target.hpp
+    include/gfx_text.hpp
 )
 target_compile_features(htcw_gfx PUBLIC cxx_std_17)
 if(MSVC)

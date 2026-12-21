@@ -12,24 +12,17 @@
 /// - is not thread safe
 /// - can't be copied or moved, because its `allocator` points back at it
 ///
+/// Each one says what it can do in its allocator's caps (allocator_caps), and
+/// stats_allocator wraps any of them to measure what a program really uses.
+///
 /// Nothing here is tied to a platform. To use a particular heap (a second RAM
 /// bank, external RAM, DMA-capable memory), wrap that heap's functions in an
-/// `allocator` and pass it to chunked_arena_allocator, or use it directly.
+/// `allocator` (with allocator_caps::heap()) and pass it to
+/// chunked_arena_allocator, or use it directly.
 #include "gfx_core.hpp"
 #include "gfx_math.hpp"
 
 namespace gfx {
-// TODO: add caps to allocators. we can use them in routines like font caches so we know when we can/have to recycle old memory vs freeing it.
-struct allocator_caps final {
-    int deallocate : 1; // heap can deallocate blocks it has allocated
-    int fixed_size : 1; // can only grow to a fixed amount
-    int reallocate_recent : 1; // reallocates can happen on most recent block 
-    int reallocate_any : 1; // reallocs can happen freely
-    int fragmentation : 1 ; // heap runs risk of fragmentation
-    // TODO: add or adjust caps here to help make downstream optimizations
-};
-// TODO: add an allocator wrapper like stats_allocator that can gather valuable data for performance optimizing
-// TODO: might want ways to get basic info off each allocator like total size, used, free, and "wasted" or something
 /// @brief The alignment the standard heap (malloc) guarantees: C's max_align_t.
 /// Define GFX_MAX_ALIGN to set it on a toolchain whose <stddef.h> lacks
 /// max_align_t.
@@ -139,7 +132,7 @@ class arena_allocator final {
     /// @param size the buffer's size in bytes
     arena_allocator(void* buffer, size_t size)
         : m_begin((uint8_t*)buffer), m_end((uint8_t*)buffer + (buffer ? size : 0)), m_top((uint8_t*)buffer), m_last{nullptr, 0}, m_high_water(0),
-          m_alloc{do_allocate, do_reallocate, do_deallocate, this} {}
+          m_alloc{do_allocate, do_reallocate, do_deallocate, this, allocator_caps{false, true, false, true, true, false}} {}
     /// @brief Not copyable.
     arena_allocator(const arena_allocator&) = delete;
     /// @brief Not copyable.
@@ -306,7 +299,7 @@ class chunked_arena_allocator final {
     /// @param first_size the size of first_buffer
     chunked_arena_allocator(allocator& backing, size_t chunk_size = 4096, void* first_buffer = nullptr, size_t first_size = 0)
         : m_backing(&backing), m_chunk_size(chunk_size), m_current(nullptr), m_top(nullptr), m_last{nullptr, 0}, m_last_alone(false), m_used(0),
-          m_high_water(0), m_chunk_count(0), m_alloc{do_allocate, do_reallocate, do_deallocate, this} {
+          m_high_water(0), m_chunk_count(0), m_alloc{do_allocate, do_reallocate, do_deallocate, this, allocator_caps{false, true, false, true, backing.caps.fixed_size, false}} {
         // the caller's buffer becomes the first chunk, header and all
         const uintptr_t p = first_buffer ? math::align_up(uintptr_t(first_buffer), max_align) : 0;
         if (p != 0 && first_size > header_size + (p - uintptr_t(first_buffer))) {
@@ -503,7 +496,7 @@ class fixed_pool_allocator final {
     /// @brief The number of blocks.
     static constexpr size_t block_count = Count;
     /// @brief Constructs a pool with every block free.
-    fixed_pool_allocator() : m_free(nullptr), m_in_use(0), m_high_water(0), m_alloc{do_allocate, do_reallocate, do_deallocate, this} { reset(); }
+    fixed_pool_allocator() : m_free(nullptr), m_in_use(0), m_high_water(0), m_alloc{do_allocate, do_reallocate, do_deallocate, this, allocator_caps{true, true, true, true, true, false}} { reset(); }
     /// @brief Not copyable.
     fixed_pool_allocator(const fixed_pool_allocator&) = delete;
     /// @brief Not copyable.
@@ -596,7 +589,7 @@ class buffer_allocator final {
     /// @brief Constructs an allocator over size bytes at buffer.
     /// @param buffer the memory
     /// @param size the buffer's size in bytes
-    buffer_allocator(void* buffer, size_t size) : m_buffer((uint8_t*)buffer), m_size(buffer ? size : 0), m_live(nullptr), m_alloc{do_allocate, do_reallocate, do_deallocate, this} {}
+    buffer_allocator(void* buffer, size_t size) : m_buffer((uint8_t*)buffer), m_size(buffer ? size : 0), m_live(nullptr), m_alloc{do_allocate, do_reallocate, do_deallocate, this, allocator_caps{true, true, true, true, true, false}} {}
     /// @brief Not copyable.
     buffer_allocator(const buffer_allocator&) = delete;
     /// @brief Not copyable.
@@ -643,6 +636,194 @@ class buffer_allocator final {
     /// @brief True while a block is live.
     /// @return true while a block is live
     bool busy() const { return m_live != nullptr; }
+};
+
+/// @brief Passes everything through to another allocator and counts it, for tuning:
+/// how much a cache really needs, whether a pool is the right size, what
+/// fails. Allocators keep no such counts themselves, so this costs nothing
+/// unless you wrap one:
+///
+///     arena_allocator arena(buf, sizeof(buf));
+///     stats_allocator stats(arena);
+///     draw_cache cache(stats);
+///     // ... draw ...
+///     printf("%u bytes at most, %u failed\n", (unsigned)stats.peak(), (unsigned)stats.failures());
+///
+/// Wrapped around an allocator class with used() and capacity() (an arena), it
+/// also reports that one's totals: capacity(), available() and wasted().
+/// It has the wrapped allocator's caps. A block must be freed through the
+/// allocator it came from: this one, if it was allocated here.
+class stats_allocator final {
+    allocator* m_inner;
+    // the wrapped allocator's own totals, if it keeps them
+    const void* m_source;
+    size_t (*m_source_used)(const void*);
+    size_t (*m_source_capacity)(const void*);
+    size_t m_live, m_peak, m_blocks, m_peak_blocks, m_largest;
+    size_t m_allocations, m_reallocations, m_moves, m_deallocations, m_failures;
+    allocator m_alloc;
+
+    template <typename T>
+    static size_t used_of(const void* p) {
+        return ((const T*)p)->used();
+    }
+    template <typename T>
+    static size_t capacity_of(const void* p) {
+        return ((const T*)p)->capacity();
+    }
+    static void* do_allocate(void* state, size_t size, size_t align) { return ((stats_allocator*)state)->allocate(size, align); }
+    static void* do_reallocate(void* state, void* ptr, size_t old_size, size_t new_size, size_t align) {
+        return ((stats_allocator*)state)->reallocate(ptr, old_size, new_size, align);
+    }
+    static void do_deallocate(void* state, void* ptr, size_t size) { ((stats_allocator*)state)->deallocate(ptr, size); }
+
+    stats_allocator(allocator& inner, const void* source, size_t (*used)(const void*), size_t (*capacity)(const void*))
+        : m_inner(&inner), m_source(source), m_source_used(used), m_source_capacity(capacity), m_live(0), m_peak(0), m_blocks(0), m_peak_blocks(0), m_largest(0),
+          m_allocations(0), m_reallocations(0), m_moves(0), m_deallocations(0), m_failures(0),
+          // no reallocate where the wrapped one has none, so callers copy as they would have
+          m_alloc{do_allocate, inner.reallocate != nullptr ? do_reallocate : nullptr, do_deallocate, this, inner.caps} {}
+    void note_request(size_t size) {
+        if (size > m_largest) m_largest = size;
+    }
+    void note_live(size_t old_size, size_t new_size) {
+        // a caller that passes a wrong size can't take the count below zero
+        m_live = (m_live > old_size ? m_live - old_size : 0) + new_size;
+        if (m_live > m_peak) m_peak = m_live;
+    }
+
+   public:
+    /// @brief Wraps any allocator, which must outlive this one.
+    /// @param inner the allocator to measure
+    explicit stats_allocator(allocator& inner) : stats_allocator(inner, nullptr, nullptr, nullptr) {}
+    /// @brief Wraps an allocator class that reports used() and capacity(), such as
+    /// arena_allocator, so capacity(), available() and wasted() work too.
+    /// @param inner the allocator to measure; it must outlive this one
+    template <typename T, typename = decltype(size_t(((const T*)nullptr)->used()) + size_t(((const T*)nullptr)->capacity()))>
+    explicit stats_allocator(T& inner) : stats_allocator(inner.as_allocator(), &inner, used_of<T>, capacity_of<T>) {}
+    /// @brief Not copyable.
+    stats_allocator(const stats_allocator&) = delete;
+    /// @brief Not copyable.
+    /// @return *this
+    stats_allocator& operator=(const stats_allocator&) = delete;
+
+    /// @brief This allocator as a type-erased allocator.
+    /// @return this allocator as a type-erased allocator
+    allocator& as_allocator() { return m_alloc; }
+    /// @brief This allocator as a type-erased allocator.
+    operator allocator&() { return m_alloc; }
+
+    /// @brief Allocates through the wrapped allocator.
+    /// @param size the size in bytes
+    /// @param align the alignment in bytes (a power of two)
+    /// @return the block, or null on failure
+    void* allocate(size_t size, size_t align = max_align) {
+        note_request(size);
+        void* const p = m_inner->allocate(m_inner->state, size, align);
+        if (p == nullptr) {
+            if (size != 0) ++m_failures;
+            return nullptr;
+        }
+        ++m_allocations;
+        if (++m_blocks > m_peak_blocks) m_peak_blocks = m_blocks;
+        note_live(0, size);
+        return p;
+    }
+    /// @brief Resizes a block through the wrapped allocator (or by allocating,
+    /// copying and freeing there, when it has no reallocate).
+    /// @param ptr the block
+    /// @param old_size the block's current size in bytes
+    /// @param new_size the size wanted in bytes
+    /// @param align the alignment in bytes (a power of two)
+    /// @return the resized block, or null on failure (the old block is kept)
+    void* reallocate(void* ptr, size_t old_size, size_t new_size, size_t align = max_align) {
+        if (ptr == nullptr) return allocate(new_size, align);
+        if (new_size == 0) {
+            deallocate(ptr, old_size);
+            return nullptr;
+        }
+        note_request(new_size);
+        const uintptr_t was = uintptr_t(ptr);
+        void* const p = reallocate_or_copy(*m_inner, ptr, old_size, new_size, align);
+        if (p == nullptr) {
+            ++m_failures;
+            return nullptr;
+        }
+        ++m_reallocations;
+        if (uintptr_t(p) != was) ++m_moves;
+        note_live(old_size, new_size);
+        return p;
+    }
+    /// @brief Frees a block through the wrapped allocator.
+    /// @param ptr the block
+    /// @param size its size in bytes
+    void deallocate(void* ptr, size_t size) {
+        if (ptr == nullptr) return;
+        m_inner->deallocate(m_inner->state, ptr, size);
+        ++m_deallocations;
+        if (m_blocks != 0) --m_blocks;
+        note_live(size, 0);
+    }
+    /// @brief Starts the counts over. Live blocks stay counted, and the peaks start
+    /// from them.
+    void reset_stats() {
+        m_peak = m_live;
+        m_peak_blocks = m_blocks;
+        m_largest = m_allocations = m_reallocations = m_moves = m_deallocations = m_failures = 0;
+    }
+    /// @brief Forgets the live blocks too: call it when the wrapped arena is reset.
+    void forget_blocks() {
+        m_live = m_blocks = 0;
+        reset_stats();
+    }
+
+    /// @brief Bytes in live blocks, as they were asked for (no padding or headers).
+    /// @return the bytes in live blocks
+    size_t live() const { return m_live; }
+    /// @brief The most live() has been.
+    /// @return the most live() has been
+    size_t peak() const { return m_peak; }
+    /// @brief Live blocks.
+    /// @return the number of live blocks
+    size_t blocks() const { return m_blocks; }
+    /// @brief The most blocks live at once.
+    /// @return the most blocks live at once
+    size_t peak_blocks() const { return m_peak_blocks; }
+    /// @brief The largest size asked for, whether it was given or not.
+    /// @return the largest size asked for
+    size_t largest_request() const { return m_largest; }
+    /// @brief Blocks allocated.
+    /// @return the number of successful allocations
+    size_t allocations() const { return m_allocations; }
+    /// @brief Blocks resized.
+    /// @return the number of successful resizes
+    size_t reallocations() const { return m_reallocations; }
+    /// @brief Resizes that moved the block (each one a copy).
+    /// @return the number of resizes that moved the block
+    size_t moves() const { return m_moves; }
+    /// @brief Blocks freed.
+    /// @return the number of blocks freed
+    size_t deallocations() const { return m_deallocations; }
+    /// @brief Allocations and resizes that failed.
+    /// @return the number of failures
+    size_t failures() const { return m_failures; }
+
+    /// @brief True if the wrapped allocator reports its own totals, so capacity(),
+    /// available() and wasted() mean something. A plain heap doesn't.
+    /// @return true if the wrapped allocator reports its totals
+    bool has_totals() const { return m_source != nullptr; }
+    /// @brief The wrapped allocator's total size in bytes (0 without has_totals()).
+    /// @return the wrapped allocator's total size
+    size_t capacity() const { return m_source != nullptr ? m_source_capacity(m_source) : 0; }
+    /// @brief Bytes the wrapped allocator has left (0 without has_totals()).
+    /// @return the bytes the wrapped allocator has left
+    size_t available() const { return m_source != nullptr ? m_source_capacity(m_source) - m_source_used(m_source) : 0; }
+    /// @brief Bytes the wrapped allocator has used beyond live(): alignment padding,
+    /// and freed or moved blocks it can't reuse yet (0 without has_totals()).
+    /// @return the bytes used beyond live()
+    size_t wasted() const {
+        const size_t used = m_source != nullptr ? m_source_used(m_source) : 0;
+        return used > m_live ? used - m_live : 0;
+    }
 };
 }  // namespace gfx
 #endif

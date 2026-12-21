@@ -272,13 +272,13 @@ TEST(stroke_identical_with_any_cache) {
         const stroke_style s = random_style();
         clear(a);
         draw_cache all(g_cache, sizeof(g_cache));
-        CHECK(draw::path(a, g, white, s, &all) == gfx_result::success);
+        CHECK(draw::path(a, g, white, s, all) == gfx_result::success);
         const size_t sizes[] = {16, 64, 200, 1024, 0};
         for (size_t sz : sizes) {
             clear(b);
             if (sz != 0) {
                 draw_cache c(g_cache, sz);
-                const gfx_result rr = draw::path(b, g, white, s, &c);
+                const gfx_result rr = draw::path(b, g, white, s, c);
                 CHECK(rr == gfx_result::success);
             } else {
                 CHECK(draw::path(b, g, white, s) == gfx_result::success);
@@ -289,7 +289,7 @@ TEST(stroke_identical_with_any_cache) {
         const srect16 cr(30, 40, 170, 150);
         clear(b);
         draw_cache c64(g_cache, 64);
-        CHECK(draw::path(b, g, white, s, &c64, cr) == gfx_result::success);
+        CHECK(draw::path(b, g, white, s, c64, cr) == gfx_result::success);
         bool ok = true;
         for (int y = 0; y < H; ++y) {
             for (int x = 0; x < W; ++x) ok = ok && at(b, x, y) == (cr.intersects(spoint16(int16_t(x), int16_t(y))) ? at(a, x, y) : 0);
@@ -623,8 +623,8 @@ TEST(stroke_transforms) {
     clear(a);
     clear(b);
     draw_cache all(g_cache, sizeof(g_cache)), c32(g_cache, 32);
-    CHECK(draw::ellipse(a, srect16(40, 40, 200, 120), white, 7, matrix::create_rotate(30, spoint16(120, 80)), &all) == gfx_result::success);
-    CHECK(draw::ellipse(b, srect16(40, 40, 200, 120), white, 7, matrix::create_rotate(30, spoint16(120, 80)), &c32) == gfx_result::success);
+    CHECK(draw::ellipse(a, srect16(40, 40, 200, 120), white, 7, matrix::create_rotate(30, spoint16(120, 80)), all) == gfx_result::success);
+    CHECK(draw::ellipse(b, srect16(40, 40, 200, 120), white, 7, matrix::create_rotate(30, spoint16(120, 80)), c32) == gfx_result::success);
     CHECK(same(a, b));
 }
 
@@ -633,7 +633,7 @@ TEST(stroke_clips_and_overloads) {
     // a clip shape multiplies coverage
     const auto clip = draw::clip_to(ellipse_edges(srect16(40, 40, 160, 140)));
     clear(a);
-    CHECK(draw::rectangle(a, srect16(30, 30, 170, 150), white, 25, line_join::miter, 4, nullptr, clip) == gfx_result::success);
+    CHECK(draw::rectangle(a, srect16(30, 30, 170, 150), white, 25, line_join::miter, 4, clip) == gfx_result::success);
     clear(b);
     CHECK(draw::rectangle(b, srect16(30, 30, 170, 150), white, 25) == gfx_result::success);
     clear(f);
@@ -648,7 +648,7 @@ TEST(stroke_clips_and_overloads) {
     // a clip rect crops
     const srect16 cr(0, 0, 100, 219);
     clear(a);
-    CHECK(draw::rectangle(a, srect16(30, 30, 170, 150), white, 25, line_join::miter, 4, nullptr, cr) == gfx_result::success);
+    CHECK(draw::rectangle(a, srect16(30, 30, 170, 150), white, 25, line_join::miter, 4, cr) == gfx_result::success);
     CHECK(at(a, 150, 30) == 0 && at(a, 40, 30) == 255);
     // unsigned overloads
     clear(a);
@@ -681,7 +681,7 @@ TEST(stroke_clips_and_overloads) {
         geometry g(g_geo, sizeof(g_geo));
         CHECK(g.circle(100, 100, 60) == gfx_result::success);
         clear(a);
-        CHECK(draw::rasterize(a, rounded_rectangle_edges(srect16(0, 0, 255, 219), ssize16(0, 0)), white, fill_rule::non_zero, nullptr, draw::clip_to(draw::stroke(g, stroke_style(10)))) == gfx_result::success);
+        CHECK(draw::rasterize(a, rounded_rectangle_edges(srect16(0, 0, 255, 219), ssize16(0, 0)), white, fill_rule::non_zero, draw::clip_to(draw::stroke(g, stroke_style(10)))) == gfx_result::success);
         clear(b);
         CHECK(draw::path(b, g, white, 10) == gfx_result::success);
         CHECK(max_diff(a, b) <= 1);
@@ -765,10 +765,10 @@ TEST(raster_band_growth_after_empty_bands) {
     for (size_t sz = 16; sz <= 400; sz += 24) {
         draw_cache c(g_cache, sz);
         clear(b);
-        CHECK(draw::filled_path(b, g, white, fill_rule::non_zero, &c) == gfx_result::success);
+        CHECK(draw::filled_path(b, g, white, fill_rule::non_zero, c) == gfx_result::success);
         CHECK(same(a, b));
         clear(b);
-        CHECK(draw::path(b, g, white, 3, line_cap::butt, line_join::miter, 4, &c, draw::clip_to(ellipse_edges(srect16(0, 0, 255, 219)))) == gfx_result::success);
+        CHECK(draw::path(b, g, white, 3, line_cap::butt, line_join::miter, 4, c, draw::clip_to(ellipse_edges(srect16(0, 0, 255, 219)))) == gfx_result::success);
     }
 }
 

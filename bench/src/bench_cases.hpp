@@ -192,8 +192,8 @@ struct aa_case {
     const char* name;
     // draws with aa_; cache may be null
     void (*aa)(bmp_t& bmp, mask_draw_cache* cache);
-    // builds a path on the canvas and renders it
-    void (*cv)(canvas& cvs);
+    // builds a path on the canvas and renders it: the render's result
+    gfx_result (*cv)(canvas& cvs);
 };
 
 static inline void cv_stroke(canvas& cvs, float width, line_cap cap, line_join join) {
@@ -214,55 +214,55 @@ static inline void cv_fill(canvas& cvs) {
 static const aa_case k_aa_cases[] = {
     {"line w1 290x190",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_line(b, srect16(10, 10, 300, 200), k_ink, 1, line_cap::butt, c); },
-     [](canvas& v) { cv_stroke(v, 1, line_cap::butt, line_join::miter); v.move_to({10, 10}); v.line_to({300, 200}); v.render(); }},
+     [](canvas& v) { cv_stroke(v, 1, line_cap::butt, line_join::miter); v.move_to({10, 10}); v.line_to({300, 200}); return v.render(); }},
     {"line w5 290x190",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_line(b, srect16(10, 10, 300, 200), k_ink, 5, line_cap::butt, c); },
-     [](canvas& v) { cv_stroke(v, 5, line_cap::butt, line_join::miter); v.move_to({10, 10}); v.line_to({300, 200}); v.render(); }},
+     [](canvas& v) { cv_stroke(v, 5, line_cap::butt, line_join::miter); v.move_to({10, 10}); v.line_to({300, 200}); return v.render(); }},
     {"line w3 short 20x6",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_line(b, srect16(50, 50, 70, 56), k_ink, 3, line_cap::round, c); },
-     [](canvas& v) { cv_stroke(v, 3, line_cap::round, line_join::round); v.move_to({50, 50}); v.line_to({70, 56}); v.render(); }},
+     [](canvas& v) { cv_stroke(v, 3, line_cap::round, line_join::round); v.move_to({50, 50}); v.line_to({70, 56}); return v.render(); }},
     {"polyline 32pt w3 round",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_polyline(b, spath16(32, g_zig), k_ink, 3, line_cap::round, line_join::round, 4, c); },
-     [](canvas& v) { cv_stroke(v, 3, line_cap::round, line_join::round); v.move_to(g_zigf[0]); for (int i = 1; i < 32; ++i) v.line_to(g_zigf[i]); v.render(); }},
+     [](canvas& v) { cv_stroke(v, 3, line_cap::round, line_join::round); v.move_to(g_zigf[0]); for (int i = 1; i < 32; ++i) v.line_to(g_zigf[i]); return v.render(); }},
     // espmon's graph control: a full rebuild, and the tail it redraws per sample
     {"graph 101pt w4 bevel alpha",
      [](bmp_t& b, mask_draw_cache* c) {
          const srect16 clip(8, 70, 310, 169);
          draw::aa_polyline(b, spath16(101, g_graph), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, &clip);
      },
-     [](canvas& v) { cv_stroke(v, 4, line_cap::butt, line_join::bevel); v.move_to(g_graphf[0]); for (int i = 1; i < 101; ++i) v.line_to(g_graphf[i]); v.render(); }},
+     [](canvas& v) { cv_stroke(v, 4, line_cap::butt, line_join::bevel); v.move_to(g_graphf[0]); for (int i = 1; i < 101; ++i) v.line_to(g_graphf[i]); return v.render(); }},
     {"graph tail 5pt clipped",
      [](bmp_t& b, mask_draw_cache* c) {
          const srect16 clip(304, 70, 310, 169);
          draw::aa_polyline(b, spath16(5, g_graph + 96), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, &clip);
      },
-     [](canvas& v) { cv_stroke(v, 4, line_cap::butt, line_join::bevel); v.move_to(g_graphf[96]); for (int i = 97; i < 101; ++i) v.line_to(g_graphf[i]); v.render(); }},
+     [](canvas& v) { cv_stroke(v, 4, line_cap::butt, line_join::bevel); v.move_to(g_graphf[96]); for (int i = 97; i < 101; ++i) v.line_to(g_graphf[i]); return v.render(); }},
     {"polygon star w2 miter",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_polygon(b, spath16(10, g_star), k_ink, 2, line_join::miter, 4, c); },
-     [](canvas& v) { cv_stroke(v, 2, line_cap::butt, line_join::miter); v.move_to(g_starf[0]); for (int i = 1; i < 10; ++i) v.line_to(g_starf[i]); v.close_path(); v.render(); }},
+     [](canvas& v) { cv_stroke(v, 2, line_cap::butt, line_join::miter); v.move_to(g_starf[0]); for (int i = 1; i < 10; ++i) v.line_to(g_starf[i]); v.close_path(); return v.render(); }},
     {"filled rrect 24x24 r6",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_filled_rounded_rectangle(b, srect16(10, 10, 33, 33), k_ink, 6, c); },
-     [](canvas& v) { cv_fill(v); v.rounded_rectangle(rectf(10, 10, 33, 33), sizef(6, 6)); v.render(); }},
+     [](canvas& v) { cv_fill(v); v.rounded_rectangle(rectf(10, 10, 33, 33), sizef(6, 6)); return v.render(); }},
     {"filled rrect 200x150 r24",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_filled_rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, 24, c); },
-     [](canvas& v) { cv_fill(v); v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24)); v.render(); }},
+     [](canvas& v) { cv_fill(v); v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24)); return v.render(); }},
     {"rrect stroke 200x150 r24 w3",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, 24, 3, c); },
      // aa_rounded_rectangle strokes inward from its bounds; inset the canvas path by w/2
-     [](canvas& v) { cv_stroke(v, 3, line_cap::butt, line_join::miter); v.rounded_rectangle(rectf(61.5f, 46.5f, 257.5f, 192.5f), sizef(22.5f, 22.5f)); v.render(); }},
+     [](canvas& v) { cv_stroke(v, 3, line_cap::butt, line_join::miter); v.rounded_rectangle(rectf(61.5f, 46.5f, 257.5f, 192.5f), sizef(22.5f, 22.5f)); return v.render(); }},
     {"filled circle r8",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_filled_arc(b, srect16(50, 50, 65, 65), k_ink, 0, 360, c); },
-     [](canvas& v) { cv_fill(v); v.circle({58, 58}, 8); v.render(); }},
+     [](canvas& v) { cv_fill(v); v.circle({58, 58}, 8); return v.render(); }},
     {"filled circle r100",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_filled_arc(b, srect16(60, 20, 259, 219), k_ink, 0, 360, c); },
-     [](canvas& v) { cv_fill(v); v.circle({160, 120}, 100); v.render(); }},
+     [](canvas& v) { cv_fill(v); v.circle({160, 120}, 100); return v.render(); }},
     {"filled arc 270deg r60",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_filled_arc(b, srect16(100, 60, 219, 179), k_ink, 0, 270, c); },
-     [](canvas& v) { cv_fill(v); v.move_to({160, 120}); v.arc({160, 120}, 60, 0, 1.5f * k_pi, false); v.close_path(); v.render(); }},
+     [](canvas& v) { cv_fill(v); v.move_to({160, 120}); v.arc({160, 120}, 60, 0, 1.5f * k_pi, false); v.close_path(); return v.render(); }},
     {"arc 270deg r60 w4",
      [](bmp_t& b, mask_draw_cache* c) { draw::aa_arc(b, srect16(100, 60, 219, 179), k_ink, 0, 270, 4, line_cap::butt, c); },
      // aa_arc strokes inward from the bounding circle: centerline radius 60 - 2
-     [](canvas& v) { cv_stroke(v, 4, line_cap::butt, line_join::miter); v.arc({160, 120}, 58, 0, 1.5f * k_pi, false); v.render(); }},
+     [](canvas& v) { cv_stroke(v, 4, line_cap::butt, line_join::miter); v.arc({160, 120}, 58, 0, 1.5f * k_pi, false); return v.render(); }},
 };
 
 // Runs every case. mem holds buffer_bytes() (null runs the sram group only);
@@ -300,13 +300,6 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         }
         // the per-pixel fallback: indexed (4-bit EGA, a nearest-color search per
         // call) and 1-bit strips, in the same internal memory
-#if defined(ESP8266) || defined(__AVR__)
-        // gfx 2.11.9 keeps its EGA table in PROGMEM but reads it with a plain
-        // load (gfx_palette.hpp: idx = helpers::ega_color_table[idx]), which
-        // faults on ESP8266 (Exception 3) and reads RAM on AVR. No gfx2 EGA
-        // cases there; gfx3's show as gfx3-only.
-        BENCH_PRINTF("skipping the EGA cases: gfx 2.11.9 reads its PROGMEM EGA table with plain loads, which faults here\n");
-#else
         using pal_t = ega_palette<rgb_pixel<24>>;
         static pal_t pal;
         bitmap<pal_t::pixel_type, pal_t> e(k_sram_dim, sram_mem, &pal);
@@ -315,7 +308,6 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         ctx.run("sram", "ega 4bpp point x1000", "", [&] { for (int i = 0; i < 1000; ++i) draw::point(e, spoint16(int16_t((i * 7) % 320), int16_t((i * 13) % 48)), red); });
         ctx.run("sram", "ega 4bpp ellipse 120x40", "", [&] { draw::ellipse(e, srect16(100, 4, 219, 43), red); });
         ctx.run("sram", "ega 4bpp filled ellipse 120x40", "", [&] { draw::filled_ellipse(e, srect16(100, 4, 219, 43), red); });
-#endif
         bitmap<gsc_pixel<1>> m(k_sram_dim, sram_mem);
         m.fill(m.bounds(), gsc_pixel<1>(0));
         ctx.run("sram", "1bpp point x1000", "", [&] { for (int i = 0; i < 1000; ++i) draw::point(m, spoint16(int16_t((i * 7) % 320), int16_t((i * 13) % 48)), gsc_pixel<1>(1)); });
@@ -409,15 +401,30 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             BENCH_PRINTF("canvas init failed; skipping the aa group\n");
         } else {
             static mask_draw_cache cache;
+            // the canvas allocates as it draws, and a big path can need more than
+            // the board has (the 32-point polyline's spans take 256 KB): try
+            // each case once, and skip it rather than time a draw that failed
+            auto run_canvas = [&](const char* name, auto fn) {
+                if (ctx.skips("aa", name)) return;
+                bmp.fill(bmp.bounds(), white);
+                const gfx_result r = fn();
+                if (r != gfx_result::success) {
+                    BENCH_PRINTF("aa / %s / canvas: %s, skipped\n", name, r == gfx_result::out_of_memory ? "out of memory" : "failed");
+                    // a new canvas gives back what the failed draw had taken
+                    cvs.deinitialize();
+                    if (gfx_result::success != cvs.initialize() || gfx_result::success != draw::canvas(bmp, cvs)) BENCH_PRINTF("canvas init failed\n");
+                    return;
+                }
+                ctx.run("aa", name, "canvas", fn);
+                image(name, "canvas", fn);
+            };
             for (const aa_case& ac : k_aa_cases) {
                 bmp.fill(bmp.bounds(), white);
                 ctx.run("aa", ac.name, "aa", [&] { ac.aa(bmp, nullptr); });
                 bmp.fill(bmp.bounds(), white);
                 ctx.run("aa", ac.name, "aa+cache", [&] { ac.aa(bmp, &cache); });
-                bmp.fill(bmp.bounds(), white);
-                ctx.run("aa", ac.name, "canvas", [&] { ac.cv(cvs); });
                 image(ac.name, "aa", [&] { ac.aa(bmp, nullptr); });
-                image(ac.name, "canvas", [&] { ac.cv(cvs); });
+                run_canvas(ac.name, [&] { return ac.cv(cvs); });
             }
             // filled polygons: 2.x has no aa_ polygon fill, so only its canvas
             // (gfx3 times draw::filled_polygon under the same names)
@@ -432,11 +439,9 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                     cvs.move_to(g_starf[0]);
                     for (int i = 1; i < 10; ++i) cvs.line_to(g_starf[i]);
                     cvs.close_path();
-                    cvs.render();
+                    return cvs.render();
                 };
-                bmp.fill(bmp.bounds(), white);
-                ctx.run("aa", pc.name, "canvas", fill_star);
-                image(pc.name, "canvas", fill_star);
+                run_canvas(pc.name, fill_star);
             }
             // paints: 2.x fills with gradients and textures only on its canvas
             // (gfx3 draws them with its paints under the same names)
@@ -458,7 +463,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                 tex.type = texture_type::tiled;
                 const struct {
                     const char* name;
-                    void (*fn)(canvas& v);
+                    gfx_result (*fn)(canvas& v);
                 } paints[] = {
                     {"paint rrect 200x150 linear",
                      [](canvas& v) {
@@ -476,7 +481,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                          v.fill_paint_type(paint_type::gradient);
                          v.fill_gradient(g);
                          v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
-                         v.render();
+                         return v.render();
                      }},
                     {"paint rrect 200x150 radial",
                      [](canvas& v) {
@@ -494,7 +499,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                          v.fill_paint_type(paint_type::gradient);
                          v.fill_gradient(g);
                          v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
-                         v.render();
+                         return v.render();
                      }},
                     {"paint rrect 200x150 texture",
                      [](canvas& v) {
@@ -502,7 +507,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                          v.fill_paint_type(paint_type::texture);
                          v.fill_texture(tex);
                          v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
-                         v.render();
+                         return v.render();
                      }},
                     // session 13: the rest of gfx3's paint cases, where the
                     // canvas can draw them
@@ -524,7 +529,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                          v.fill_paint_type(paint_type::gradient);
                          v.fill_gradient(g);
                          v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
-                         v.render();
+                         return v.render();
                      }},
                     {"paint rrect 200x150 texture rotated 30deg nearest",
                      [](canvas& v) {
@@ -536,7 +541,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                          v.fill_paint_type(paint_type::texture);
                          v.fill_texture(t);
                          v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
-                         v.render();
+                         return v.render();
                      }},
                     {"paint rrect 200x150 linear repeat 5 stops",
                      [](canvas& v) {
@@ -554,7 +559,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                          v.fill_paint_type(paint_type::gradient);
                          v.fill_gradient(g);
                          v.rounded_rectangle(rectf(60, 45, 259, 194), sizef(24, 24));
-                         v.render();
+                         return v.render();
                      }},
                     {"paint circle r100 linear alpha",
                      [](canvas& v) {
@@ -572,7 +577,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                          v.fill_paint_type(paint_type::gradient);
                          v.fill_gradient(g);
                          v.ellipse(pointf(160, 120), sizef(100, 100));
-                         v.render();
+                         return v.render();
                      }},
                     {"paint rrect 24x24 linear",
                      [](canvas& v) {
@@ -590,7 +595,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                          v.fill_paint_type(paint_type::gradient);
                          v.fill_gradient(g);
                          v.rounded_rectangle(rectf(100, 100, 123, 123), sizef(6, 6));
-                         v.render();
+                         return v.render();
                      }},
                     {"paint stroke rrect 200x150 w8 linear",
                      [](canvas& v) {
@@ -609,7 +614,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                          v.stroke_gradient(g);
                          v.stroke_width(8);
                          v.rounded_rectangle(rectf(60.5f, 45.5f, 259.5f, 194.5f), sizef(23.5f, 23.5f));
-                         v.render();
+                         return v.render();
                      }},
                     {"paint stretch 32x32 to 200x150 nearest",
                      [](canvas& v) {
@@ -622,13 +627,11 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                          v.fill_paint_type(paint_type::texture);
                          v.fill_texture(t);
                          v.rectangle(rectf(60, 45, 260, 195));
-                         v.render();
+                         return v.render();
                      }},
                 };
                 for (const auto& pc : paints) {
-                    bmp.fill(bmp.bounds(), white);
-                    ctx.run("aa", pc.name, "canvas", [&] { pc.fn(cvs); });
-                    image(pc.name, "canvas", [&] { pc.fn(cvs); });
+                    run_canvas(pc.name, [&] { return pc.fn(cvs); });
                 }
                 // 2.x's resizing draw::bitmap (its direct routine, so the "aa"
                 // column): gfx3 stretches with a copy through a fit matrix
@@ -649,7 +652,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             // (gfx3 times a geometry, recorded on each call, under the same names)
             const struct {
                 const char* name;
-                void (*fn)(canvas& v);
+                gfx_result (*fn)(canvas& v);
             } paths[] = {
                 {"filled path heart 2 cubics",
                  [](canvas& v) {
@@ -659,7 +662,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                      v.cubic_to({40, 140}, {60, 30}, {160, 85});
                      v.cubic_to({260, 30}, {280, 140}, {160, 215});
                      v.close_path();
-                     v.render();
+                     return v.render();
                  }},
                 {"filled path circle r100 2 arcs",
                  [](canvas& v) {
@@ -669,7 +672,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                      v.arc_to(sizef(100, 100), 0, false, true, {260, 120});
                      v.arc_to(sizef(100, 100), 0, false, true, {60, 120});
                      v.close_path();
-                     v.render();
+                     return v.render();
                  }},
                 {"filled path cloud 7 quads",
                  [](canvas& v) {
@@ -683,13 +686,11 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                      v.quad_to({260, 95}, {265, 135});
                      v.quad_to({270, 170}, {235, 170});
                      v.close_path();
-                     v.render();
+                     return v.render();
                  }},
             };
             for (const auto& pc : paths) {
-                bmp.fill(bmp.bounds(), white);
-                ctx.run("aa", pc.name, "canvas", [&] { pc.fn(cvs); });
-                image(pc.name, "canvas", [&] { pc.fn(cvs); });
+                run_canvas(pc.name, [&] { return pc.fn(cvs); });
             }
         }
     }

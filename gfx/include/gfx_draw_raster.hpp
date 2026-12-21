@@ -2130,14 +2130,27 @@ namespace draw {
 /// @param source the edge source
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Paint, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const Source& source, Paint paint,
-                                                                        fill_rule rule = fill_rule::non_zero, draw_cache* cache = nullptr,
+                                                                        fill_rule rule = fill_rule::non_zero,
                                                                         const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, source, paint, rule, identity_matrix(), cache, clip);
+    return helpers::raster_draw(destination, source, paint, rule, identity_matrix(), nullptr, clip);
+}
+/// @brief rasterize() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param source the edge source
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Paint, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const Source& source, Paint paint,
+                                                                        fill_rule rule, draw_cache& cache,
+                                                                        const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, source, paint, rule, identity_matrix(), &cache, clip);
 }
 /// @brief Rasterizes any edge source through a transform, anti-aliased.
 /// @param destination the draw destination
@@ -2145,14 +2158,27 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destin
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
 /// @param m matrix::identity (no cost), a matrix or a matrixr
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const Source& source,
+                                                                                                     Paint paint, fill_rule rule, const Transform& m, const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, source, paint, rule, m, nullptr, clip);
+}
+/// @brief rasterize() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param source the edge source
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const Source& source,
                                                                                                      Paint paint, fill_rule rule, const Transform& m,
-                                                                                                     draw_cache* cache = nullptr, const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, source, paint, rule, m, cache, clip);
+                                                                                                     draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, source, paint, rule, m, &cache, clip);
 }
 
 /// @brief Fills the polygon through a path's points, anti-aliased. Points
@@ -2162,14 +2188,27 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param path the points; the last connects back to the first
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, const_spath16 path, Paint paint,
-                                                                             fill_rule rule = fill_rule::non_zero, draw_cache* cache = nullptr,
+                                                                             fill_rule rule = fill_rule::non_zero,
                                                                              const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, helpers::polygon_edges<const_spath16>(path), paint, rule, identity_matrix(), cache, clip);
+    return helpers::raster_draw(destination, helpers::polygon_edges<const_spath16>(path), paint, rule, identity_matrix(), nullptr, clip);
+}
+/// @brief filled_polygon() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param path the points; the last connects back to the first
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, const_spath16 path, Paint paint,
+                                                                             fill_rule rule, draw_cache& cache,
+                                                                             const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, helpers::polygon_edges<const_spath16>(path), paint, rule, identity_matrix(), &cache, clip);
 }
 /// @brief filled_polygon() through a transform.
 /// @param destination the draw destination
@@ -2177,15 +2216,29 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(D
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
 /// @param m matrix::identity (no cost), a matrix or a matrixr
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, const_spath16 path,
                                                                                                           Paint paint, fill_rule rule, const Transform& m,
-                                                                                                          draw_cache* cache = nullptr,
                                                                                                           const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, helpers::polygon_edges<const_spath16>(path), paint, rule, m, cache, clip);
+    return helpers::raster_draw(destination, helpers::polygon_edges<const_spath16>(path), paint, rule, m, nullptr, clip);
+}
+/// @brief filled_polygon() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param path the points; the last connects back to the first
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, const_spath16 path,
+                                                                                                          Paint paint, fill_rule rule, const Transform& m,
+                                                                                                          draw_cache& cache,
+                                                                                                          const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, helpers::polygon_edges<const_spath16>(path), paint, rule, m, &cache, clip);
 }
 #ifdef GFX_HAS_PROGMEM
 /// @brief filled_polygon() for a path over a PROGMEM array.
@@ -2193,14 +2246,27 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param path the points, in flash
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, progmem_spath16 path, Paint paint,
-                                                                             fill_rule rule = fill_rule::non_zero, draw_cache* cache = nullptr,
+                                                                             fill_rule rule = fill_rule::non_zero,
                                                                              const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, helpers::polygon_edges<progmem_spath16>(path), paint, rule, identity_matrix(), cache, clip);
+    return helpers::raster_draw(destination, helpers::polygon_edges<progmem_spath16>(path), paint, rule, identity_matrix(), nullptr, clip);
+}
+/// @brief filled_polygon() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param path the points, in flash
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, progmem_spath16 path, Paint paint,
+                                                                             fill_rule rule, draw_cache& cache,
+                                                                             const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, helpers::polygon_edges<progmem_spath16>(path), paint, rule, identity_matrix(), &cache, clip);
 }
 /// @brief filled_polygon() for a path over a PROGMEM array, through a transform.
 /// @param destination the draw destination
@@ -2208,15 +2274,29 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(D
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
 /// @param m matrix::identity (no cost), a matrix or a matrixr
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, progmem_spath16 path,
                                                                                                           Paint paint, fill_rule rule, const Transform& m,
-                                                                                                          draw_cache* cache = nullptr,
                                                                                                           const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, helpers::polygon_edges<progmem_spath16>(path), paint, rule, m, cache, clip);
+    return helpers::raster_draw(destination, helpers::polygon_edges<progmem_spath16>(path), paint, rule, m, nullptr, clip);
+}
+/// @brief filled_polygon() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param path the points, in flash
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, progmem_spath16 path,
+                                                                                                          Paint paint, fill_rule rule, const Transform& m,
+                                                                                                          draw_cache& cache,
+                                                                                                          const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, helpers::polygon_edges<progmem_spath16>(path), paint, rule, m, &cache, clip);
 }
 #endif
 

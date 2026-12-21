@@ -50,7 +50,7 @@ static uint32_t hash(uint32_t* sum) {
     return h;
 }
 
-static bool draw_case(int k, bitmap<gsc_pixel<8>>& b, draw_cache* c) {
+static bool draw_case(int k, bitmap<gsc_pixel<8>>& b, draw_cache& c) {
     const gsc_pixel<8> ink(255);
     switch (k) {
         case 0: return draw::polyline(b, progmem_spath16(zig), ink, 4, line_cap::round, line_join::round, 4, c) == gfx_result::success;
@@ -83,7 +83,7 @@ int main() {
         for (int pass_no = 0; pass_no < 2; ++pass_no) {
             bitmap<gsc_pixel<8>> b(size16(64, 48), ram1);
             b.fill(gsc_pixel<8>(0));
-            const bool ok = draw_case(k, b, pass_no ? &tiny : nullptr);
+            const bool ok = draw_case(k, b, pass_no ? (draw_cache&)tiny : draw_cache_none);
             uint32_t sum;
             const uint32_t h = hash(&sum);
 #ifdef __AVR__

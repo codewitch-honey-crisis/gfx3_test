@@ -670,6 +670,58 @@ struct fixed final {
     constexpr bool operator>=(fixed o) const { return raw >= o.raw; }
 };
 }  // namespace math
+
+/// @brief An angle in degrees, held as 16.16: what draw::arc and
+/// draw::filled_arc take. It converts implicitly from any integer, any
+/// math::fixed and (unless GFX_NO_FLOATING_POINT) a float or double, so
+/// arc(..., 0, 22.5f) works. Beyond +-32767 degrees it saturates.
+struct angle final {
+    /// @brief The value in degrees, 16.16 raw.
+    int32_t raw;
+    /// @brief The raw value of the largest angle; the smallest is its negative.
+    static constexpr int32_t raw_limit = int32_t(32767) * 65536;
+
+    /// @brief Whole degrees, from any integer type.
+    /// @param degrees the angle in degrees
+    template <typename I, typename = helpers::enable_if_t<(I(1) / I(2) == I(0))>>
+    constexpr angle(I degrees) : raw(0) {
+        if constexpr (sizeof(I) == 1) {
+            raw = int32_t(degrees) * 65536;
+        } else if (degrees >= I(32767)) {
+            raw = raw_limit;
+        } else if constexpr (I(-1) < I(0)) {
+            raw = degrees <= I(-32767) ? -raw_limit : int32_t(degrees) * 65536;
+        } else {
+            raw = int32_t(degrees) * 65536;
+        }
+    }
+    /// @brief Any fixed-point angle, rounded to 16.16.
+    /// @param degrees the angle in degrees
+    template <typename T, int Frac>
+    constexpr angle(math::fixed<T, Frac> degrees) : raw(0) {
+        // once per draw, so 64 bits is fine here
+        const int64_t v = math::fx_rescale<Frac, 16>(int64_t(degrees.raw));
+        raw = v > raw_limit ? raw_limit : v < -raw_limit ? -raw_limit : int32_t(v);
+    }
+#ifndef GFX_NO_FLOATING_POINT
+    /// @brief A float angle, rounded to 16.16.
+    /// @param degrees the angle in degrees
+    constexpr angle(float degrees) : raw(0) {
+        // (written so that a NaN lands in the first case)
+        if (!(degrees > -32767.0f)) {
+            raw = -raw_limit;
+        } else if (degrees >= 32767.0f) {
+            raw = raw_limit;
+        } else {
+            const float v = degrees * 65536.0f;
+            raw = int32_t(v < 0 ? v - 0.5f : v + 0.5f);
+        }
+    }
+    /// @brief A double angle, rounded to 16.16.
+    /// @param degrees the angle in degrees
+    constexpr angle(double degrees) : angle(float(degrees)) {}
+#endif
+};
 // The fixed-point types used as values throughout the API (coordinates,
 // widths, matrix terms, gradient offsets), so they live in gfx itself.
 /// @brief 16.16 fixed point, signed: matrix terms and font sizes.

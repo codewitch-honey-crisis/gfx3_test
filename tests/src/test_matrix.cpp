@@ -59,7 +59,7 @@ TEST(matrix_basics) {
 #ifndef GFX_NO_FLOATING_POINT
     static_assert(is_transform_v<const matrixr&>, "float transforms");
 #endif
-    static_assert(!is_transform_v<draw_cache*> && !is_transform_v<int>, "not transforms");
+    static_assert(!is_transform_v<draw_cache> && !is_transform_v<int>, "not transforms");
     const matrix i = matrix::identity;
     CHECK(i.is_identity() && matrix().is_identity());
 #ifndef GFX_NO_FLOATING_POINT
@@ -149,17 +149,17 @@ TEST(matrix_identity_draws_untransformed) {
         clear(r);
         auto draw = [&](gbmp& t, auto m) {
             switch (k) {
-                case 0: return draw::filled_ellipse(t, srect16(3, 4, 120, 90), white, m, &c);
-                case 1: return draw::filled_arc(t, srect16(3, 4, 120, 90), white, 20, 290, m, &c);
-                case 2: return draw::filled_rounded_rectangle(t, srect16(6, 5, 117, 88), white, int16_t(20), m, &c);
-                default: return draw::filled_polygon(t, const_spath16(10, k_star), white, fill_rule::even_odd, m, &c);
+                case 0: return draw::filled_ellipse(t, srect16(3, 4, 120, 90), white, m, c);
+                case 1: return draw::filled_arc(t, srect16(3, 4, 120, 90), white, 20, 290, m, c);
+                case 2: return draw::filled_rounded_rectangle(t, srect16(6, 5, 117, 88), white, int16_t(20), m, c);
+                default: return draw::filled_polygon(t, const_spath16(10, k_star), white, fill_rule::even_odd, m, c);
             }
         };
         switch (k) {
-            case 0: (void)draw::filled_ellipse(ref, srect16(3, 4, 120, 90), white, &c); break;
-            case 1: (void)draw::filled_arc(ref, srect16(3, 4, 120, 90), white, 20, 290, &c); break;
-            case 2: (void)draw::filled_rounded_rectangle(ref, srect16(6, 5, 117, 88), white, int16_t(20), &c); break;
-            default: (void)draw::filled_polygon(ref, const_spath16(10, k_star), white, fill_rule::even_odd, &c); break;
+            case 0: (void)draw::filled_ellipse(ref, srect16(3, 4, 120, 90), white, c); break;
+            case 1: (void)draw::filled_arc(ref, srect16(3, 4, 120, 90), white, 20, 290, c); break;
+            case 2: (void)draw::filled_rounded_rectangle(ref, srect16(6, 5, 117, 88), white, int16_t(20), c); break;
+            default: (void)draw::filled_polygon(ref, const_spath16(10, k_star), white, fill_rule::even_odd, c); break;
         }
         CHECK(draw(a, matrix::identity) == gfx_result::success);
         CHECK(draw(b, matrix()) == gfx_result::success);
@@ -182,18 +182,18 @@ TEST(matrix_exact_transforms) {
     gbmp a, b;
     clear(a);
     clear(b);
-    (void)draw::filled_ellipse(a, srect16(3, 9, 100, 80), white, t, &c);
-    (void)draw::filled_ellipse(b, srect16(10, 4, 107, 75), white, &c);
+    (void)draw::filled_ellipse(a, srect16(3, 9, 100, 80), white, t, c);
+    (void)draw::filled_ellipse(b, srect16(10, 4, 107, 75), white, c);
     CHECK(same(a, b));
     clear(a);
     clear(b);
-    (void)draw::filled_arc(a, srect16(3, 9, 100, 80), white, 30, 250, t, &c);
-    (void)draw::filled_arc(b, srect16(10, 4, 107, 75), white, 30, 250, &c);
+    (void)draw::filled_arc(a, srect16(3, 9, 100, 80), white, 30, 250, t, c);
+    (void)draw::filled_arc(b, srect16(10, 4, 107, 75), white, 30, 250, c);
     CHECK(same(a, b));
     clear(a);
     clear(b);
-    (void)draw::filled_rounded_rectangle(a, rect16(3, 9, 100, 80), white, ssize16(15, 9), t, &c);
-    (void)draw::filled_rounded_rectangle(b, srect16(10, 4, 107, 75), white, ssize16(15, 9), &c);
+    (void)draw::filled_rounded_rectangle(a, rect16(3, 9, 100, 80), white, ssize16(15, 9), t, c);
+    (void)draw::filled_rounded_rectangle(b, srect16(10, 4, 107, 75), white, ssize16(15, 9), c);
     CHECK(same(a, b));
     // a quarter turn and a 2x scale of a polygon
     spoint16 moved[10];
@@ -201,19 +201,19 @@ TEST(matrix_exact_transforms) {
     rot.map_points(k_star, moved, 10);
     clear(a);
     clear(b);
-    (void)draw::filled_polygon(a, const_spath16(10, k_star), white, fill_rule::non_zero, rot, &c);
-    (void)draw::filled_polygon(b, const_spath16(10, moved), white, fill_rule::non_zero, &c);
+    (void)draw::filled_polygon(a, const_spath16(10, k_star), white, fill_rule::non_zero, rot, c);
+    (void)draw::filled_polygon(b, const_spath16(10, moved), white, fill_rule::non_zero, c);
     CHECK(same(a, b));
     const spoint16 tri[3] = {spoint16(5, 4), spoint16(40, 10), spoint16(15, 33)}, tri2[3] = {spoint16(10, 8), spoint16(80, 20), spoint16(30, 66)};
     clear(a);
     clear(b);
-    (void)draw::filled_polygon(a, const_spath16(3, tri), white, fill_rule::non_zero, matrix::create_scale(fx(2), fx(2)), &c);
-    (void)draw::filled_polygon(b, const_spath16(3, tri2), white, fill_rule::non_zero, &c);
+    (void)draw::filled_polygon(a, const_spath16(3, tri), white, fill_rule::non_zero, matrix::create_scale(fx(2), fx(2)), c);
+    (void)draw::filled_polygon(b, const_spath16(3, tri2), white, fill_rule::non_zero, c);
     CHECK(same(a, b));
 #ifndef GFX_NO_FLOATING_POINT
     // the same through matrixr
     clear(a);
-    (void)draw::filled_polygon(a, const_spath16(3, tri), white, fill_rule::non_zero, matrixr::create_scale(2, 2), &c);
+    (void)draw::filled_polygon(a, const_spath16(3, tri), white, fill_rule::non_zero, matrixr::create_scale(2, 2), c);
     CHECK(same(a, b));
 #endif
 }
@@ -233,7 +233,7 @@ TEST(matrix_rotation_and_scale_quality) {
         const int ang = 7 + 32 * k;
         const matrix rm = matrix::create_rotate(int16_t(ang), spoint16(64, 48));
 #endif
-        CHECK(draw::filled_rounded_rectangle(a, srect16(34, 28, 93, 67), white, int16_t(0), rm, &c) == gfx_result::success);
+        CHECK(draw::filled_rounded_rectangle(a, srect16(34, 28, 93, 67), white, int16_t(0), rm, c) == gfx_result::success);
         const long area = 60L * 40L * 255L, got = total(a);
         if (got < area - 255 * 4 || got > area + 255 * 4) printf("    rotated %.1f: coverage %ld, area %ld\n", double(ang), got, area);
         CHECK(got >= area - 255 * 4 && got <= area + 255 * 4);
@@ -244,8 +244,8 @@ TEST(matrix_rotation_and_scale_quality) {
     gbmp big8, direct;
     clear(big8);
     clear(direct);
-    (void)draw::filled_ellipse(big8, srect16(1, 1, 10, 8), white, matrix::create_scale(fx(8), fx(8)), &c);
-    (void)draw::filled_ellipse(direct, srect16(8, 8, 87, 71), white, &c);
+    (void)draw::filled_ellipse(big8, srect16(1, 1, 10, 8), white, matrix::create_scale(fx(8), fx(8)), c);
+    (void)draw::filled_ellipse(direct, srect16(8, 8, 87, 71), white, c);
     int worst;
     const long d = diff_sum(big8, direct, &worst);
     if (worst > 40 || d > 255 * 12) printf("    8x ellipse: diff %ld, worst %d\n", d, worst);
@@ -253,7 +253,7 @@ TEST(matrix_rotation_and_scale_quality) {
     save("matrix_star_rotated.bmp", [&] {
         gbmp t;
         clear(t);
-        (void)draw::filled_polygon(t, const_spath16(10, k_star), white, fill_rule::non_zero, matrix::create_rotate(20, spoint16(64, 48)), &c);
+        (void)draw::filled_polygon(t, const_spath16(10, k_star), white, fill_rule::non_zero, matrix::create_rotate(20, spoint16(64, 48)), c);
         return t;
     }());
 }
@@ -270,30 +270,30 @@ TEST(matrix_clip_semantics) {
     gbmp a, b;
     clear(a);
     clear(b);
-    (void)draw::filled_rounded_rectangle(a, srect16(5, 5, 90, 70), white, int16_t(0), t, &c, draw::clip_to(oval));
-    (void)draw::filled_rounded_rectangle(b, srect16(14, 11, 99, 76), white, int16_t(0), &c, draw::clip_to(oval));
+    (void)draw::filled_rounded_rectangle(a, srect16(5, 5, 90, 70), white, int16_t(0), t, c, draw::clip_to(oval));
+    (void)draw::filled_rounded_rectangle(b, srect16(14, 11, 99, 76), white, int16_t(0), c, draw::clip_to(oval));
     CHECK(same(a, b));
     // moving the clip too takes draw::transform(), with any matrix
     gbmp a2, b2;
     clear(a2);
     clear(b2);
-    (void)draw::filled_rounded_rectangle(a2, srect16(5, 5, 90, 70), white, int16_t(0), t, &c, draw::clip_to(draw::transform(oval, t)));
-    (void)draw::filled_rounded_rectangle(b2, srect16(14, 11, 99, 76), white, int16_t(0), &c, draw::clip_to(ellipse_edges(srect16(19, 10, 109, 86))));
+    (void)draw::filled_rounded_rectangle(a2, srect16(5, 5, 90, 70), white, int16_t(0), t, c, draw::clip_to(draw::transform(oval, t)));
+    (void)draw::filled_rounded_rectangle(b2, srect16(14, 11, 99, 76), white, int16_t(0), c, draw::clip_to(ellipse_edges(srect16(19, 10, 109, 86))));
     CHECK(same(a2, b2));
     // matrix::identity through transform() is the shape itself
     gbmp i1, i2;
     clear(i1);
     clear(i2);
-    (void)draw::filled_ellipse(i1, srect16(5, 5, 90, 70), white, &c, draw::clip_to(draw::transform(oval, matrix::identity)));
-    (void)draw::filled_ellipse(i2, srect16(5, 5, 90, 70), white, &c, draw::clip_to(oval));
+    (void)draw::filled_ellipse(i1, srect16(5, 5, 90, 70), white, c, draw::clip_to(draw::transform(oval, matrix::identity)));
+    (void)draw::filled_ellipse(i2, srect16(5, 5, 90, 70), white, c, draw::clip_to(oval));
     CHECK(same(i1, i2));
     // the rect is not moved
     const srect16 r(20, 15, 60, 50);
     gbmp k, u;
     clear(k);
     clear(u);
-    (void)draw::filled_ellipse(k, srect16(5, 5, 90, 70), white, t, &c, r);
-    (void)draw::filled_ellipse(u, srect16(5, 5, 90, 70), white, t, &c);
+    (void)draw::filled_ellipse(k, srect16(5, 5, 90, 70), white, t, c, r);
+    (void)draw::filled_ellipse(u, srect16(5, 5, 90, 70), white, t, c);
     bool ok = true;
     for (int y = 0; y < H; ++y) {
         for (int x = 0; x < W; ++x) {
@@ -313,16 +313,16 @@ TEST(matrix_clip_semantics) {
     gbmp p1, p2;
     clear(p1);
     clear(p2);
-    (void)draw::filled_polygon(p1, const_spath16(10, k_star), white, fill_rule::non_zero, rot, &c, draw::clip_to(draw::transform(const_spath16(4, sq), rot2)));
-    (void)draw::filled_polygon(p2, const_spath16(10, star_r), white, fill_rule::non_zero, &c, draw::clip_to(const_spath16(4, sq_r)));
+    (void)draw::filled_polygon(p1, const_spath16(10, k_star), white, fill_rule::non_zero, rot, c, draw::clip_to(draw::transform(const_spath16(4, sq), rot2)));
+    (void)draw::filled_polygon(p2, const_spath16(10, star_r), white, fill_rule::non_zero, c, draw::clip_to(const_spath16(4, sq_r)));
     CHECK(same(p1, p2));
     CHECK(total(p1) > 0);
     // a transformed generator in draw::rasterize: as the plain shape at the moved box
     gbmp g1, g2;
     clear(g1);
     clear(g2);
-    (void)draw::rasterize(g1, draw::transform(rounded_rectangle_edges(srect16(4, 8, 100, 80), ssize16(12, 9)), t), white, fill_rule::non_zero, &c);
-    (void)draw::filled_rounded_rectangle(g2, srect16(13, 14, 109, 86), white, ssize16(12, 9), &c);
+    (void)draw::rasterize(g1, draw::transform(rounded_rectangle_edges(srect16(4, 8, 100, 80), ssize16(12, 9)), t), white, fill_rule::non_zero, c);
+    (void)draw::filled_rounded_rectangle(g2, srect16(13, 14, 109, 86), white, ssize16(12, 9), c);
     CHECK(same(g1, g2));
 }
 
@@ -336,7 +336,7 @@ TEST(matrix_identical_with_any_cache) {
 #endif
     const auto clip = draw::clip_to(rounded_rectangle_edges(srect16(15, 12, 110, 80), ssize16(25, 25)));
     for (int k = 0; k < 3; ++k) {
-        auto draw = [&](gbmp& t, draw_cache* cc) {
+        auto draw = [&](gbmp& t, draw_cache& cc) {
             switch (k) {
                 case 0: return draw::filled_ellipse(t, srect16(10, 8, 117, 87), white, m, cc);
                 case 1: return draw::filled_polygon(t, const_spath16(10, k_star), white, fill_rule::even_odd, m, cc);
@@ -346,19 +346,19 @@ TEST(matrix_identical_with_any_cache) {
         gbmp ref;
         clear(ref);
         draw_cache all(big, sizeof(big));
-        CHECK(draw(ref, &all) == gfx_result::success);
+        CHECK(draw(ref, all) == gfx_result::success);
         CHECK(total(ref) > 0);
         bool ok = true;
         for (size_t s : sizes) {
             gbmp b;
             clear(b);
             draw_cache cc(big, s);
-            CHECK(draw(b, &cc) == gfx_result::success);
+            CHECK(draw(b, cc) == gfx_result::success);
             ok &= same(b, ref);
         }
         gbmp st;
         clear(st);
-        CHECK(draw(st, nullptr) == gfx_result::success);
+        CHECK(draw(st, draw_cache_none) == gfx_result::success);
         ok &= same(st, ref);
         if (!ok) printf("    transformed shape %d differs with a small cache\n", k);
         CHECK(ok);
@@ -378,19 +378,19 @@ TEST(matrix_user_sources) {
     clear(b);
     clear(i);
     clear(p);
-    CHECK(draw::rasterize(a, arc_edges(srect16(4, 8, 110, 88), 15, 300), white, fill_rule::non_zero, t, &c) == gfx_result::success);
-    CHECK(draw::filled_arc(b, srect16(10, 5, 116, 85), white, 15, 300, &c) == gfx_result::success);
+    CHECK(draw::rasterize(a, arc_edges(srect16(4, 8, 110, 88), 15, 300), white, fill_rule::non_zero, t, c) == gfx_result::success);
+    CHECK(draw::filled_arc(b, srect16(10, 5, 116, 85), white, 15, 300, c) == gfx_result::success);
     CHECK(same(a, b));
-    CHECK(draw::rasterize(i, arc_edges(srect16(4, 8, 110, 88), 15, 300), white, fill_rule::non_zero, matrix(), &c) == gfx_result::success);
-    CHECK(draw::rasterize(p, arc_edges(srect16(4, 8, 110, 88), 15, 300), white, fill_rule::non_zero, &c) == gfx_result::success);
+    CHECK(draw::rasterize(i, arc_edges(srect16(4, 8, 110, 88), 15, 300), white, fill_rule::non_zero, matrix(), c) == gfx_result::success);
+    CHECK(draw::rasterize(p, arc_edges(srect16(4, 8, 110, 88), 15, 300), white, fill_rule::non_zero, c) == gfx_result::success);
     CHECK(same(i, p));
     // and through a clip shape, which stays put
     gbmp k1, k2;
     clear(k1);
     clear(k2);
     const auto panel = draw::clip_to(rounded_rectangle_edges(srect16(20, 20, 80, 70), ssize16(12, 12)));
-    (void)draw::rasterize(k1, ellipse_edges(srect16(4, 8, 110, 88)), white, fill_rule::non_zero, t, &c, panel);
-    (void)draw::rasterize(k2, ellipse_edges(srect16(10, 5, 116, 85)), white, fill_rule::non_zero, &c, panel);
+    (void)draw::rasterize(k1, ellipse_edges(srect16(4, 8, 110, 88)), white, fill_rule::non_zero, t, c, panel);
+    (void)draw::rasterize(k2, ellipse_edges(srect16(10, 5, 116, 85)), white, fill_rule::non_zero, c, panel);
     CHECK(same(k1, k2));
 }
 
@@ -407,20 +407,20 @@ TEST(matrixr_maps_in_float) {
     gbmp a, q;
     clear(a);
     clear(q);
-    CHECK(draw::filled_polygon(a, const_spath16(4, box), white, fill_rule::non_zero, fr, &c) == gfx_result::success);
+    CHECK(draw::filled_polygon(a, const_spath16(4, box), white, fill_rule::non_zero, fr, c) == gfx_result::success);
     const long area = 96L * 64L * 255L, got = total(a);
     if (got < area - 255 || got > area + 255) printf("    matrixr: coverage %ld, area %ld\n", got, area);
     CHECK(got >= area - 255 && got <= area + 255);  // within one pixel's worth
     CHECK(at(a, 10, 10) == 255 && at(a, 105, 73) == 255 && at(a, 9, 40) == 0 && at(a, 106, 40) == 0);
     // the fixed form, for comparison: measurably bigger
-    CHECK(draw::filled_polygon(q, const_spath16(4, box), white, fill_rule::non_zero, matrix(fr), &c) == gfx_result::success);
+    CHECK(draw::filled_polygon(q, const_spath16(4, box), white, fill_rule::non_zero, matrix(fr), c) == gfx_result::success);
     const long gq = total(q);
     CHECK(gq > got + 255 * 10);
     // a rotation by a fraction of a degree keeps the area too
     gbmp r;
     clear(r);
     (void)draw::filled_polygon(r, const_spath16(4, box), white, fill_rule::non_zero,
-                               matrixr::create_scale(0.0032f, 0.0032f).translate(3125.f, 3125.f).rotate(0.0123f, pointf(58, 42)), &c);
+                               matrixr::create_scale(0.0032f, 0.0032f).translate(3125.f, 3125.f).rotate(0.0123f, pointf(58, 42)), c);
     const long gr = total(r);
     if (gr < area - 255 * 2 || gr > area + 255 * 2) printf("    rotated matrixr: coverage %ld, area %ld\n", gr, area);
     CHECK(gr >= area - 255 * 2 && gr <= area + 255 * 2);

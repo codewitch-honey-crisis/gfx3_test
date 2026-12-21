@@ -105,7 +105,7 @@ TEST(shape_identical_with_any_cache) {
     static uint8_t big[64 * 1024];
     const size_t sizes[] = {16, 40, 64, 200, 512, 2048, sizeof(big)};
     for (int shape = 0; shape < 4; ++shape) {
-        auto draw = [&](gbmp& b, draw_cache* c, const auto& clip) {
+        auto draw = [&](gbmp& b, draw_cache& c, const auto& clip) {
             switch (shape) {
                 case 0: return draw::filled_ellipse(b, srect16(3, 4, 120, 90), white, c, clip);
                 case 1: return draw::filled_arc(b, srect16(3, 4, 120, 90), white, 20, 290, c, clip);
@@ -116,19 +116,19 @@ TEST(shape_identical_with_any_cache) {
         gbmp ref;
         clear(ref);
         draw_cache all(big, sizeof(big));
-        CHECK(draw(ref, &all, no_clip()) == gfx_result::success);
+        CHECK(draw(ref, all, no_clip()) == gfx_result::success);
         CHECK(total(ref) > 0);
         bool ok = true;
         for (size_t s : sizes) {
             gbmp b;
             clear(b);
             draw_cache c(big, s);
-            CHECK(draw(b, &c, no_clip()) == gfx_result::success);
+            CHECK(draw(b, c, no_clip()) == gfx_result::success);
             ok &= same(b, ref);
         }
         gbmp st;
         clear(st);
-        CHECK(draw(st, nullptr, no_clip()) == gfx_result::success);
+        CHECK(draw(st, draw_cache_none, no_clip()) == gfx_result::success);
         ok &= same(st, ref);
         if (!ok) printf("    shape %d differs with a small cache\n", shape);
         CHECK(ok);
@@ -137,7 +137,7 @@ TEST(shape_identical_with_any_cache) {
         gbmp k;
         clear(k);
         draw_cache c64(big, 64);
-        CHECK(draw(k, &c64, clip) == gfx_result::success);
+        CHECK(draw(k, c64, clip) == gfx_result::success);
         bool kok = true;
         for (int y = 0; y < H; ++y) {
             for (int x = 0; x < W; ++x) {
@@ -322,10 +322,10 @@ TEST(unsigned_overloads_match_signed) {
             case 9: both(draw::fast_rounded_rectangle(a, u, white, int16_t(7)), draw::fast_rounded_rectangle(b, s, white, int16_t(7))); break;
             case 10: both(draw::fast_filled_rounded_rectangle(a, u, white, ssize16(9, 6)), draw::fast_filled_rounded_rectangle(b, s, white, ssize16(9, 6))); break;
             case 11: both(draw::fast_filled_rounded_rectangle(a, u, white, int16_t(7)), draw::fast_filled_rounded_rectangle(b, s, white, int16_t(7))); break;
-            case 12: both(draw::filled_ellipse(a, u, white, &c), draw::filled_ellipse(b, s, white, &c)); break;
-            case 13: both(draw::filled_arc(a, u, white, 30, 250, &c), draw::filled_arc(b, s, white, 30, 250, &c)); break;
-            case 14: both(draw::filled_rounded_rectangle(a, u, white, ssize16(9, 6), &c), draw::filled_rounded_rectangle(b, s, white, ssize16(9, 6), &c)); break;
-            case 15: both(draw::filled_rounded_rectangle(a, u, white, int16_t(7), &c), draw::filled_rounded_rectangle(b, s, white, int16_t(7), &c)); break;
+            case 12: both(draw::filled_ellipse(a, u, white, c), draw::filled_ellipse(b, s, white, c)); break;
+            case 13: both(draw::filled_arc(a, u, white, 30, 250, c), draw::filled_arc(b, s, white, 30, 250, c)); break;
+            case 14: both(draw::filled_rounded_rectangle(a, u, white, ssize16(9, 6), c), draw::filled_rounded_rectangle(b, s, white, ssize16(9, 6), c)); break;
+            case 15: both(draw::filled_rounded_rectangle(a, u, white, int16_t(7), c), draw::filled_rounded_rectangle(b, s, white, int16_t(7), c)); break;
             default: {
                 gbmp src;
                 clear(src);
@@ -346,7 +346,7 @@ const spoint16 k_clip_star[10] = {spoint16(64, 2), spoint16(76, 34), spoint16(12
                                   spoint16(64, 70), spoint16(24, 94), spoint16(44, 56), spoint16(4, 36), spoint16(52, 34)};
 // draws shape k (unclipped, or through clip c)
 template <typename Clip>
-gfx_result clip_case(gbmp& b, int k, draw_cache* cache, const Clip& c) {
+gfx_result clip_case(gbmp& b, int k, draw_cache& cache, const Clip& c) {
     switch (k) {
         case 0: return draw::filled_ellipse(b, srect16(3, 4, 120, 90), white, cache, c);
         case 1: return draw::filled_arc(b, srect16(3, 4, 120, 90), white, 20, 290, cache, c);
@@ -367,22 +367,22 @@ TEST(shape_clip_is_the_coverage_product) {
         gbmp cov_c;
         clear(cov_c);
         switch (ci) {
-            case 0: (void)draw::filled_ellipse(cov_c, srect16(20, 10, 107, 80), white, &all); break;
-            case 1: (void)draw::filled_rounded_rectangle(cov_c, srect16(15, 20, 100, 70), white, int16_t(14), &all); break;
-            case 2: (void)draw::filled_polygon(cov_c, const_spath16(10, k_clip_star), white, fill_rule::even_odd, &all); break;
-            default: (void)draw::filled_arc(cov_c, srect16(0, 0, 127, 95), white, 200, 430, &all, rect); break;
+            case 0: (void)draw::filled_ellipse(cov_c, srect16(20, 10, 107, 80), white, all); break;
+            case 1: (void)draw::filled_rounded_rectangle(cov_c, srect16(15, 20, 100, 70), white, int16_t(14), all); break;
+            case 2: (void)draw::filled_polygon(cov_c, const_spath16(10, k_clip_star), white, fill_rule::even_odd, all); break;
+            default: (void)draw::filled_arc(cov_c, srect16(0, 0, 127, 95), white, 200, 430, all, rect); break;
         }
         for (int k = 0; k < 5; ++k) {
             gbmp cov_s, got;
             clear(cov_s);
             clear(got);
-            CHECK(clip_case(cov_s, k, &all, no_clip()) == gfx_result::success);
+            CHECK(clip_case(cov_s, k, all, no_clip()) == gfx_result::success);
             gfx_result r;
             switch (ci) {
-                case 0: r = clip_case(got, k, &all, draw::clip_to(ellipse_edges(srect16(20, 10, 107, 80)))); break;
-                case 1: r = clip_case(got, k, &all, draw::clip_to(rounded_rectangle_edges(srect16(15, 20, 100, 70), ssize16(14, 14)))); break;
-                case 2: r = clip_case(got, k, &all, draw::clip_to(const_spath16(10, k_clip_star), fill_rule::even_odd)); break;
-                default: r = clip_case(got, k, &all, draw::clip_to(arc_edges(srect16(0, 0, 127, 95), 200, 430), fill_rule::non_zero, rect)); break;
+                case 0: r = clip_case(got, k, all, draw::clip_to(ellipse_edges(srect16(20, 10, 107, 80)))); break;
+                case 1: r = clip_case(got, k, all, draw::clip_to(rounded_rectangle_edges(srect16(15, 20, 100, 70), ssize16(14, 14)))); break;
+                case 2: r = clip_case(got, k, all, draw::clip_to(const_spath16(10, k_clip_star), fill_rule::even_odd)); break;
+                default: r = clip_case(got, k, all, draw::clip_to(arc_edges(srect16(0, 0, 127, 95), 200, 430), fill_rule::non_zero, rect)); break;
             }
             CHECK(r == gfx_result::success);
             long bad = 0;
@@ -405,18 +405,18 @@ TEST(shape_clip_identical_with_any_cache) {
         gbmp ref;
         clear(ref);
         draw_cache all(big, sizeof(big));
-        CHECK(clip_case(ref, k, &all, clip) == gfx_result::success);
+        CHECK(clip_case(ref, k, all, clip) == gfx_result::success);
         bool ok = true;
         for (size_t s : sizes) {
             gbmp b;
             clear(b);
             draw_cache c(big, s);
-            CHECK(clip_case(b, k, &c, clip) == gfx_result::success);
+            CHECK(clip_case(b, k, c, clip) == gfx_result::success);
             ok &= same(b, ref);
         }
         gbmp st;
         clear(st);
-        CHECK(clip_case(st, k, (draw_cache*)nullptr, clip) == gfx_result::success);
+        CHECK(clip_case(st, k, draw_cache_none, clip) == gfx_result::success);
         ok &= same(st, ref);
         if (!ok) printf("    clipped shape %d differs with a small cache\n", k);
         CHECK(ok);
@@ -431,25 +431,25 @@ TEST(shape_clip_edges) {
         gbmp a, b;
         clear(a);
         clear(b);
-        (void)clip_case(a, k, &all, no_clip());
-        (void)clip_case(b, k, &all, draw::clip_to(rounded_rectangle_edges(srect16(-50, -50, 200, 200), ssize16(0, 0))));
+        (void)clip_case(a, k, all, no_clip());
+        (void)clip_case(b, k, all, draw::clip_to(rounded_rectangle_edges(srect16(-50, -50, 200, 200), ssize16(0, 0))));
         CHECK(same(a, b));
     }
     // disjoint, or an empty clip shape: nothing, successfully
     gbmp n;
     clear(n);
-    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, &all, draw::clip_to(ellipse_edges(srect16(60, 50, 120, 90)))) == gfx_result::success);
-    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, &all, draw::clip_to(arc_edges(srect16(0, 0, 40, 40), 10, 10))) == gfx_result::success);
+    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, all, draw::clip_to(ellipse_edges(srect16(60, 50, 120, 90)))) == gfx_result::success);
+    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, all, draw::clip_to(arc_edges(srect16(0, 0, 40, 40), 10, 10))) == gfx_result::success);
     const spoint16 two[2] = {spoint16(0, 0), spoint16(30, 30)};
-    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, &all, draw::clip_to(const_spath16(2, two))) == gfx_result::success);
+    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, all, draw::clip_to(const_spath16(2, two))) == gfx_result::success);
     CHECK_EQ(total(n), 0L);
     // the clip rect crops as well
     const srect16 r(30, 20, 70, 60);
     gbmp a, b;
     clear(a);
     clear(b);
-    (void)draw::filled_ellipse(a, srect16(3, 4, 120, 90), white, &all, draw::clip_to(ellipse_edges(srect16(10, 5, 110, 90)), fill_rule::non_zero, r));
-    (void)draw::filled_ellipse(b, srect16(3, 4, 120, 90), white, &all, draw::clip_to(ellipse_edges(srect16(10, 5, 110, 90))));
+    (void)draw::filled_ellipse(a, srect16(3, 4, 120, 90), white, all, draw::clip_to(ellipse_edges(srect16(10, 5, 110, 90)), fill_rule::non_zero, r));
+    (void)draw::filled_ellipse(b, srect16(3, 4, 120, 90), white, all, draw::clip_to(ellipse_edges(srect16(10, 5, 110, 90))));
     bool ok = true;
     for (int y = 0; y < H; ++y) {
         for (int x = 0; x < W; ++x) {
@@ -463,13 +463,13 @@ TEST(shape_clip_edges) {
     clear(u);
     clear(s2);
     const auto cl = draw::clip_to(ellipse_edges(srect16(10, 5, 110, 90)));
-    (void)draw::filled_rounded_rectangle(u, rect16(5, 5, 100, 80), white, int16_t(9), &all, cl);
-    (void)draw::filled_rounded_rectangle(s2, srect16(5, 5, 100, 80), white, int16_t(9), &all, cl);
+    (void)draw::filled_rounded_rectangle(u, rect16(5, 5, 100, 80), white, int16_t(9), all, cl);
+    (void)draw::filled_rounded_rectangle(s2, srect16(5, 5, 100, 80), white, int16_t(9), all, cl);
     CHECK(same(u, s2));
     save("aa_clipped.bmp", a);
     gbmp pic;
     clear(pic);
-    (void)draw::filled_polygon(pic, const_spath16(10, k_clip_star), white, fill_rule::non_zero, &all, draw::clip_to(ellipse_edges(srect16(14, 6, 113, 89))));
+    (void)draw::filled_polygon(pic, const_spath16(10, k_clip_star), white, fill_rule::non_zero, all, draw::clip_to(ellipse_edges(srect16(14, 6, 113, 89))));
     save("aa_star_clipped_to_ellipse.bmp", pic);
 }
 
@@ -479,11 +479,118 @@ TEST(shape_clip_rgb565_translucent) {
     bmp565 b;
     b.fill(b.bounds(), color<rgb_pixel<16>>::white);
     const rgba_pixel<32> ink(0, 0, 255, 128);
-    CHECK(draw::filled_rounded_rectangle(b, srect16(0, 0, 63, 47), ink, int16_t(0), nullptr, draw::clip_to(ellipse_edges(srect16(8, 8, 55, 39)))) ==
+    CHECK(draw::filled_rounded_rectangle(b, srect16(0, 0, 63, 47), ink, int16_t(0), draw::clip_to(ellipse_edges(srect16(8, 8, 55, 39)))) ==
           gfx_result::success);
     rgb_pixel<16> c, o;
     (void)b.point(point16(32, 24), &c);
     (void)b.point(point16(1, 1), &o);
     CHECK(c.channel<channel_name::B>() == 31 && c.channel<channel_name::R>() > 10 && c.channel<channel_name::R>() < 22);
     CHECK(o.value == color<rgb_pixel<16>>::white.value);
+}
+
+// ---- fractional angles ----
+
+TEST(angle_conversions) {
+    static_assert(angle(90).raw == 90 * 65536 && angle(int16_t(-45)).raw == -45 * 65536, "integers");
+    static_assert(angle(uint8_t(200)).raw == 200 * 65536 && angle(270ul).raw == 270 * 65536 && angle(-30ll).raw == -30 * 65536, "any integer type");
+    static_assert(angle(40000).raw == angle::raw_limit && angle(-40000).raw == -angle::raw_limit && angle(4000000000u).raw == angle::raw_limit, "saturates");
+    CHECK_EQ(angle(fixed16_16::from_raw(1474560)).raw, 1474560);  // 22.5
+    CHECK_EQ(angle(fixed24_8::from_raw(-128)).raw, -32768);       // -0.5
+    CHECK_EQ(angle(fixed24_8::from_raw(INT32_MAX)).raw, angle::raw_limit);
+    CHECK_EQ(angle(fixed24_8::from_raw(INT32_MIN)).raw, -angle::raw_limit);
+#ifndef GFX_NO_FLOATING_POINT
+    CHECK_EQ(angle(22.5f).raw, 1474560);
+    CHECK_EQ(angle(-0.25).raw, -16384);
+    CHECK(angle(1e20f).raw == angle::raw_limit && angle(-1e20).raw == -angle::raw_limit);
+#endif
+}
+
+TEST(arc_fractional_angles) {
+    const auto deg = [](int32_t hundredths) { return fixed16_16::from_raw(int32_t(int64_t(hundredths) * 65536 / 100)); };
+    const srect16 r(4, 6, 119, 88);
+    gbmp a, b;
+    // whole degrees are the same in any type
+    CHECK(draw::filled_arc(a, r, white, 30, 250) == gfx_result::success);
+    CHECK(draw::filled_arc(b, r, white, deg(3000), deg(25000)) == gfx_result::success);
+    CHECK(same(a, b));
+    a.fill(a.bounds(), black);
+    b.fill(b.bounds(), black);
+    CHECK(draw::arc(a, r, white, -30, 100, 5, line_cap::round) == gfx_result::success);
+    CHECK(draw::arc(b, r, white, deg(-3000), deg(10000), 5, line_cap::round) == gfx_result::success);
+    CHECK(same(a, b));
+    // the area grows with every quarter degree, where whole degrees would stand still
+    uint32_t last = 0;
+    for (int32_t e = 1000; e <= 1300; e += 25) {
+        b.fill(b.bounds(), black);
+        CHECK(draw::filled_arc(b, r, white, 0, deg(e)) == gfx_result::success);
+        uint32_t sum = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                gray g;
+                (void)b.point(point16(uint16_t(x), uint16_t(y)), &g);
+                sum += g.channel<0>();
+            }
+        CHECK(sum > last);
+        last = sum;
+    }
+    // wedges split at a fractional angle add up to the whole, as closely as at
+    // whole degrees (29 steps at worst for either: the split puts one more
+    // vertex on the curve). A sector's bounds that cropped a pixel would show
+    // as up to 255
+    static uint8_t cbuf[1 << 15];
+    draw_cache c(cbuf, sizeof(cbuf));
+    for (int32_t s = -9010; s < 36000; s += 1733) {
+        gbmp whole, p1, p2;
+        const angle a0 = deg(s), mid = deg(s + 4037), a1 = deg(s + 11391);
+        (void)draw::filled_arc(whole, r, white, a0, a1, c);
+        (void)draw::filled_arc(p1, r, white, a0, mid, c);
+        (void)draw::filled_arc(p2, r, white, mid, a1, c);
+        int worst = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const point16 pt{uint16_t(x), uint16_t(y)};
+                gray g, g1, g2;
+                (void)whole.point(pt, &g);
+                (void)p1.point(pt, &g1);
+                (void)p2.point(pt, &g2);
+                const int d = int(g.channel<0>()) - int(g1.channel<0>()) - int(g2.channel<0>());
+                if (d > worst) worst = d;
+                if (-d > worst) worst = -d;
+            }
+        CHECK(worst <= 32);
+    }
+    // the limits: empty, full, and a difference that passes 2^31
+    b.fill(b.bounds(), black);
+    CHECK(draw::filled_arc(b, r, white, deg(1050), deg(1050)) == gfx_result::success);
+    CHECK(same(b, gbmp()));
+    a.fill(a.bounds(), black);
+    CHECK(draw::filled_arc(a, r, white, -40000, 40000) == gfx_result::success);
+    CHECK(draw::filled_ellipse(b, r, white) == gfx_result::success);
+    CHECK(same(a, b));
+}
+
+// ---- the cache argument ----
+
+TEST(draw_cache_none_and_overloads) {
+    const srect16 r(4, 6, 119, 88), k(20, 20, 90, 60);
+    static_draw_cache<4096> c;
+    draw_cache& none = draw_cache_none;
+    gbmp ref, b;
+    CHECK(draw::filled_ellipse(ref, r, white, k) == gfx_result::success);  // a clip with no cache before it
+    CHECK(draw::filled_ellipse(b, r, white, none, k) == gfx_result::success);
+    CHECK(same(ref, b));
+    b.fill(b.bounds(), black);
+    CHECK(draw::filled_ellipse(b, r, white, c, k) == gfx_result::success);
+    CHECK(same(ref, b));
+    ref.fill(ref.bounds(), black);
+    b.fill(b.bounds(), black);
+    CHECK(draw::line(ref, r, white, 5, line_cap::round, matrix::create_rotate(10), k) == gfx_result::success);
+    CHECK(draw::line(b, r, white, 5, line_cap::round, matrix::create_rotate(10), c, k) == gfx_result::success);
+    CHECK(same(ref, b));
+    // nothing changes draw_cache_none, so threads can share it
+    CHECK(none.high_water() == 0 && none.size() == 0 && none.data() == nullptr && !none.can_grow());
+    CHECK(!none.reserve(100) && none.hold_front(64) == nullptr);
+    none.release_front();
+    none.release();
+    CHECK(none.high_water() == 0 && none.size() == 0);
 }

@@ -248,7 +248,7 @@ TEST(raster_identical_with_any_cache) {
             draw_cache big(t.a);
             gbmp ref;
             ref.fill(gray(0));
-            CHECK(draw::filled_polygon(ref, path, white, fr, &big) == gfx_result::success);
+            CHECK(draw::filled_polygon(ref, path, white, fr, big) == gfx_result::success);
             CHECK(big.high_water() > 0);
             const size_t sizes[] = {16, 40, 64, 100, 200, 512, 1500};
             for (size_t sz : sizes) {
@@ -256,7 +256,7 @@ TEST(raster_identical_with_any_cache) {
                 draw_cache c(mem, sz);
                 gbmp b;
                 b.fill(gray(0));
-                CHECK(draw::filled_polygon(b, path, white, fr, &c) == gfx_result::success);
+                CHECK(draw::filled_polygon(b, path, white, fr, c) == gfx_result::success);
                 const bool same = memcmp(pixels(b), pixels(ref), gbmp::buffer_size) == 0;
                 CHECK(same);
                 if (!same) printf("         cache %u bytes differs\n", unsigned(sz));
@@ -269,7 +269,7 @@ TEST(raster_identical_with_any_cache) {
             const srect16 k(17, 9, 83, 61);
             gbmp kb;
             kb.fill(gray(0));
-            CHECK(draw::filled_polygon(kb, path, white, fr, nullptr, k) == gfx_result::success);
+            CHECK(draw::filled_polygon(kb, path, white, fr, k) == gfx_result::success);
             bool clip_ok = true;
             for (int y = 0; y < H; ++y)
                 for (int x = 0; x < W; ++x) clip_ok &= at(kb, x, y) == (k.intersects(spoint16(int16_t(x), int16_t(y))) ? at(ref, x, y) : 0);
@@ -283,7 +283,7 @@ TEST(raster_identical_with_any_cache) {
     gbmp b, ref;
     b.fill(gray(0));
     ref.fill(gray(0));
-    CHECK(draw::filled_polygon(b, const_spath16(star), white, fill_rule::non_zero, &c) == gfx_result::success);
+    CHECK(draw::filled_polygon(b, const_spath16(star), white, fill_rule::non_zero, c) == gfx_result::success);
     CHECK(draw::filled_polygon(ref, const_spath16(star), white) == gfx_result::success);
     CHECK(memcmp(pixels(b), pixels(ref), gbmp::buffer_size) == 0);
 }
@@ -300,7 +300,7 @@ TEST(raster_offscreen_matches_shifted) {
     CHECK(draw::filled_polygon(full, const_spath16(circ), white) == gfx_result::success);
     alignas(16) uint8_t mem[96];
     draw_cache c(mem, sizeof(mem));
-    CHECK(draw::filled_polygon(part, const_spath16(moved), white, fill_rule::non_zero, &c) == gfx_result::success);
+    CHECK(draw::filled_polygon(part, const_spath16(moved), white, fill_rule::non_zero, c) == gfx_result::success);
     bool same = true;
     for (int y = 0; y + 29 < H; ++y)
         for (int x = 0; x + 37 < W; ++x) same &= at(part, x, y) == at(full, x + 37, y + 29);
@@ -317,7 +317,7 @@ TEST(raster_rgb565_and_alpha) {
     const rgba_pixel<32> ink(255, 0, 0, 128);
     CHECK(draw::filled_polygon(a, const_spath16(star), ink) == gfx_result::success);
     static_draw_cache<64> c;
-    CHECK(draw::filled_polygon(b, const_spath16(star), ink, fill_rule::non_zero, &c) == gfx_result::success);
+    CHECK(draw::filled_polygon(b, const_spath16(star), ink, fill_rule::non_zero, c) == gfx_result::success);
     CHECK(memcmp(a.cbuffer().cdata, b.cbuffer().cdata, a.cbuffer().length) == 0);
     // the center is blended (pinkish), the outside untouched
     const P mid = a.point(point16(32, 25));

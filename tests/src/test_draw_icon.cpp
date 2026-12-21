@@ -452,8 +452,8 @@ TEST(icon_draw_icon_identity) {
         noise(a, 5);
         memcpy(b.buffer().data, a.cbuffer().cdata, a.cbuffer().length);
         const srect16 c(33, 22, 50, 30);
-        CHECK(draw::icon(a, spoint16(30, 20), solid, lg, false, nullptr, c) == gfx_result::success);
-        CHECK(draw::filled_rounded_rectangle(b, srect16(30, 20, 69, 39), lg, int16_t(0), nullptr, c) == gfx_result::success);
+        CHECK(draw::icon(a, spoint16(30, 20), solid, lg, false, c) == gfx_result::success);
+        CHECK(draw::filled_rounded_rectangle(b, srect16(30, 20, 69, 39), lg, int16_t(0), c) == gfx_result::success);
         CHECK(same_bytes(a, b));
     }
 }
@@ -462,7 +462,7 @@ TEST(icon_draw_icon_transforms) {
     using g8 = static_bitmap<gray, W, H>;
     const icon_src<4> s(41);
     static_draw_cache<4096> cache_mem;
-    draw_cache* cache = &cache_mem;
+    draw_cache& cache = cache_mem;
     // a whole-pixel move is the identity draw moved
     {
         g8 a, b;

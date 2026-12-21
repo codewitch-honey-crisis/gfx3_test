@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.24)
 #   cmake --build build --config Release --target compare    runs both, prints the table
 #
 # Programs (in build/, or build/Release/ and build/gfx3/Release/ with Visual Studio):
-#   gfx2_bench   gfx 2.11.9 (fetched)
+#   gfx2_bench   gfx 2.11.9 from this repository's gfx2/ folder (patched; see gfx2/CHANGES.md)
 #   gfx3_bench   gfx3 from this repository's gfx/ folder (built in build/gfx3)
 #
 # The two libraries share the gfx namespace (and the htcw_gfx target name), so
@@ -24,15 +24,14 @@ endif()
 
 # ---- gfx2_bench ---------------------------------------------------------------
 include(FetchContent)
-FetchContent_Declare(htcw_gfx
-    GIT_REPOSITORY https://github.com/codewitch-honey-crisis/gfx.git
-    GIT_TAG 2.11.9
-    GIT_SHALLOW ON
-    FIND_PACKAGE_ARGS 2.11.9
-)
-FetchContent_MakeAvailable(htcw_gfx)
+# ../gfx2: 2.11.9 with its out-of-memory crashes fixed (see ../gfx2/CHANGES.md).
+# Its CMakeLists.txt fetches htcw_data and htcw_ml (with FetchContent, included
+# above), and through them htcw_io and htcw_bits.
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../gfx2" "${CMAKE_CURRENT_BINARY_DIR}/gfx2")
 
-add_executable(gfx2_bench src/main.cpp)
+# the headers are listed so the editor knows how to parse them (CMake Tools only
+# answers for files that belong to a target)
+add_executable(gfx2_bench src/main.cpp src/bench_cases.hpp common/bench_report.hpp common/bench_desktop.hpp)
 if(MSVC)
     target_compile_options(gfx2_bench PRIVATE /Zc:__cplusplus)
     target_compile_definitions(gfx2_bench PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -61,6 +60,15 @@ ExternalProject_Add(gfx3_bench
     BUILD_ALWAYS ON
     INSTALL_COMMAND ""
 )
+
+# For the editor only, never built: gfx3_bench is an external project, so its
+# files aren't in this project's code model and IntelliSense couldn't find
+# gfx.hpp in them. The dependencies' headers are the ones that build fetched,
+# so build once before opening those files.
+add_library(gfx3_bench_editor OBJECT EXCLUDE_FROM_ALL gfx3/src/main.cpp gfx3/src/bench_cases.hpp)
+target_include_directories(gfx3_bench_editor PRIVATE
+    "${PROJECT_SOURCE_DIR}/gfx3/src" "${PROJECT_SOURCE_DIR}/common" "${PROJECT_SOURCE_DIR}/../gfx/include"
+    "${GFX3_BENCH_DIR}/_deps/htcw_io-src" "${GFX3_BENCH_DIR}/_deps/htcw_io-src/src" "${GFX3_BENCH_DIR}/_deps/htcw_bits-src")
 
 # ---- compare: run both, join the results ------------------------------------------
 # BENCH_MS is milliseconds per case; BENCH_FILTER keeps only cases whose group or

@@ -51,18 +51,18 @@ void pattern(pbmp& p) {
 }
 // gfx3 has no draw::stretch: a stretch is a copy through a fit matrix
 template <typename D, typename S, typename Clip = no_clip>
-gfx_result test_stretch(D& d, const srect16& bounds, const S& src, const rect16& sr, resample_mode mode, const matrix& after, draw_cache* cache = nullptr,
+gfx_result test_stretch(D& d, const srect16& bounds, const S& src, const rect16& sr, resample_mode mode, const matrix& after, draw_cache& cache = draw_cache_none,
                         const Clip& clip = Clip()) {
     const matrix fit = matrix::create_fit_to(ssize16(int16_t(sr.width()), int16_t(sr.height())), bounds.normalize());
     return draw::copy(d, spoint16(0, 0), src, sr, copy_mode::blend, fit * after, mode, cache, clip);
 }
 template <typename D, typename S, typename Clip = no_clip>
-gfx_result test_stretch(D& d, const srect16& bounds, const S& src, const rect16& sr, resample_mode mode = resample_mode::automatic, draw_cache* cache = nullptr,
+gfx_result test_stretch(D& d, const srect16& bounds, const S& src, const rect16& sr, resample_mode mode = resample_mode::automatic, draw_cache& cache = draw_cache_none,
                         const Clip& clip = Clip()) {
     return test_stretch(d, bounds, src, sr, mode, matrix::create_translate(int16_t(0), int16_t(0)), cache, clip);
 }
 template <typename D, typename S, typename Clip = no_clip>
-gfx_result test_stretch(D& d, const srect16& bounds, const S& src, resample_mode mode = resample_mode::automatic, draw_cache* cache = nullptr,
+gfx_result test_stretch(D& d, const srect16& bounds, const S& src, resample_mode mode = resample_mode::automatic, draw_cache& cache = draw_cache_none,
                         const Clip& clip = Clip()) {
     return test_stretch(d, bounds, src, src.bounds(), mode, cache, clip);
 }
@@ -505,7 +505,7 @@ TEST(paint_identical_with_any_cache) {
     const gradient_stop<gray> stripes[] = {{0, black}, {three_tenths, black}, {three_tenths, white}, {half_way, white}, {half_way, gray(uint8_t(120))}, {1, black}};
     const linear_gradient<gray> sg(spoint16(10, 0), spoint16(50, 20), stripes, spread_method::repeat);
     for (int which = 0; which < 4; ++which) {
-        auto drawit = [&](gbmp& dst, draw_cache* cache) {
+        auto drawit = [&](gbmp& dst, draw_cache& cache) {
             clear(dst);
             const matrix m = matrix::create_rotate(17, spoint16(64, 48));
             if (which == 3) return draw::filled_ellipse(dst, srect16(2, 2, 125, 93), sg, m, cache, clip);
@@ -513,20 +513,20 @@ TEST(paint_identical_with_any_cache) {
             if (which == 1) return draw::filled_ellipse(dst, srect16(2, 2, 125, 93), texture(p, spread_method::reflect), m, cache, clip);
             return draw::line(dst, srect16(5, 90, 120, 6), rg, 9, line_cap::round, cache, clip);
         };
-        CHECK(drawit(ref, nullptr) == gfx_result::success);
+        CHECK(drawit(ref, draw_cache_none) == gfx_result::success);
         for (size_t sz : {size_t(16), size_t(64), size_t(300), size_t(2048), size_t(65536)}) {
             draw_cache cache(mem, sz);
-            CHECK(drawit(a, &cache) == gfx_result::success);
+            CHECK(drawit(a, cache) == gfx_result::success);
             CHECK(same(ref, a));
         }
         // a heap cache that starts small: it grows during the draw while the
         // gradient's table is held at its front, and the table moves with it
         {
             draw_cache grow(default_allocator(), 300);
-            CHECK(drawit(a, &grow) == gfx_result::success);
+            CHECK(drawit(a, grow) == gfx_result::success);
             CHECK(same(ref, a));
             CHECK(grow.size() > 300);  // it grew, and the hold was given back
-            CHECK(drawit(a, &grow) == gfx_result::success);  // and works again
+            CHECK(drawit(a, grow) == gfx_result::success);  // and works again
             CHECK(same(ref, a));
         }
     }
@@ -542,8 +542,8 @@ TEST(paint_clips_and_strokes) {
     clear(a);
     clear(b);
     const auto cl = draw::clip_to(ellipse_edges(srect16(20, 10, 100, 80)), fill_rule::non_zero);
-    CHECK(draw::filled_rounded_rectangle(a, srect16(0, 0, W - 1, H - 1), lg, 0, nullptr, cl) == gfx_result::success);
-    CHECK(draw::filled_rounded_rectangle(b, srect16(0, 0, W - 1, H - 1), white, 0, nullptr, cl) == gfx_result::success);
+    CHECK(draw::filled_rounded_rectangle(a, srect16(0, 0, W - 1, H - 1), lg, 0, cl) == gfx_result::success);
+    CHECK(draw::filled_rounded_rectangle(b, srect16(0, 0, W - 1, H - 1), white, 0, cl) == gfx_result::success);
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x) {
             if (at(b, x, y) == 0) CHECK_EQ(int(at(a, x, y)), 0);
@@ -628,7 +628,7 @@ TEST(paint_copy_and_stretch_through_clip_shapes) {
     b.fill(b.bounds(), bg);
     CHECK(draw::copy(a, loc, src, sr, copy_mode::blend, draw::clip_to(ellipse_edges(eb))) == gfx_result::success);
     const texture<abmp> t(src, spoint16(int16_t(loc.x - sr.x1), int16_t(loc.y - sr.y1)), spread_method::none, resample_mode::nearest);
-    CHECK(draw::filled_ellipse(b, eb, t, nullptr, land) == gfx_result::success);
+    CHECK(draw::filled_ellipse(b, eb, t, land) == gfx_result::success);
     CHECK(same_bytes(a, b));
     // at an opacity, and with the clip's own rectangle
     a.fill(a.bounds(), bg);
@@ -636,7 +636,7 @@ TEST(paint_copy_and_stretch_through_clip_shapes) {
     const srect16 kr(30, 30, 50, 60);
     CHECK(draw::copy(a, loc, src, sr, copy_mode::blend, uint8_t(100), draw::clip_to(ellipse_edges(eb), fill_rule::non_zero, kr)) == gfx_result::success);
     const texture<abmp> t100(src, spoint16(int16_t(loc.x - sr.x1), int16_t(loc.y - sr.y1)), spread_method::none, resample_mode::nearest, uint8_t(100));
-    CHECK(draw::filled_ellipse(b, eb, t100, nullptr, land.crop(kr)) == gfx_result::success);
+    CHECK(draw::filled_ellipse(b, eb, t100, land.crop(kr)) == gfx_result::success);
     CHECK(same_bytes(a, b));
     // replace ignores the source's alpha: inside the shape the pixels are opaque
     a.fill(a.bounds(), bg);
@@ -674,7 +674,7 @@ TEST(paint_copy_and_stretch_through_clip_shapes) {
     clear(g2);
     clear(cov);
     const srect16 sb(10, 8, 100, 80);
-    CHECK(test_stretch(g1, sb, p, resample_mode::bilinear, nullptr, draw::clip_to(ellipse_edges(srect16(0, 0, 90, 70)))) == gfx_result::success);
+    CHECK(test_stretch(g1, sb, p, resample_mode::bilinear, draw_cache_none, draw::clip_to(ellipse_edges(srect16(0, 0, 90, 70)))) == gfx_result::success);
     CHECK(test_stretch(g2, sb, p, resample_mode::bilinear) == gfx_result::success);
     CHECK(draw::filled_ellipse(cov, srect16(0, 0, 90, 70), white) == gfx_result::success);
     long off = 0;
@@ -707,10 +707,10 @@ TEST(paint_copy_and_stretch_through_transforms) {
         b.fill(b.bounds(), bg);
         if (k == 1) {
             CHECK(draw::copy(a, spoint16(41, 33), src, sr, md, uint8_t(120), kr) == gfx_result::success);
-            CHECK(draw::copy(b, spoint16(41, 33), src, sr, md, uint8_t(120), matrix::identity, resample_mode::automatic, nullptr, kr) == gfx_result::success);
+            CHECK(draw::copy(b, spoint16(41, 33), src, sr, md, uint8_t(120), matrix::identity, resample_mode::automatic, kr) == gfx_result::success);
         } else {
             CHECK(draw::copy(a, spoint16(41, 33), src, sr, md, kr) == gfx_result::success);
-            CHECK(draw::copy(b, spoint16(41, 33), src, sr, md, matrix::identity, resample_mode::automatic, nullptr, kr) == gfx_result::success);
+            CHECK(draw::copy(b, spoint16(41, 33), src, sr, md, matrix::identity, resample_mode::automatic, kr) == gfx_result::success);
         }
         CHECK(same_bytes(a, b));
     }
@@ -719,7 +719,7 @@ TEST(paint_copy_and_stretch_through_transforms) {
     b.fill(b.bounds(), bg);
     const auto disc = draw::clip_to(ellipse_edges(srect16(30, 25, 75, 60)));
     CHECK(draw::copy(a, spoint16(41, 33), src, sr, copy_mode::blend, disc) == gfx_result::success);
-    CHECK(draw::copy(b, spoint16(31, 30), src, sr, copy_mode::blend, matrix::create_translate(fixed16_16(10), fixed16_16(3)), resample_mode::automatic, nullptr, disc) ==
+    CHECK(draw::copy(b, spoint16(31, 30), src, sr, copy_mode::blend, matrix::create_translate(fixed16_16(10), fixed16_16(3)), resample_mode::automatic, disc) ==
           gfx_result::success);
     CHECK(same_bytes(a, b));
     // a quarter turn about the landing rectangle's top left corner: pixel

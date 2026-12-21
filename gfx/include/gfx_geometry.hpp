@@ -1488,14 +1488,27 @@ namespace draw {
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
 /// @param m matrix::identity (no cost), a matrix or a matrixr
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Coord, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const basic_geometry<Coord>& source,
+                                                                                                     Paint paint, fill_rule rule, const Transform& m, const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, source.view(), paint, rule, m, nullptr, clip);
+}
+/// @brief rasterize() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param source the geometry
+/// @param paint a color in any pixel type, or a paint
+/// @param rule how overlapping and self-intersecting areas are decided
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Coord, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const basic_geometry<Coord>& source,
                                                                                                      Paint paint, fill_rule rule, const Transform& m,
-                                                                                                     draw_cache* cache = nullptr, const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, source.view(), paint, rule, m, cache, clip);
+                                                                                                     draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, source.view(), paint, rule, m, &cache, clip);
 }
 /// @brief Makes a clip shape from a geometry. The geometry must outlive the
 /// draw and not change before it.

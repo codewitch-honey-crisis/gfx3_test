@@ -1,14 +1,8 @@
-# gfx 3.0 handoff (2026-12-21, sessions 2-16)
+# gfx 3.0 handoff (2026-12-21, sessions 2-17)
 
 ## NOTES from user after review.
 
-draw:: functions that take draw_cache should take it as a reference, and maybe default to some kind of draw_cache_none or something in lieu of nullptr. overloads removing it if they don't already exist.
-
-all the projects build but CMakeTools extension still has the problem where VS Code first sees the header, then once CMake is done configuring the project it can't find it in the editor anymore (red squiggle) but again it builds. It's kind of frustrating because i have to use the platformio projects to review the API from a usability standpoint. PIO is the only thing smart enough not to bodge it. I don't want to burn too much usage on it right now, but fixing it would be helpful just the sa,e
-
-Teensy 4.1 crashes on gfx2 right after one of the aa polyline functions. maybe out of mem. gfx2 didn't catch all those in part because plutovg didn't. i'd just as soon recover if possible but i don't know if C++ exceptions work on that platform.
-
-Check the // TODO comments, esp gfx_memory since those would be helpful
+(Session 17 did all four: caches by reference with `draw_cache_none`, the VS Code include problem, the Teensy gfx2 crash, and the gfx_memory TODOs. It also added fractional arc angles, asked for mid-session. See Session 17. Fonts are next, after the questions in Session 16.)
 
 ## Previous notes (remove if not necessary)
 
@@ -25,8 +19,8 @@ draw::icon doesn't take the rotation. instead, it takes a draw cache, a matrix, 
 ## Repositories
 
 - **gfx3 (this harness, with the library under `gfx/`):** https://github.com/codewitch-honey-crisis/gfx3_test
-- **gfx 2.x (the reference, htcw_gfx 2.11.9):** https://github.com/codewitch-honey-crisis/gfx
-- Dependencies, fetched by CMake: https://github.com/codewitch-honey-crisis/htcw_io (1.4.9, which brings htcw_bits 1.4.7). 2.x also needs htcw_data and htcw_ml from the same account.
+- **gfx 2.x (the reference, htcw_gfx 2.11.9):** https://github.com/codewitch-honey-crisis/gfx, and since session 17 a patched copy in `gfx2/` that the bench builds
+- Dependencies, fetched by CMake: https://github.com/codewitch-honey-crisis/htcw_io (2.0.0 for gfx3, 1.4.9 for gfx2; both bring htcw_bits 1.4.7). 2.x also needs htcw_data and htcw_ml from the same account.
 
 The user checks everything in before each clean session, so clone fresh. The plan doc (`gfx 3.0 plan.md`) is in gfx3_test: read it first, then this file. Comparisons and timings live in `bench/` (gfx_bench), never in the test program; see `bench/README.md`.
 
@@ -42,7 +36,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits)
 ```
 
-Expect 158 tests, 215,029 checks, 0 failures in the normal build (159 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 156 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.` and `6 passed, 0 failed.` from the AVR test (six programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 163 tests, 215,131 checks, 0 failures in the normal build (164 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 161 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.` and `6 passed, 0 failed.` from the AVR test (six programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -840,8 +834,25 @@ The user's review notes, last paragraph. The user, mid-session: the PC will lag 
 1. Which decoder first: a raster one (win 3.x `.fon` / vlw, through `fast_icon` and the glyph cache) to settle the cache and layout, or TTF first?
 2. Vector glyphs as a streaming edge source: the rasterizer walks an edge source once per band, so a glyph straight from the file is re-read (re-seeked) per band. Is flattening one glyph's outline into the draw cache (arena) acceptable, falling back to re-reading the stream when the cache is too small?
 3. The glyph cache's memory: its own `allocator&` (LRU with max bytes and max entries, as 2.x), separate from `draw_cache`? And the hash table: internal to gfx (dropping htcw_data), as the proposal suggests?
-4. htcw_io 2.0.0 (with text encoding moved in): switch gfx3's FetchContent from 1.4.9 now, before the text code?
+4. (Answered: `gfx/CMakeLists.txt` and `gfx/library.json` are on htcw_io 2.0.0.)
 5. `draw::fast_text`: rotation as a parameter, or carried in the layout/text_info?
+
+## Session 17: caches by reference, fractional arcs, allocator caps and stats, gfx2 vendored, IntelliSense
+
+The user's review notes, plus fractional arc angles (asked for mid-session). Decided with the user at the start: overloads with and without the cache, plus `draw_cache_none`; one implicit angle type; caps and a stats wrapper, with usage info in the wrapper so allocators do no bookkeeping nobody asked for; gfx2's crash fixed inside this repository, by vendoring it.
+
+- **Caches are references.** All 90 anti-aliased `draw::` signatures became pairs: one without a cache, and one with `draw_cache&` where the pointer was. So a clip no longer needs a null cache in front of it: `filled_ellipse(dst, r, paint, clip)`. In the cache form the parameters before the cache have no defaults (C++ requires it; you had to pass them anyway). `helpers::` keeps `draw_cache*` (null: the stack buffer).
+  - **`draw_cache_none`** (`gfx_draw_cache.hpp`, defined in `source/gfx_draw_cache.cpp` so it links only when named): `draw_cache& c = big ? cache : draw_cache_none;`. It holds nothing and no draw writes to it (`high_water()` included), so threads can share it. Constant-initialized.
+  - **`draw::icon`:** a pointer would still turn into `invert` silently, so two guards `static_assert` on a `draw_cache*` there. Everywhere else an old `&cache` or `nullptr` just doesn't compile.
+- **`gfx::angle`** (`gfx_math.hpp`): degrees in 16.16, implicit from any integer type, any `math::fixed`, float and double (as `gradient_coord` is); saturates at +-32767. `draw::arc`, `draw::filled_arc` and `arc_edges` take it; `helpers::arc_sweep` (`gfx_draw_shapes.hpp`) is the shared wrap and sweep. The arc code was Q16 inside already. Whole degrees draw what they did; wedges split at a fractional angle tile as well as at whole ones (29/255 at worst for both). `fast_arc` stays in whole degrees, and so does `matrix::create_rotate` (it could take an `angle` through `gfx_geometry.hpp`'s Q16 sine, if wanted). `matrixr` is in radians.
+- **`allocator::caps`** (`allocator_caps`, `gfx_core.hpp`): `deallocate`, `deallocate_recent`, `reallocate`, `reallocate_recent`, `fixed_size`, `fragments`. All false by default, so an allocator with the old four-field initializer still compiles and promises nothing. `allocator_caps::heap()` is for wrapped heaps. A chunked arena takes `fixed_size` from its backing allocator.
+- **`stats_allocator`** (`gfx_memory.hpp`): wraps an `allocator&` and counts live and peak bytes and blocks, allocations, resizes, moves, frees, failures and the largest request. Over a class with `used()` and `capacity()` (`arena_allocator`) it also gives `capacity()`, `available()` and `wasted()`. Call `forget_blocks()` when the arena under it is reset.
+- **The Teensy crash (`gfx2/`, see `gfx2/CHANGES.md`).** It isn't an `aa_` draw: it's the canvas variant that runs right after them in `polyline 32pt w3 round`. That zigzag's spans need 256 KB, grown by doubling, with 512 KB of RAM2 less a 150 KB bitmap. plutovg's stroker ignored a failed `realloc` and wrote through null. There is no exception to catch (and Teensy's core builds with `-fno-exceptions`). Stock 2.11.9 crashes at the same case on a desktop with the heap capped. The copy in `gfx2/` returns `out_of_memory` instead: 630 runs with the nth allocation failing (once, or from there on), no crash, no leak, and the canvas draws again after.
+  - The bench tries each canvas case once and prints `out of memory, skipped` rather than time a failed draw. That polyline ran with 500 KB of heap (the bitmap included) and was skipped with 400, so expect it skipped on the Teensy.
+- **ESP-01 EGA cases:** `gfx2/` reads its EGA table with `pgm_read_byte` now (session 5's fix), so the bench no longer skips gfx2's three EGA cases on ESP8266. Not run on the board yet. The user reports the desktop benches and gfx2 on the other boards run fine.
+- **IntelliSense.** CMake Tools answers IntelliSense only for files that some target lists (`src/cpptools.ts`, an exact path lookup). gfx's headers weren't in any target, and `bench/gfx3` is an external project, so once CMake had configured they had no include path; until then the C++ extension was guessing. Now `gfx/CMakeLists.txt` lists the headers, a new root `CMakeLists.txt` has gfx, tests, scratch and bench/gfx3 in one project, and `bench/` has an editor-only target for gfx3's cases. Checked by running the extension's lookup over CMake's file API: opening `tests/`, 27 of 45 files had no configuration before, 0 now; from the root, 0 of 49. **Not tried in VS Code itself, or with MSVC.** Add new gfx headers to `gfx/CMakeLists.txt`.
+- **AVR:** the first program ran out of flash (gcc 7's inlining went the wrong way), so its shape-clip checks moved to the matrix program, which also checks fractional arcs.
+- **Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `-m32`, ASan/UBSan, gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` with `GFX_STRICT` (no warnings from gfx), the six AVR programs, both benches on the desktop, and both Teensy runners and gfx2's plutovg and canvas sources compiled for the M7 against Teensy's core. Not checked: MSVC, xtensa, PlatformIO (registry blocked: `symlink://../gfx2` is untried), hardware.
 
 ## Next steps
 
@@ -860,8 +871,8 @@ When convenient, not blocking:
 - **Geometry follow-ups, if wanted:** SVG's "auto" rect radius is the parser's today; getting flattened points out into arrays isn't built.
 - **Device runs:** `gfx2-esp01_1m` / `gfx3-esp01_1m` (never collated yet), and the S3 with PSRAM enabled (`board_build.arduino.memory_type = qio_opi`, `-DBOARD_HAS_PSRAM`) to confirm the scroll fix. Rerun the Core2 if its "new" run predates session 4.
 - **Perf leftovers:** the ellipse outline and the 100x75 quarter arc (0.85x on desktop: `solid_writer`'s per-run overhead and the row loop; a midpoint-style outline would be the next step), and the Core2's `aa+cache` being slower than `aa` for the star (5.18 vs 4.09 ms in session 7: the heap cache is probably in PSRAM there).
-- **AVR flash:** the first AVR program has 528 bytes left, the paint program 3,048 (session 16). New features go in new AVR programs, as sessions 7c-9 did.
-- **gfx 2.x:** `gfx2_ega_progmem_fix.patch` was handed to the user. If a fixed 2.x (2.11.10) is published, bump `[gfx2] lib_deps` in `bench/esp32/platformio.ini` and drop the EGA skip in `bench/src/bench_cases.hpp`. The plutovg stroker's out-of-memory bug was not patched, since gfx3 drops plutovg.
+- **AVR flash (session 17):** the first AVR program has 7.1 KB left (its shape-clip checks moved to the matrix program), the paint program 2.8 KB. New features go in new AVR programs, as sessions 7c-9 did.
+- **gfx 2.x:** the fixes in `gfx2/` (the EGA PROGMEM read, running out of memory) aren't in the published library; `gfx2/CHANGES.md` lists them if a 2.11.10 is wanted.
 - **htcw_io, when it's open for changes:** see the plan's "Notes for htcw_io" (64 KB limits in `const_buffer_stream`, move `progmem_stream` there, move text encoding there when fonts land).
 - **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC. const_buffer_stream bug is still in there. need to fix it on revision. otherwise some bugfixes and text_encoding was moved there for 2.0.0. htcw_ml has been updated as well.
 
@@ -915,7 +926,7 @@ When convenient, not blocking:
 - **Emit edges left to right within a row where you can.** The cell lists insert in O(1) from the row's hint only when the new cell is right of the last one touched. Order doesn't matter for correctness, so pick the cheap one.
 - **Strokes skip what's outside the band, never what's outside the tile.** Edges left of a tile still add cover to its first column.
 - **Clips are references (session 13).** A clip that may be null can't be passed as is: call the draw with `*clip` or without it (`test::with_clip` in the tests). A `const srect16*` or `nullptr` in the clip slot fails to compile, by design.
-- **A transformed `draw::copy` takes `resample_mode` before the cache:** `copy(dst, loc, src, mode, m, resample_mode::automatic, &cache, clip)`. Passing the cache straight after the matrix doesn't compile.
+- **A transformed `draw::copy` takes `resample_mode` before the cache:** `copy(dst, loc, src, mode, m, resample_mode::automatic, cache, clip)`. Passing the cache straight after the matrix doesn't compile.
 - **2.x's canvas samples textures nearest-neighbor.** Pair its texture benches with gfx3's `nearest`, not `bilinear`.
 - **Doxygen checks:** its "parameters of member ... are not documented" warnings with `WARN_IF_DOC_ERROR` were false positives on overloaded templates here. Check the XML output instead (see Session 13).
 - **`GFX_PAINT_SMALL` changes texture output** (rgba filtering instead of in place): AVR hashes are computed with it defined.

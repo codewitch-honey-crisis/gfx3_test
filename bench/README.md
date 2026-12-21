@@ -17,13 +17,17 @@ library only.
 | --- | --- | --- |
 | program | `gfx2_bench` | `gfx3_bench` |
 | source | `src/` | `gfx3/src/` |
-| library | 2.11.9, fetched | this repository's `gfx/` (always the working tree) |
+| library | this repository's `gfx2/`: 2.11.9 with its out-of-memory crashes fixed | this repository's `gfx/` (always the working tree) |
 | ESP32 envs | `gfx2-<board>` | `gfx3-<board>` |
 
 Why two programs: the libraries share the `gfx` namespace and the `htcw_gfx` CMake target name.
 So `gfx3_bench` is its own CMake project (`gfx3/`). The top-level project builds it as an external
 project in `build/gfx3/`, and you never configure it yourself. Both programs print the same rows
 (`common/bench_report.hpp`), and `collate.py` joins them.
+
+**Out of memory:** 2.x's canvas allocates as it draws, and the 32-point polyline's spans take
+256 KB. Where a canvas case doesn't fit, the bench prints `out of memory, skipped` and the row
+stays empty.
 
 ## The cases
 
@@ -86,7 +90,7 @@ python ../bench/collate.py gfx2-esp01.log gfx3-esp01.log
 ```
 
 - **Envs:** gfx2 and gfx3 for each of `esp-wrover-kit`, `m5stack-core2` (classic with PSRAM), `esp32-s3-devkitc-1`, `esp32-c3-devkitm-1`, `esp32-c6-devkitc-1` (pioarduino) and `esp01_1m` (ESP8266, ESP-01 with 1 MB flash, at 160 MHz). There's also a commented P4 template (pioarduino; set your board id).
-- **ESP8266:** about 50 KB of free RAM, so only the `sram` group runs. The env defines `BENCH_SRAM_ONLY`, which leaves the other groups out of the build, and `BENCH_MAX_RESULTS=48`. ESP-01 adapters vary: if uploads fail, set `upload_speed = 115200` in `[esp01_1m]`. This is also the chip where gfx3 reads PROGMEM through `pgm_read_*` / `memcpy_P`. The gfx2 runner skips its three EGA cases there: gfx 2.11.9 reads its PROGMEM EGA table with a plain load (`gfx_palette.hpp`, `ega_palette::index_to_mapped`), which faults on ESP8266 with Exception 3 (LoadStoreError). A 2.x fix is in `gfx2_ega_progmem_fix.patch` from session 5. Until a fixed 2.x is published, those rows show as gfx3-only.
+- **ESP8266:** about 50 KB of free RAM, so only the `sram` group runs. The env defines `BENCH_SRAM_ONLY`, which leaves the other groups out of the build, and `BENCH_MAX_RESULTS=48`. ESP-01 adapters vary: if uploads fail, set `upload_speed = 115200` in `[esp01_1m]`. This is also the chip where gfx3 reads PROGMEM through `pgm_read_*` / `memcpy_P`. (Stock gfx 2.11.9 crashed there on the three EGA cases; the copy in `gfx2/` is fixed, so both runners run them.)
 - **One runner:** both libraries use `esp32/src/main.cpp` (repository root). The env's include path picks the case list from `bench/src` or `bench/gfx3/src`, and `bench/common`.
 - **gfx3 from the working tree:** gfx3 is linked in with `symlink://../gfx`, using `gfx/library.json`.
 - **Output:** the table, then the CSV rows between `--- csv` markers. `collate.py` reads the `bench,` lines straight out of a saved monitor log.

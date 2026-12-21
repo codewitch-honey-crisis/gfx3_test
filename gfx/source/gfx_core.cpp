@@ -19,7 +19,7 @@ static void default_deallocate(void*, void* ptr, size_t) {
     ::free(ptr);
 }
 allocator& default_allocator() {
-    static allocator result{default_allocate, default_reallocate, default_deallocate, nullptr};
+    static allocator result{default_allocate, default_reallocate, default_deallocate, nullptr, allocator_caps::heap()};
     return result;
 }
 #ifdef GFX_HAS_PROGMEM

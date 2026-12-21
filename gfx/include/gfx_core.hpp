@@ -541,6 +541,33 @@ struct gfx_version final {
 /// @return the version of the gfx library that was linked
 gfx_version version();
 
+/// @brief What an allocator promises, so code that uses one can plan for it: a glyph
+/// cache frees entries when deallocate is set, and reuses its own blocks when
+/// it isn't. Every flag starts false, which promises nothing, so an allocator
+/// that doesn't fill them in is treated with the most care.
+struct allocator_caps final {
+    /// @brief Any block can be freed and its memory used again.
+    bool deallocate : 1;
+    /// @brief The most recent block can be freed and its memory used again, even
+    /// where older ones can't.
+    bool deallocate_recent : 1;
+    /// @brief Any block can be resized without stranding its old memory.
+    bool reallocate : 1;
+    /// @brief The most recent block can be resized without stranding its old memory,
+    /// even where older ones can't.
+    bool reallocate_recent : 1;
+    /// @brief The memory is a fixed amount: once it's gone, only freeing helps.
+    bool fixed_size : 1;
+    /// @brief Freed memory can end up in pieces too small to use, so prefer a few
+    /// blocks that stay to many that come and go.
+    bool fragments : 1;
+
+    /// @brief The caps of a general-purpose heap (malloc): anything can be freed or
+    /// resized, and it can fragment. For allocators that wrap a heap's functions.
+    /// @return the caps of a general-purpose heap
+    static constexpr allocator_caps heap() { return allocator_caps{true, true, true, true, false, true}; }
+};
+
 /// @brief A type-erased memory allocator. Routines that need memory take one of these
 /// instead of calling the heap directly, so callers can supply pools or arenas.
 /// Sizes are passed back to reallocate and deallocate, so pool and arena
@@ -557,6 +584,8 @@ struct allocator final {
     void (*deallocate)(void* state, void* ptr, size_t size);
     /// @brief Passed as the first argument to each function.
     void* state;
+    /// @brief What the allocator promises; leave it off to promise nothing.
+    allocator_caps caps = allocator_caps{};
 };
 /// @brief The heap allocator (malloc, realloc and free). Alignments above what malloc
 /// guarantees (max_align in gfx_memory.hpp) fail.

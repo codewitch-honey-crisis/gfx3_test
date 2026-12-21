@@ -206,18 +206,18 @@ static const draw_case k_gfx3_cases[] = {
 #endif
 struct sram_aa_case {
     const char* name;
-    gfx_result (*fn)(bmp_t& b, draw_cache* c);
+    gfx_result (*fn)(bmp_t& b, draw_cache& c);
 };
 static const sram_aa_case k_sram_aa_cases[] = {
-    {"aa line w1 300x40", [](bmp_t& b, draw_cache* c) { return draw::line(b, srect16(10, 4, 309, 43), k_ink, 1, line_cap::butt, c); }},
-    {"aa line w3 short 20x6", [](bmp_t& b, draw_cache* c) { return draw::line(b, srect16(50, 20, 70, 26), k_ink, 3, line_cap::round, c); }},
+    {"aa line w1 300x40", [](bmp_t& b, draw_cache& c) { return draw::line(b, srect16(10, 4, 309, 43), k_ink, 1, line_cap::butt, c); }},
+    {"aa line w3 short 20x6", [](bmp_t& b, draw_cache& c) { return draw::line(b, srect16(50, 20, 70, 26), k_ink, 3, line_cap::round, c); }},
     {"aa polyline 32pt w3 round",
-     [](bmp_t& b, draw_cache* c) { return draw::polyline(b, const_spath16(32, g_zig_s), k_ink, 3, line_cap::round, line_join::round, 4, c); }},
-    {"aa polygon star small w2 miter", [](bmp_t& b, draw_cache* c) { return draw::polygon(b, const_spath16(10, g_star_s), k_ink, 2, line_join::miter, 4, c); }},
-    {"aa rrect stroke 200x40 r12 w3", [](bmp_t& b, draw_cache* c) { return draw::rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, int16_t(12), 3, c); }},
-    {"aa arc 270deg r20 w4", [](bmp_t& b, draw_cache* c) { return draw::arc(b, srect16(140, 4, 179, 43), k_ink, 0, 270, 4, line_cap::butt, c); }},
-    {"aa filled circle r8", [](bmp_t& b, draw_cache* c) { return draw::filled_ellipse(b, srect16(50, 16, 65, 31), k_ink, c); }},
-    {"aa filled rrect 200x40 r12", [](bmp_t& b, draw_cache* c) { return draw::filled_rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, int16_t(12), c); }},
+     [](bmp_t& b, draw_cache& c) { return draw::polyline(b, const_spath16(32, g_zig_s), k_ink, 3, line_cap::round, line_join::round, 4, c); }},
+    {"aa polygon star small w2 miter", [](bmp_t& b, draw_cache& c) { return draw::polygon(b, const_spath16(10, g_star_s), k_ink, 2, line_join::miter, 4, c); }},
+    {"aa rrect stroke 200x40 r12 w3", [](bmp_t& b, draw_cache& c) { return draw::rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, int16_t(12), 3, c); }},
+    {"aa arc 270deg r20 w4", [](bmp_t& b, draw_cache& c) { return draw::arc(b, srect16(140, 4, 179, 43), k_ink, 0, 270, 4, line_cap::butt, c); }},
+    {"aa filled circle r8", [](bmp_t& b, draw_cache& c) { return draw::filled_ellipse(b, srect16(50, 16, 65, 31), k_ink, c); }},
+    {"aa filled rrect 200x40 r12", [](bmp_t& b, draw_cache& c) { return draw::filled_rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, int16_t(12), c); }},
 };
 static uint8_t g_sram_cache_buf[BENCH_SRAM_CACHE_BYTES];
 
@@ -246,11 +246,11 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             static draw_cache sram_cache(g_sram_cache_buf, sizeof(g_sram_cache_buf));
             for (const sram_aa_case& ac : k_sram_aa_cases) {
                 strip.fill(strip.bounds(), white);
-                ctx.run("sram", ac.name, "aa", [&] { (void)ac.fn(strip, nullptr); });
+                ctx.run("sram", ac.name, "aa", [&] { (void)ac.fn(strip, draw_cache_none); });
                 strip.fill(strip.bounds(), white);
-                ctx.run("sram", ac.name, "aa+cache", [&] { (void)ac.fn(strip, &sram_cache); });
+                ctx.run("sram", ac.name, "aa+cache", [&] { (void)ac.fn(strip, sram_cache); });
                 strip.fill(strip.bounds(), white);
-                (void)ac.fn(strip, nullptr);
+                (void)ac.fn(strip, draw_cache_none);
                 on_image(ac.name, "sram", strip);
             }
         }
@@ -362,116 +362,116 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
     {
         struct aa3_case {
             const char* name;
-            gfx_result (*fn)(bmp_t& b, draw_cache* c);
+            gfx_result (*fn)(bmp_t& b, draw_cache& c);
         };
         static const aa3_case cases[] = {
-            {"filled rrect 24x24 r6", [](bmp_t& b, draw_cache* c) { return draw::filled_rounded_rectangle(b, srect16(10, 10, 33, 33), k_ink, int16_t(6), c); }},
-            {"filled rrect 200x150 r24", [](bmp_t& b, draw_cache* c) { return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, int16_t(24), c); }},
-            {"filled circle r8", [](bmp_t& b, draw_cache* c) { return draw::filled_ellipse(b, srect16(50, 50, 65, 65), k_ink, c); }},
-            {"filled circle r100", [](bmp_t& b, draw_cache* c) { return draw::filled_ellipse(b, srect16(60, 20, 259, 219), k_ink, c); }},
-            {"filled arc 270deg r60", [](bmp_t& b, draw_cache* c) { return draw::filled_arc(b, srect16(100, 60, 219, 179), k_ink, int16_t(0), int16_t(270), c); }},
-            {"filled polygon star 10pt", [](bmp_t& b, draw_cache* c) { return draw::filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::non_zero, c); }},
-            {"filled polygon star 10pt evenodd", [](bmp_t& b, draw_cache* c) { return draw::filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::even_odd, c); }},
+            {"filled rrect 24x24 r6", [](bmp_t& b, draw_cache& c) { return draw::filled_rounded_rectangle(b, srect16(10, 10, 33, 33), k_ink, int16_t(6), c); }},
+            {"filled rrect 200x150 r24", [](bmp_t& b, draw_cache& c) { return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, int16_t(24), c); }},
+            {"filled circle r8", [](bmp_t& b, draw_cache& c) { return draw::filled_ellipse(b, srect16(50, 50, 65, 65), k_ink, c); }},
+            {"filled circle r100", [](bmp_t& b, draw_cache& c) { return draw::filled_ellipse(b, srect16(60, 20, 259, 219), k_ink, c); }},
+            {"filled arc 270deg r60", [](bmp_t& b, draw_cache& c) { return draw::filled_arc(b, srect16(100, 60, 219, 179), k_ink, int16_t(0), int16_t(270), c); }},
+            {"filled polygon star 10pt", [](bmp_t& b, draw_cache& c) { return draw::filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::non_zero, c); }},
+            {"filled polygon star 10pt evenodd", [](bmp_t& b, draw_cache& c) { return draw::filled_polygon(b, const_spath16(10, g_star), k_ink, fill_rule::even_odd, c); }},
             // strokes (phase 5), under 2.x's names and boxes. 2.x's aa_ shapes
             // stroke inward from their bounds; gfx3's center line runs through
             // the edge pixels' centers, so the shapes are the same size within
             // half the width
-            {"line w1 290x190", [](bmp_t& b, draw_cache* c) { return draw::line(b, srect16(10, 10, 300, 200), k_ink, 1, line_cap::butt, c); }},
-            {"line w5 290x190", [](bmp_t& b, draw_cache* c) { return draw::line(b, srect16(10, 10, 300, 200), k_ink, 5, line_cap::butt, c); }},
-            {"line w3 short 20x6", [](bmp_t& b, draw_cache* c) { return draw::line(b, srect16(50, 50, 70, 56), k_ink, 3, line_cap::round, c); }},
+            {"line w1 290x190", [](bmp_t& b, draw_cache& c) { return draw::line(b, srect16(10, 10, 300, 200), k_ink, 1, line_cap::butt, c); }},
+            {"line w5 290x190", [](bmp_t& b, draw_cache& c) { return draw::line(b, srect16(10, 10, 300, 200), k_ink, 5, line_cap::butt, c); }},
+            {"line w3 short 20x6", [](bmp_t& b, draw_cache& c) { return draw::line(b, srect16(50, 50, 70, 56), k_ink, 3, line_cap::round, c); }},
             {"polyline 32pt w3 round",
-             [](bmp_t& b, draw_cache* c) { return draw::polyline(b, const_spath16(32, g_zig), k_ink, 3, line_cap::round, line_join::round, 4, c); }},
+             [](bmp_t& b, draw_cache& c) { return draw::polyline(b, const_spath16(32, g_zig), k_ink, 3, line_cap::round, line_join::round, 4, c); }},
             // espmon's graph control: a full rebuild, and the tail it redraws per sample
             {"graph 101pt w4 bevel alpha",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  const srect16 clip(8, 70, 310, 169);
                  return draw::polyline(b, const_spath16(101, g_graph), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, clip);
              }},
             {"graph tail 5pt clipped",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  const srect16 clip(304, 70, 310, 169);
                  return draw::polyline(b, const_spath16(5, g_graph + 96), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, c, clip);
              }},
-            {"polygon star w2 miter", [](bmp_t& b, draw_cache* c) { return draw::polygon(b, const_spath16(10, g_star), k_ink, 2, line_join::miter, 4, c); }},
-            {"rrect stroke 200x150 r24 w3", [](bmp_t& b, draw_cache* c) { return draw::rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, int16_t(24), 3, c); }},
-            {"arc 270deg r60 w4", [](bmp_t& b, draw_cache* c) { return draw::arc(b, srect16(100, 60, 219, 179), k_ink, 0, 270, 4, line_cap::butt, c); }},
+            {"polygon star w2 miter", [](bmp_t& b, draw_cache& c) { return draw::polygon(b, const_spath16(10, g_star), k_ink, 2, line_join::miter, 4, c); }},
+            {"rrect stroke 200x150 r24 w3", [](bmp_t& b, draw_cache& c) { return draw::rounded_rectangle(b, srect16(60, 45, 259, 194), k_ink, int16_t(24), 3, c); }},
+            {"arc 270deg r60 w4", [](bmp_t& b, draw_cache& c) { return draw::arc(b, srect16(100, 60, 219, 179), k_ink, 0, 270, 4, line_cap::butt, c); }},
             // paints (phase 7): 2.x fills these on its canvas (fill_gradient,
             // fill_texture) under the same names
             {"paint rrect 200x150 linear",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), linear_gradient(spoint16(60, 45), spoint16(260, 195), g_lin_stops), int16_t(24), c);
              }},
             {"paint rrect 200x150 radial",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), radial_gradient(spoint16(160, 120), 100, g_rad_stops), int16_t(24), c);
              }},
             {"paint rrect 200x150 texture",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  const bitmap<px_t> t = paint_texture();
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), texture(t), int16_t(24), c);
              }},
             // 2.x draws these on its canvas too (session 13), and the stretches
             // with its resizing draw::bitmap (in the aa column)
             {"paint rrect 200x150 radial focal",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), radial_gradient(160, 120, 100, 120, 90, 0, g_rad_stops, 2), int16_t(24), c);
              }},
             {"paint rrect 200x150 conic",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), conic_gradient(spoint16(160, 120), 0, g_lin_stops), int16_t(24), c);
              }},
             {"paint rrect 200x150 texture rotated 30deg bilinear",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  const bitmap<px_t> t = paint_texture();
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194),
                                                        texture(t, matrix::create_rotate(30, spoint16(16, 16)), spread_method::repeat, resample_mode::bilinear), int16_t(24), c);
              }},
             {"paint rrect 200x150 texture rotated 30deg nearest",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  const bitmap<px_t> t = paint_texture();
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194),
                                                        texture(t, matrix::create_rotate(30, spoint16(16, 16)), spread_method::repeat, resample_mode::nearest), int16_t(24), c);
              }},
             {"paint rrect 200x150 linear repeat 5 stops",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194),
                                                        linear_gradient(spoint16(60, 45), spoint16(110, 70), g_five_stops, spread_method::repeat), int16_t(24), c);
              }},
             {"paint circle r100 linear alpha",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  return draw::filled_ellipse(b, srect16(60, 20, 259, 219), linear_gradient(spoint16(60, 20), spoint16(260, 220), g_alpha_stops), c);
              }},
             {"paint rrect 24x24 linear",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  return draw::filled_rounded_rectangle(b, srect16(100, 100, 123, 123), linear_gradient(spoint16(100, 100), spoint16(124, 124), g_lin_stops), int16_t(6), c);
              }},
             {"paint stroke rrect 200x150 w8 linear",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  return draw::rounded_rectangle(b, srect16(60, 45, 259, 194), linear_gradient(spoint16(60, 45), spoint16(260, 195), g_lin_stops), int16_t(24), 8, c);
              }},
             {"paint stretch 32x32 to 200x150 nearest",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  const bitmap<px_t> t = paint_texture();
                  return draw::copy(b, spoint16(0, 0), t, copy_mode::blend, matrix::create_fit_to(ssize16(32, 32), srect16(60, 45, 259, 194)), resample_mode::nearest, c);
              }},
             {"paint stretch 32x32 to 200x150 bicubic",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  const bitmap<px_t> t = paint_texture();
                  return draw::copy(b, spoint16(0, 0), t, copy_mode::blend, matrix::create_fit_to(ssize16(32, 32), srect16(60, 45, 259, 194)), resample_mode::bicubic, c);
              }},
             {"paint stretch 32x32 to 200x150 bilinear",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  const bitmap<px_t> t = paint_texture();
                  return draw::copy(b, spoint16(0, 0), t, copy_mode::blend, matrix::create_fit_to(ssize16(32, 32), srect16(60, 45, 259, 194)), resample_mode::bilinear, c);
              }},
-            {"stroke circle r100 w3", [](bmp_t& b, draw_cache* c) { return draw::ellipse(b, srect16(60, 20, 259, 219), k_ink, 3, c); }},
+            {"stroke circle r100 w3", [](bmp_t& b, draw_cache& c) { return draw::ellipse(b, srect16(60, 20, 259, 219), k_ink, 3, c); }},
             {"stroke polyline 32pt w3 dashed 8 4",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  static const int16_t dash[] = {8, 4};
                  return draw::polyline(b, const_spath16(32, g_zig), k_ink, stroke_style(3, line_cap::round, line_join::round).dashed(dash), c);
              }},
             {"stroke path heart 2 cubics w3",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  uint8_t buf[256];
                  geometry g(buf, sizeof(buf));
                  (void)g.move_to(160, 215);
@@ -482,7 +482,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
              }},
             // geometry, recorded on each call (2.x builds the same paths on its canvas)
             {"filled path heart 2 cubics",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  uint8_t buf[256];
                  geometry g(buf, sizeof(buf));
                  (void)g.move_to(160, 215);
@@ -492,7 +492,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                  return draw::rasterize(b, g, k_ink, fill_rule::non_zero, c);
              }},
             {"filled path circle r100 2 arcs",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  uint8_t buf[256];
                  geometry g(buf, sizeof(buf));
                  (void)g.move_to(60, 120);
@@ -502,7 +502,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                  return draw::rasterize(b, g, k_ink, fill_rule::non_zero, c);
              }},
             {"filled path cloud 7 quads",
-             [](bmp_t& b, draw_cache* c) {
+             [](bmp_t& b, draw_cache& c) {
                  uint8_t buf[256];
                  geometry g(buf, sizeof(buf));
                  (void)g.move_to(70, 170);
@@ -519,15 +519,15 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         static draw_cache cache(default_allocator());
         for (const aa3_case& c : cases) {
             bmp.fill(bmp.bounds(), white);
-            ctx.run("aa", c.name, "aa", [&] { (void)c.fn(bmp, nullptr); });
+            ctx.run("aa", c.name, "aa", [&] { (void)c.fn(bmp, draw_cache_none); });
             bmp.fill(bmp.bounds(), white);
-            ctx.run("aa", c.name, "aa+cache", [&] { (void)c.fn(bmp, &cache); });
-            image(c.name, "aa", [&] { (void)c.fn(bmp, nullptr); });
+            ctx.run("aa", c.name, "aa+cache", [&] { (void)c.fn(bmp, cache); });
+            image(c.name, "aa", [&] { (void)c.fn(bmp, draw_cache_none); });
         }
         bmp.fill(bmp.bounds(), white);
-        ctx.run("aa", "filled polygon star 10pt alpha", "aa+cache", [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_half_ink, fill_rule::non_zero, &cache); });
+        ctx.run("aa", "filled polygon star 10pt alpha", "aa+cache", [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_half_ink, fill_rule::non_zero, cache); });
         bmp.fill(bmp.bounds(), white);
-        ctx.run("aa", "filled circle r100 alpha", "aa+cache", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_half_ink, &cache); });
+        ctx.run("aa", "filled circle r100 alpha", "aa+cache", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_half_ink, cache); });
 #ifndef GFX_NO_FLOATING_POINT
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled path heart 2 cubics geometryr", "aa+cache", [&] {
@@ -537,7 +537,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             (void)g.cubic_to(40.f, 140.f, 60.f, 30.f, 160.f, 85.f);
             (void)g.cubic_to(260.f, 30.f, 280.f, 140.f, 160.f, 215.f);
             (void)g.close();
-            (void)draw::rasterize(bmp, g, k_ink, fill_rule::non_zero, &cache);
+            (void)draw::rasterize(bmp, g, k_ink, fill_rule::non_zero, cache);
         });
 #endif
         {
@@ -549,32 +549,32 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             (void)g.arc_to(100, 100, 0, false, true, 60, 120);
             (void)g.close();
             bmp.fill(bmp.bounds(), white);
-            ctx.run("aa", "filled path circle r100 2 arcs prerecorded", "aa+cache", [&] { (void)draw::rasterize(bmp, g, k_ink, fill_rule::non_zero, &cache); });
+            ctx.run("aa", "filled path circle r100 2 arcs prerecorded", "aa+cache", [&] { (void)draw::rasterize(bmp, g, k_ink, fill_rule::non_zero, cache); });
         }
         // shape clips (gfx3 only): the same draws through a clip shape
         const auto panel = draw::clip_to(rounded_rectangle_edges(srect16(80, 40, 239, 199), ssize16(24, 24)));
         bmp.fill(bmp.bounds(), white);
-        ctx.run("aa", "filled circle r100 clipped to rrect", "aa+cache", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_ink, &cache, panel); });
-        image("filled circle r100 clipped to rrect", "aa", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_ink, &cache, panel); });
+        ctx.run("aa", "filled circle r100 clipped to rrect", "aa+cache", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_ink, cache, panel); });
+        image("filled circle r100 clipped to rrect", "aa", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_ink, cache, panel); });
         // matrices (gfx3 only): a rotation about the center, fixed and float
         const matrix rot = matrix::create_rotate(30, spoint16(160, 120));
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled polygon star 10pt rotated 30deg", "aa+cache",
-                [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_ink, fill_rule::non_zero, rot, &cache); });
+                [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_ink, fill_rule::non_zero, rot, cache); });
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled rrect 200x150 r24 rotated 30deg", "aa+cache",
-                [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rot, &cache); });
+                [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rot, cache); });
 #ifndef GFX_NO_FLOATING_POINT
         const matrixr rotr = matrixr::create_rotate(30.5f * 0.017453292519943295f, pointf(160, 120));  // radians
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled rrect 200x150 r24 rotated 30.5deg matrixr", "aa+cache",
-                [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rotr, &cache); });
+                [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rotr, cache); });
 #endif
-        image("filled rrect 200x150 r24 rotated 30deg", "aa", [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rot, &cache); });
+        image("filled rrect 200x150 r24 rotated 30deg", "aa", [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rot, cache); });
         const auto disc = draw::clip_to(ellipse_edges(srect16(110, 70, 209, 169)));
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled polygon star 10pt clipped to circle", "aa+cache",
-                [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_ink, fill_rule::non_zero, &cache, disc); });
+                [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_ink, fill_rule::non_zero, cache, disc); });
     }
     {
         // through a surface: offset and clipped to a 200x150 window

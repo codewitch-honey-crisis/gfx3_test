@@ -414,16 +414,35 @@ helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip
 /// @param interpolation how the alpha is resampled under m: nearest, or bilinear
 /// (bicubic is bilinear here; automatic is nearest for whole-pixel moves)
 /// @param invert draw where the icon is clear instead (inside its rectangle)
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, spoint16 location,
                                                                                                    const Source& source, const Paint& paint, const Transform& m,
                                                                                                    resample_mode interpolation = resample_mode::automatic,
-                                                                                                   bool invert = false, draw_cache* cache = nullptr,
+                                                                                                   bool invert = false,
                                                                                                    const Clip& clip = Clip()) {
-    return helpers::icon_draw(destination, location, source, source.bounds(), paint, m, interpolation, invert, cache, clip);
+    return helpers::icon_draw(destination, location, source, source.bounds(), paint, m, interpolation, invert, nullptr, clip);
+}
+/// @brief icon() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param location the icon's top left, before m
+/// @param source the alpha map: any draw source with an alpha channel
+/// @param paint a color in any pixel type, or a paint
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how the alpha is resampled under m: nearest, or bilinear
+/// (bicubic is bilinear here; automatic is nearest for whole-pixel moves)
+/// @param invert draw where the icon is clear instead (inside its rectangle)
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, spoint16 location,
+                                                                                                   const Source& source, const Paint& paint, const Transform& m,
+                                                                                                   resample_mode interpolation,
+                                                                                                   bool invert, draw_cache& cache,
+                                                                                                   const Clip& clip = Clip()) {
+    return helpers::icon_draw(destination, location, source, source.bounds(), paint, m, interpolation, invert, &cache, clip);
 }
 /// @brief Draws an icon in any paint, untransformed: draw::icon with matrix::identity.
 /// @param destination the draw destination
@@ -431,25 +450,40 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param source the alpha map: any draw source with an alpha channel
 /// @param paint a color in any pixel type, or a paint
 /// @param invert draw where the icon is clear instead (inside its rectangle)
-/// @param cache scratch memory (null: a GFX_DRAW_CACHE_STACK_SIZE stack buffer)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Paint, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, spoint16 location, const Source& source, const Paint& paint,
-                                                                     bool invert = false, draw_cache* cache = nullptr, const Clip& clip = Clip()) {
-    return helpers::icon_draw(destination, location, source, source.bounds(), paint, identity_matrix(), resample_mode::nearest, invert, cache, clip);
+                                                                     bool invert = false, const Clip& clip = Clip()) {
+    return helpers::icon_draw(destination, location, source, source.bounds(), paint, identity_matrix(), resample_mode::nearest, invert, nullptr, clip);
+}
+/// @brief icon() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param location the icon's top left
+/// @param source the alpha map: any draw source with an alpha channel
+/// @param paint a color in any pixel type, or a paint
+/// @param invert draw where the icon is clear instead (inside its rectangle)
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Source, typename Paint, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, spoint16 location, const Source& source, const Paint& paint,
+                                                                     bool invert, draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::icon_draw(destination, location, source, source.bounds(), paint, identity_matrix(), resample_mode::nearest, invert, &cache, clip);
 }
 /// @cond
-// a cache passed where invert goes would convert to bool silently. Only the
-// five-argument call can: with a clip after it, the clip lands in the cache
-// slot and fails to compile anyway. Fixed arity, not a variadic catch-all:
-// MSVC treats false as a null pointer constant, so a variadic guard was
-// viable for icon(..., false, nullptr, clip) and tied with the real overload
-// (C2666). Here false still loses: bool to bool is exact, false to a
-// pointer a conversion.
+// Caches are taken by reference. A pointer to one would still convert to bool
+// silently where invert goes, so catch it.
 template <typename Destination, typename Source, typename Paint>
 gfx_result icon(Destination&, spoint16, const Source&, const Paint&, draw_cache*) {
-    static_assert(helpers::icon_cache_misplaced<Destination>::value, "draw::icon(destination, location, source, paint, invert, cache, clip): pass invert before the cache");
+    static_assert(helpers::icon_cache_misplaced<Destination>::value,
+                  "draw::icon(destination, location, source, paint, invert, cache, clip): the cache is a reference, and comes after invert");
+    return gfx_result::invalid_argument;
+}
+template <typename Destination, typename Source, typename Paint, typename Transform>
+helpers::enable_if_t<is_transform_v<Transform>, gfx_result> icon(Destination&, spoint16, const Source&, const Paint&, const Transform&, resample_mode, draw_cache*) {
+    static_assert(helpers::icon_cache_misplaced<Destination>::value,
+                  "draw::icon(destination, location, source, paint, m, interpolation, invert, cache, clip): the cache is a reference, and comes after invert");
     return gfx_result::invalid_argument;
 }
 /// @endcond

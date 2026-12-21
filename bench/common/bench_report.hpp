@@ -113,9 +113,11 @@ struct context {
     Idle idle;
     // when set, only cases whose group or name contains this text run
     const char* filter;
+    // true when the filter leaves this case out
+    bool skips(const char* group, const char* name) const { return filter && *filter && !strstr(name, filter) && !strstr(group, filter); }
     template <typename Fn>
     void run(const char* group, const char* name, const char* variant, Fn fn) {
-        if (filter && *filter && !strstr(name, filter) && !strstr(group, filter)) return;
+        if (skips(group, name)) return;
         long calls = 0;
         const double ns = time_ns_per_call(now_ns, budget_ns, fn, &calls);
         rep.add(group, name, variant, ns, calls);
