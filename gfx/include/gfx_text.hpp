@@ -1,96 +1,208 @@
-// Proposal, not final
 #ifndef GFX_TEXT_HPP
 #define GFX_TEXT_HPP
-#include "gfx_core.hpp"
-#include "gfx_math.hpp"
-#include "gfx_positioning.hpp"
+/// @file gfx_text.hpp
+/// Text and how it's laid out: text_info says what to write and in which
+/// font, a text_layout decides where each glyph goes. draw::fast_text() and
+/// draw::text() (gfx_draw_text.hpp) take both.
+#include "gfx_font.hpp"
 namespace gfx {
-    // Glyph rotation uses gfx::rotation (gfx_core.hpp): TFT_eSPI's 0-7, as r0..r270 and mirror_r0..mirror_r270.
-    using margins16 = rect16;
-    using smargins16 = srect16;
-    enum struct text_justify {
-        top_left,
-        top_center,
-        top_right,
-        center_left,
-        center,
-        center_right,
-        bottom_left,
-        bottom_center,
-        bottom_right
-    };
-    class font;
-    /// @brief Describes some text for draw::text and similar functions that need text and font information as a unit
-    struct text_info final {
-        text_handle text;
-        size_t text_byte_count; // might need to be codepoint count? but i think it's byte count, because it was before in gfx2
-        fixed24_8 font_size; // negative numbers are invalid
-        // a font_size of zero is valid, indicates no size, and is typically used for auto sizing wherein it fits the entire text within the margins provided
-        // when doing so overflow should be clipped, and justified as indicatedsize_t text_byte_count;
-        const font* text_font;
-        const text_encoder* encoding;
-        inline text_info() : text_font(nullptr) {
-            text = nullptr;
-            text_byte_count = 0;
-            //layout  = text_layout::default;
-            encoding = &text_encoding::utf8;
-        }
-        // the following methods could potentially be moved to a .cpp
-        inline text_info(const text_handle text, size_t text_byte_count, const ::gfx::font& font, const text_encoder& encoding = text_encoding::utf8) {
-            this->text = text;
-            this->text_byte_count = text_byte_count;
-            this->text_font = &font;
-            this->encoding = &encoding;
-        }
-        inline text_info(const char* text, const ::gfx::font& font, const text_layout& layout, const text_encoder& encoding = text_encoding::utf8 ) {
-            this->text = (text_handle)text;
-            this->text_byte_count = encoding.byte_length(text);
-            this->text_font = &font;
-            this->encoding = &encoding;
-        }
-        inline void set_text(const char* txt) {
-            this->text = (text_handle)txt;
-            if(txt!=nullptr && encoding!=nullptr) {
-                this->text_byte_count=this->encoding->byte_length(txt);
-            } else {
-                this->text_byte_count = 0;
-            }
-        }
-        // make similar methods for setting the font size (in pixels 24.8 but overload here for whole numbers - common, and floats unless no floating point is indicated)
-        // set_font_size();
-        
-        
-    };
-    /// @brief Used by the layout so codepoints or codepoint pairs don't have to be looked up again while measureing. each entry is dependent on font and font size, as well as up to two codepoints.
-    class text_layout_cache {
+/// @brief The space to leave inside each edge of a rectangle.
+using margins16 = rect16;
+/// @brief The space to leave inside each edge of a rectangle (negative reaches outside it).
+using smargins16 = srect16;
+/// @brief Where text sits in its rectangle.
+enum struct text_justify : uint8_t {
+    /// @brief Top, left.
+    top_left,
+    /// @brief Top, each line centered.
+    top_center,
+    /// @brief Top, right.
+    top_right,
+    /// @brief Halfway down, left.
+    center_left,
+    /// @brief Halfway down, each line centered.
+    center,
+    /// @brief Halfway down, right.
+    center_right,
+    /// @brief Bottom, left.
+    bottom_left,
+    /// @brief Bottom, each line centered.
+    bottom_center,
+    /// @brief Bottom, right.
+    bottom_right
+};
+/// @brief How lines too long for the rectangle are broken.
+enum struct text_wrap : uint8_t {
+    /// @brief They aren't.
+    none,
+    /// @brief At the last character that fits.
+    character,
+    /// @brief After the last word that fits (a word too long for a line breaks at a character).
+    word
+};
 
+/// @brief Some text and the font it's in. It holds pointers: the text and the
+/// font must outlive it.
+struct text_info final {
+    /// @brief The text, encoded.
+    const void* text;
+    /// @brief Its length in bytes.
+    size_t text_byte_count;
+    /// @brief The font.
+    const font* text_font;
+    /// @brief The font's size in pixels. 0 lets the layout choose: the largest size that fits.
+    fixed24_8 font_size;
+    /// @brief How the text is encoded.
+    const text_encoder* encoding;
+
+    /// @brief No text.
+    text_info() : text(nullptr), text_byte_count(0), text_font(nullptr), font_size(), encoding(&text_encoding::utf8) {}
+    /// @brief Text of a known length.
+    /// @param text_ the text
+    /// @param byte_count its length in bytes
+    /// @param font_ the font
+    /// @param size the font's size in pixels: any number (0: the largest that fits)
+    /// @param encoding_ how it's encoded
+    text_info(const void* text_, size_t byte_count, const font& font_, coord size = 0, const text_encoder& encoding_ = text_encoding::utf8)
+        : text(text_), text_byte_count(byte_count), text_font(&font_), font_size(size), encoding(&encoding_) {}
+    /// @brief Null-terminated text.
+    /// @param text_ the text
+    /// @param font_ the font
+    /// @param size the font's size in pixels: any number (0: the largest that fits)
+    /// @param encoding_ how it's encoded
+    text_info(const char* text_, const font& font_, coord size = 0, const text_encoder& encoding_ = text_encoding::utf8)
+        : text(text_), text_byte_count(0), text_font(&font_), font_size(size), encoding(&encoding_) {
+        set_text(text_);
+    }
+    /// @brief Changes the text.
+    /// @param value the new text, null-terminated, or null for none
+    void set_text(const char* value) {
+        text = value;
+        text_byte_count = value != nullptr && encoding != nullptr ? encoding->byte_length(value) : 0;
+    }
+    /// @brief Changes the size.
+    /// @param size the size in pixels: any number (0: the largest that fits)
+    void set_font_size(coord size) { font_size = size; }
+};
+
+/// @brief A glyph a layout has placed.
+struct text_glyph final {
+    /// @brief The glyph.
+    font_glyph glyph;
+    /// @brief The codepoint it stands for.
+    int32_t codepoint;
+    /// @brief Where that codepoint starts in the text, in bytes.
+    size_t position;
+    /// @brief The top left of the glyph's picture, as it's turned, on the destination.
+    spoint16 location;
+    /// @brief How it's turned.
+    rotation turned;
+};
+/// @brief Receives a layout's glyphs, in order. Anything but success stops the layout, which returns it.
+using text_glyph_callback = gfx_result (*)(const text_glyph& glyph, void* state);
+
+/// @brief Decides where text goes. Derive from it for a layout of your own:
+/// every draw takes any text_layout.
+class text_layout {
+   protected:
+    ~text_layout() = default;
+
+   public:
+    /// @brief Places text, a glyph at a time.
+    /// @param info the text (with a font)
+    /// @param bounds the rectangle to write in
+    /// @param callback receives each glyph
+    /// @param state passed to callback
+    /// @return the result
+    virtual gfx_result layout(const text_info& info, const srect16& bounds, text_glyph_callback callback, void* state) const = 0;
+    /// @brief Measures text: the smallest rectangle around its lines, where they'd be written.
+    /// @param info the text (with a font)
+    /// @param bounds the rectangle to write in
+    /// @param out_area receives the area
+    /// @param out_size receives the font size used, if not null (what 0 came to)
+    /// @return the result; canceled if there's nothing to write
+    virtual gfx_result measure(const text_info& info, const srect16& bounds, srect16* out_area, fixed24_8* out_size = nullptr) const = 0;
+};
+
+/// @brief Remembers what a font said about glyphs, so a layout that goes over
+/// the text more than once doesn't go back to the font. It holds a fixed
+/// number, each new one replacing whichever had its place, and can be shared
+/// by any layouts and fonts. Not thread safe.
+class text_layout_cache final {
+    struct slot final {
+        uint32_t font;
+        int32_t size, codepoint, next;
+        font_glyph glyph;
     };
-    /// @brief Provides facilities for laying out text
-    class text_layout {
-         text_layout_cache& m_cache;
-    public:
-        virtual uint16_t tab_stops() const = 0; // not sure about this, also if you want to support things like form feed, backspace and page feed etc be my guest
-         /// @brief Advances the cursor to the next position
-         /// @param info The information about the text and the font
-         /// @param bounds The bounding box of layout on the draw destination
-         /// @param position The position in bytes within the text (codepoints is cleaner but i think slower)
-         /// @param in_out_x The position of the x coord, in = current, out = next = supports subpixels
-         /// @param in_out_y The position of the y coord, in = current, out = next = supports subpixels
-         /// @return true if there's more room to advance, otherwise false // TODO: return might be true if advanced, otherwise false (subtle difference)
-         virtual bool advance(const text_info* info, const srect16& bounds, unsigned int position, fixed24_8* in_out_x, fixed24_8* in_out_y) = 0;
-         // look at gfx2's text layouting for an example. i think it's in gfx_font. it doesn't do justification or anything tho
-    };
-    // TODO: word wrap might be better off as a separate text_layout derivative?
-    /// @brief Standard LTR text layout
-    class default_text_layout : public text_layout {
-         smargins16 m_margins;
-         // margins should be evident
-         bool m_word_wrap;
-         // word wrap does basic word wrapping on whitespace (excepting non-breaking whitespace). this may require lookahead or a pass during justification or something
-         text_justify m_justify;
-         // fpr justification each line must be centered properly (unlike how LVGL does it, more like how MS Word does it)
-         // it might be worth memoizing the first N characters (limited by stack) when justification is centered so you don't have to go back and measure each again after centering the entire line
-    };
-        
-}
-#endif // GFX_TEXT_HPP
+    allocator* m_alloc;
+    slot* m_slots;
+    size_t m_count;
+
+   public:
+    /// @brief An empty cache. It takes its memory when it's first used.
+    /// @param slots how many glyphs to hold, rounded up to a power of two (about 60 bytes each)
+    /// @param alloc where its memory comes from (it must outlive the cache)
+    explicit text_layout_cache(size_t slots = 64, allocator& alloc = default_allocator());
+    /// @brief Not copyable.
+    text_layout_cache(const text_layout_cache&) = delete;
+    /// @brief Not copyable.
+    /// @return nothing
+    text_layout_cache& operator=(const text_layout_cache&) = delete;
+    /// @brief Gives back its memory.
+    ~text_layout_cache() { release(); }
+    /// @brief A font's glyph, from memory or from the font.
+    /// @param f the font
+    /// @param size the size in pixels
+    /// @param codepoint the codepoint
+    /// @param next_codepoint the one after it (0: none)
+    /// @param out_glyph receives the glyph
+    /// @return the font's result
+    gfx_result glyph(const font& f, fixed24_8 size, int32_t codepoint, int32_t next_codepoint, font_glyph* out_glyph);
+    /// @brief Forgets everything and gives back its memory.
+    void release();
+};
+
+/// @brief Left to right lines from the top down, broken, justified and turned
+/// by quarter turns as asked. Newlines, carriage returns and tabs work as
+/// expected. Set it up once and use it for any text:
+///
+///   default_text_layout centered(text_justify::center);
+///   centered.margins = {4, 2, 4, 2};
+///
+/// A turned layout reads in the direction it's turned: under r90 the lines
+/// run down and stack to the left, and "left" is the top.
+class default_text_layout final : public text_layout {
+    struct frame;
+    struct line;
+    frame make_frame(const text_info& info, const srect16& bounds) const;
+    gfx_result get(const frame& f, int32_t codepoint, int32_t next, font_glyph* out) const;
+    gfx_result next_line(const frame& f, size_t start, line* out) const;
+    gfx_result extent(const frame& f, int32_t* out_width, uint32_t* out_lines, bool* out_split) const;
+    gfx_result prepare(frame* f) const;
+
+   public:
+    /// @brief Where the text sits.
+    text_justify justify;
+    /// @brief How long lines are broken.
+    text_wrap wrap;
+    /// @brief Which way the text is turned.
+    rotation turned;
+    /// @brief The width of a tab, in capital Ms.
+    uint8_t tab_width;
+    /// @brief The space to leave at each edge: left, top, right and bottom of the rectangle, whichever way the text is turned.
+    smargins16 margins;
+    /// @brief Optional: remembers measurements. Worth it for text that's wrapped or centered, which is gone over more than once.
+    text_layout_cache* cache;
+
+    /// @param justify_ where the text sits
+    /// @param wrap_ how long lines are broken
+    /// @param turned_ which way the text is turned
+    /// @param margins_ the space to leave at each edge
+    explicit default_text_layout(text_justify justify_ = text_justify::top_left, text_wrap wrap_ = text_wrap::word, rotation turned_ = rotation::r0,
+                                 const smargins16& margins_ = smargins16())
+        : justify(justify_), wrap(wrap_), turned(turned_), tab_width(4), margins(margins_), cache(nullptr) {}
+    gfx_result layout(const text_info& info, const srect16& bounds, text_glyph_callback callback, void* state) const override;
+    gfx_result measure(const text_info& info, const srect16& bounds, srect16* out_area, fixed24_8* out_size = nullptr) const override;
+};
+}  // namespace gfx
+#endif  // GFX_TEXT_HPP

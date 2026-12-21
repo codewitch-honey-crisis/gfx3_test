@@ -212,7 +212,7 @@ Arduino specifics are dropped for 3, except PROGMEM. On AVR flash is its own add
 
 ### Notes for htcw_io (when it's open for changes)
 
-- **Fix its 64 KB limits.** `const_buffer_stream` reads with `pgm_read_byte` through a near pointer and keeps its size and position in `size_t`. On AVR that reaches only the first 64 KB of flash and 64 KB of data. It needs far addresses and 32-bit sizes, as `progmem_stream` has.
+- (Done in the session 18 zip, for 2.0.1: `const_buffer_stream` reads plain memory, `io::progmem_stream` reads flash with far addresses and 32-bit sizes.) **Fix its 64 KB limits.** `const_buffer_stream` reads with `pgm_read_byte` through a near pointer and keeps its size and position in `size_t`. On AVR that reaches only the first 64 KB of flash and 64 KB of data. It needs far addresses and 32-bit sizes, as `progmem_stream` has.
 - **Move `progmem_stream` into htcw_io** and leave a `using` alias in gfx.
 - **Move text encoding into htcw_io** when the fonts land: 2.x's `gfx_encoding` (UTF-8 and the other encodings text layout reads with) belongs with the streams, not in gfx.
 
@@ -519,6 +519,13 @@ The cache is shared by the gradient table (`hold_front`), the rasterizer (cells,
 - `draw::text()` takes a text info and a matrix like the other rasterized draws. A raster font goes through the texture machinery; a vector font may reuse cached glyph coverage when size and rotation match exactly.
 - `resample_mode::none` (added by the user for fonts: the nearest native font size) is treated as bilinear by textures today.
 
+
+## Session 18 decisions
+
+- **One coordinate rule for the named draws.** Integers, fixed point and floats go in the same signatures and mean the same: rectangles are inclusive, and strokes run through pixel centers. A fraction moves the edge by that much. `gfx::geometry` is the SVG side and uses coordinates as given, so the SVG renderer never meets the other rule. (This replaces "integer and float overloads" above.)
+- **Flattened edges** are an edge source (`edge_list`, `draw::flatten`), which streams from the shape when its lines aren't kept.
+- **Raster fonts, the glyph cache, text layout, `draw::fast_text` and `draw::text`** are built. Rotation is the layout's. See the handoff.
+- **Nothing is thread safe:** one cache per thread.
 
 ## Phases and milestones
 

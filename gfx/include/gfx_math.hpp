@@ -722,6 +722,33 @@ struct angle final {
     constexpr angle(double degrees) : angle(float(degrees)) {}
 #endif
 };
+namespace math {
+/// @brief The sine of any angle, scaled by trig_one: sin_deg()'s value at whole
+/// degrees, interpolated between them (within about 1/25000).
+/// @param a the angle
+/// @return the sine, scaled by trig_one
+inline int32_t sin_angle(angle a) {
+    constexpr int32_t quarter = int32_t(90) * 65536;
+    int32_t v = a.raw % (4 * quarter);
+    if (v < 0) v += 4 * quarter;
+    const bool neg = v >= 2 * quarter;
+    if (neg) v -= 2 * quarter;
+    if (v > quarter) v = 2 * quarter - v;
+    const int i = int(v >> 16);
+    const int32_t f = v & 0xFFFF, s0 = GFX_TABLE_AT(helpers::sin_table, i);
+    // i < 90 when f isn't 0
+    const int32_t s = f == 0 ? s0 : s0 + (((GFX_TABLE_AT(helpers::sin_table, i + 1) - s0) * f + 0x8000) >> 16);
+    return neg ? -s : s;
+}
+/// @brief The cosine of any angle, scaled by trig_one (see sin_angle()).
+/// @param a the angle
+/// @return the cosine, scaled by trig_one
+inline int32_t cos_angle(angle a) {
+    a.raw = a.raw % (int32_t(360) * 65536) + int32_t(90) * 65536;
+    return sin_angle(a);
+}
+}  // namespace math
+
 // The fixed-point types used as values throughout the API (coordinates,
 // widths, matrix terms, gradient offsets), so they live in gfx itself.
 /// @brief 16.16 fixed point, signed: matrix terms and font sizes.
@@ -731,5 +758,124 @@ using fixed24_8 = math::fixed<int32_t, 8>;
 /// @brief 16.16 fixed point, unsigned: 0..65536 is 0..1 (gradient offsets,
 /// the intermediate of color conversion).
 using ufixed16_16 = math::fixed<uint32_t, 16>;
+
+namespace helpers {
+#ifndef GFX_NO_FLOATING_POINT
+// a float as a raw value with Frac fraction bits, saturated at +-limit (a NaN
+// is the negative limit)
+template <int Frac>
+constexpr int32_t implicit_raw(float v, int32_t limit) {
+    const float s = v * float(int32_t(1) << Frac);
+    if (!(s > float(-limit))) return -limit;
+    if (s >= float(limit)) return limit;
+    return int32_t(s < 0 ? s - 0.5f : s + 0.5f);
+}
+#endif
+// an integer (whole units), the same way
+template <int Frac, typename I>
+constexpr int32_t implicit_raw_int(I v, int32_t limit) {
+    if constexpr (sizeof(I) == 1 || (sizeof(I) == 2 && I(-1) < I(0))) {
+        return int32_t(v) * (int32_t(1) << Frac);
+    } else {
+        if (v > I(32767)) return limit;
+        if constexpr (I(-1) < I(0)) {
+            if (v < I(-32767)) return -limit;
+        }
+        return int32_t(v) * (int32_t(1) << Frac);
+    }
+}
+// a fixed-point value, the same way (rounded halves up; 32-bit math when the
+// source is a signed type of at most 32 bits)
+template <int Frac, typename T, int From>
+constexpr int32_t implicit_raw_fixed(math::fixed<T, From> v, int32_t limit) {
+    if constexpr (sizeof(T) <= 4 && T(-1) < T(0)) {
+        int32_t r = int32_t(v.raw);
+        if constexpr (From > Frac) {
+            r = ((r >> (From - Frac - 1)) + 1) >> 1;
+        } else if constexpr (From < Frac) {
+            constexpr int up = Frac - From;
+            if (r > (limit >> up)) return limit;
+            if (r < -(limit >> up)) return -limit;
+            r *= int32_t(1) << up;
+        }
+        return r > limit ? limit : r < -limit ? -limit : r;
+    } else {
+        const int64_t r = math::fx_rescale<From, Frac>(int64_t(v.raw));
+        return r > limit ? limit : r < -limit ? -limit : int32_t(r);
+    }
+}
+}  // namespace helpers
+
+/// @brief A coordinate or a length in pixels, held as 24.8, the precision the
+/// anti-aliased draws work in: what they take for widths, radii and (through
+/// coord_rect, coord_point and coord_path) positions. It converts implicitly
+/// from any integer, any math::fixed and (unless GFX_NO_FLOATING_POINT) a
+/// float or double, so line(..., 3) and line(..., 2.5f) both work. Beyond
+/// +-32768 pixels it saturates.
+struct coord final {
+    /// @brief The value in pixels, 24.8 raw.
+    int32_t raw;
+    /// @brief The raw value of the largest coordinate; the smallest is its negative.
+    static constexpr int32_t raw_limit = int32_t(32768) * 256;
+
+    /// @brief Zero.
+    constexpr coord() : raw(0) {}
+    /// @brief Whole pixels, from any integer type.
+    /// @param value the value in pixels
+    template <typename I, typename = helpers::enable_if_t<(I(1) / I(2) == I(0))>>
+    constexpr coord(I value) : raw(helpers::implicit_raw_int<8>(value, raw_limit)) {}
+    /// @brief Any fixed-point value, rounded to 24.8.
+    /// @param value the value in pixels
+    template <typename T, int Frac>
+    constexpr coord(math::fixed<T, Frac> value) : raw(helpers::implicit_raw_fixed<8>(value, raw_limit)) {}
+#ifndef GFX_NO_FLOATING_POINT
+    /// @brief A float, rounded to 24.8.
+    /// @param value the value in pixels
+    constexpr coord(float value) : raw(helpers::implicit_raw<8>(value, raw_limit)) {}
+    /// @brief A double, rounded to 24.8.
+    /// @param value the value in pixels
+    constexpr coord(double value) : coord(float(value)) {}
+#endif
+    /// @brief The value as fixed24_8.
+    constexpr operator math::fixed<int32_t, 8>() const { return math::fixed<int32_t, 8>::from_raw(raw); }
+};
+
+/// @brief A number held as 16.16: what gradients and matrix factories take for
+/// positions and scales. It converts implicitly from any integer, any
+/// math::fixed and (unless GFX_NO_FLOATING_POINT) a float or double. Beyond
+/// +-32768 it saturates.
+struct scalar final {
+    /// @brief The value, 16.16 raw.
+    int32_t raw;
+    /// @brief The raw value of the largest scalar; the smallest is its negative.
+    static constexpr int32_t raw_limit = 0x7FFFFFFF;
+
+    /// @brief Zero.
+    constexpr scalar() : raw(0) {}
+    /// @brief A whole number, from any integer type.
+    /// @param value the value
+    template <typename I, typename = helpers::enable_if_t<(I(1) / I(2) == I(0))>>
+    constexpr scalar(I value) : raw(helpers::implicit_raw_int<16>(value, raw_limit)) {}
+    /// @brief Any fixed-point value, rounded to 16.16.
+    /// @param value the value
+    template <typename T, int Frac>
+    constexpr scalar(math::fixed<T, Frac> value) : raw(helpers::implicit_raw_fixed<16>(value, raw_limit)) {}
+    /// @brief A 16.16 value, exactly.
+    /// @param value the value
+    constexpr scalar(math::fixed<int32_t, 16> value) : raw(value.raw) {}
+    /// @brief A coordinate, exactly (32768 itself saturates).
+    /// @param value the value
+    constexpr scalar(coord value) : raw(value.raw >= coord::raw_limit ? raw_limit : value.raw * 256) {}
+#ifndef GFX_NO_FLOATING_POINT
+    /// @brief A float, rounded to 16.16.
+    /// @param value the value
+    constexpr scalar(float value) : raw(helpers::implicit_raw<16>(value, raw_limit)) {}
+    /// @brief A double, rounded to 16.16.
+    /// @param value the value
+    constexpr scalar(double value) : scalar(float(value)) {}
+#endif
+    /// @brief The value as fixed16_16.
+    constexpr operator math::fixed<int32_t, 16>() const { return math::fixed<int32_t, 16>::from_raw(raw); }
+};
 }  // namespace gfx
 #endif

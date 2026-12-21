@@ -76,7 +76,7 @@ struct matrix final {
     /// @param d_ the d term
     /// @param e_ the e term
     /// @param f_ the f term
-    constexpr matrix(fixed16_16 a_, fixed16_16 b_, fixed16_16 c_, fixed16_16 d_, fixed16_16 e_, fixed16_16 f_)
+    constexpr matrix(scalar a_, scalar b_, scalar c_, scalar d_, scalar e_, scalar f_)
         : a(a_), b(b_), c(c_), d(d_), e(e_), f(f_) {}
     /// @brief Constructs a transform from the raw 16.16 values of its six terms.
     /// @param a_ the a term
@@ -203,53 +203,48 @@ struct matrix final {
     /// @param x the x coordinate
     /// @param y the y coordinate
     /// @return a translation, in pixels
-    static matrix create_translate(fixed16_16 x, fixed16_16 y) { return matrix(fixed16_16::from_raw(65536), {}, {}, fixed16_16::from_raw(65536), x, y); }
-    /// @brief A translation by whole pixels.
-    /// @param x the x coordinate
-    /// @param y the y coordinate
-    /// @return a translation by whole pixels
-    static matrix create_translate(int16_t x, int16_t y) { return create_translate(fixed16_16(x), fixed16_16(y)); }
+    static matrix create_translate(scalar x, scalar y) { return matrix(fixed16_16::from_raw(65536), {}, {}, fixed16_16::from_raw(65536), x, y); }
     /// @brief A scale about the origin.
     /// @param xs the horizontal scale
     /// @param ys the vertical scale
     /// @return a scale about the origin
-    static matrix create_scale(fixed16_16 xs, fixed16_16 ys) { return matrix(xs, {}, {}, ys, {}, {}); }
+    static matrix create_scale(scalar xs, scalar ys) { return matrix(xs, {}, {}, ys, {}, {}); }
     /// @brief A shear: x by the tangent of xa degrees, y by the tangent of ya degrees.
     /// @param xa the horizontal skew angle
     /// @param ya the vertical skew angle
     /// @return a shear: x by the tangent of xa degrees, y by the tangent of ya degrees
-    static matrix create_skew(int16_t xa, int16_t ya) {
+    static matrix create_skew(gfx::angle xa, gfx::angle ya) {
         return matrix(fixed16_16::from_raw(65536), fixed16_16::from_raw(tan_deg(ya)), fixed16_16::from_raw(tan_deg(xa)), fixed16_16::from_raw(65536), {}, {});
     }
     /// @brief A horizontal shear by the tangent of angle degrees.
-    /// @param angle the angle in whole degrees, clockwise on screen
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
     /// @return a horizontal shear by the tangent of angle degrees
-    static matrix create_skew_x(int16_t angle) { return create_skew(angle, 0); }
+    static matrix create_skew_x(gfx::angle degrees) { return create_skew(degrees, 0); }
     /// @brief A vertical shear by the tangent of angle degrees.
-    /// @param angle the angle in whole degrees, clockwise on screen
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
     /// @return a vertical shear by the tangent of angle degrees
-    static matrix create_skew_y(int16_t angle) { return create_skew(0, angle); }
-    /// @brief A rotation about the origin, in whole degrees, clockwise on screen.
-    /// @param angle the angle in whole degrees, clockwise on screen
-    /// @return a rotation about the origin, in whole degrees, clockwise on screen
-    static matrix create_rotate(int16_t angle) {
-        const int32_t co = helpers::q15_to_fx16(math::cos_deg(angle)), si = helpers::q15_to_fx16(math::sin_deg(angle));
+    static matrix create_skew_y(gfx::angle degrees) { return create_skew(0, degrees); }
+    /// @brief A rotation about the origin, in degrees, clockwise on screen.
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
+    /// @return a rotation about the origin, in degrees, clockwise on screen
+    static matrix create_rotate(gfx::angle degrees) {
+        const int32_t co = helpers::q15_to_fx16(math::cos_angle(degrees)), si = helpers::q15_to_fx16(math::sin_angle(degrees));
         return from_raw(co, si, -si, co, 0, 0);
     }
-    /// @brief A rotation about center, in whole degrees, clockwise on screen.
-    /// @param angle the angle in whole degrees, clockwise on screen
+    /// @brief A rotation about center, in degrees, clockwise on screen.
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
     /// @param center the point to rotate about
-    /// @return a rotation about center, in whole degrees, clockwise on screen
-    static matrix create_rotate(int16_t angle, spoint16 center) {
-        return create_translate(int16_t(-center.x), int16_t(-center.y)) * create_rotate(angle) * create_translate(center.x, center.y);
+    /// @return a rotation about center, in degrees, clockwise on screen
+    static matrix create_rotate(gfx::angle degrees, scalar_point center) {
+        return create_translate(-fixed16_16(center.x), -fixed16_16(center.y)) * create_rotate(degrees) * create_translate(center.x, center.y);
     }
     /// @brief Scales and moves content of the given size to fill bounds (stretching).
     /// @param dimensions the width and height
     /// @param bounds the bounding rectangle
     /// @return the matrix
-    static matrix create_fit_to(ssize16 dimensions, const srect16& bounds) {
-        const srect16 b = bounds.normalize();
-        const fixed16_16 sx = ratio(int32_t(b.x2) - b.x1 + 1, dimensions.width), sy = ratio(int32_t(b.y2) - b.y1 + 1, dimensions.height);
+    static matrix create_fit_to(ssize16 dimensions, const coord_rect& bounds) {
+        const coord_rect b = bounds.normalize();
+        const fixed16_16 sx = ratio(b.x2.raw - b.x1.raw + 256, dimensions.width), sy = ratio(b.y2.raw - b.y1.raw + 256, dimensions.height);
         return create_scale(sx, sy) * create_translate(b.x1, b.y1);
     }
     /// @brief Scales content of the given size to fit bounds, keeping its aspect
@@ -257,14 +252,14 @@ struct matrix final {
     /// @param dimensions the width and height
     /// @param bounds the bounding rectangle
     /// @return the matrix
-    static matrix create_fit_preserve(ssize16 dimensions, const srect16& bounds) {
-        const srect16 b = bounds.normalize();
-        const int32_t dw = int32_t(b.x2) - b.x1 + 1, dh = int32_t(b.y2) - b.y1 + 1;
+    static matrix create_fit_preserve(ssize16 dimensions, const coord_rect& bounds) {
+        const coord_rect b = bounds.normalize();
+        const int32_t dw = b.x2.raw - b.x1.raw + 256, dh = b.y2.raw - b.y1.raw + 256;  // 24.8
         const int32_t w = dimensions.width > 0 ? dimensions.width : 1, h = dimensions.height > 0 ? dimensions.height : 1;
         const fixed16_16 sx = ratio(dw, int16_t(w)), sy = ratio(dh, int16_t(h));
         const fixed16_16 s = sx < sy ? sx : sy;
-        const fixed16_16 ox = fixed16_16(int32_t(b.x1)) + (fixed16_16(dw) - s * w) / 2;
-        const fixed16_16 oy = fixed16_16(int32_t(b.y1)) + (fixed16_16(dh) - s * h) / 2;
+        const fixed16_16 ox = fixed16_16(scalar(b.x1)) + (fixed16_16::from_raw(dw * 256) - s * w) / 2;
+        const fixed16_16 oy = fixed16_16(scalar(b.y1)) + (fixed16_16::from_raw(dh * 256) - s * h) / 2;
         return create_scale(s, s) * create_translate(ox, oy);
     }
 
@@ -272,83 +267,74 @@ struct matrix final {
     /// @param x the x coordinate
     /// @param y the y coordinate
     /// @return this with a translation applied first
-    matrix translate(fixed16_16 x, fixed16_16 y) const { return create_translate(x, y) * *this; }
-    /// @brief This with a translation by whole pixels applied first.
-    /// @param x the x coordinate
-    /// @param y the y coordinate
-    /// @return this with a translation by whole pixels applied first
-    matrix translate(int16_t x, int16_t y) const { return create_translate(x, y) * *this; }
+    matrix translate(scalar x, scalar y) const { return create_translate(x, y) * *this; }
     /// @brief This with a scale applied first.
     /// @param xs the horizontal scale
     /// @param ys the vertical scale
     /// @return this with a scale applied first
-    matrix scale(fixed16_16 xs, fixed16_16 ys) const { return create_scale(xs, ys) * *this; }
+    matrix scale(scalar xs, scalar ys) const { return create_scale(xs, ys) * *this; }
     /// @brief This with a shear applied first.
     /// @param xa the horizontal skew angle
     /// @param ya the vertical skew angle
     /// @return this with a shear applied first
-    matrix skew(int16_t xa, int16_t ya) const { return create_skew(xa, ya) * *this; }
+    matrix skew(gfx::angle xa, gfx::angle ya) const { return create_skew(xa, ya) * *this; }
     /// @brief This with a horizontal shear applied first.
-    /// @param angle the angle in whole degrees, clockwise on screen
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
     /// @return this with a horizontal shear applied first
-    matrix skew_x(int16_t angle) const { return create_skew_x(angle) * *this; }
+    matrix skew_x(gfx::angle degrees) const { return create_skew_x(degrees) * *this; }
     /// @brief This with a vertical shear applied first.
-    /// @param angle the angle in whole degrees, clockwise on screen
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
     /// @return this with a vertical shear applied first
-    matrix skew_y(int16_t angle) const { return create_skew_y(angle) * *this; }
+    matrix skew_y(gfx::angle degrees) const { return create_skew_y(degrees) * *this; }
     /// @brief This with a rotation about the origin applied first.
-    /// @param angle the angle in whole degrees, clockwise on screen
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
     /// @return this with a rotation about the origin applied first
-    matrix rotate(int16_t angle) const { return create_rotate(angle) * *this; }
+    matrix rotate(gfx::angle degrees) const { return create_rotate(degrees) * *this; }
     /// @brief This with a rotation about center applied first.
-    /// @param angle the angle in whole degrees, clockwise on screen
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
     /// @param center the point to rotate about
     /// @return this with a rotation about center applied first
-    matrix rotate(int16_t angle, spoint16 center) const { return create_rotate(angle, center) * *this; }
+    matrix rotate(gfx::angle degrees, scalar_point center) const { return create_rotate(degrees, center) * *this; }
 
     /// @brief Applies a translation first. @return *this
     /// @param x the x coordinate
     /// @param y the y coordinate
-    matrix& translate_in_place(fixed16_16 x, fixed16_16 y) { return *this = translate(x, y); }
-    /// @brief Applies a translation by whole pixels first. @return *this
-    /// @param x the x coordinate
-    /// @param y the y coordinate
-    matrix& translate_in_place(int16_t x, int16_t y) { return *this = translate(x, y); }
+    matrix& translate_in_place(scalar x, scalar y) { return *this = translate(x, y); }
     /// @brief Applies a scale first. @return *this
     /// @param xs the horizontal scale
     /// @param ys the vertical scale
-    matrix& scale_in_place(fixed16_16 xs, fixed16_16 ys) { return *this = scale(xs, ys); }
+    matrix& scale_in_place(scalar xs, scalar ys) { return *this = scale(xs, ys); }
     /// @brief Applies a shear first. @return *this
     /// @param xa the horizontal skew angle
     /// @param ya the vertical skew angle
-    matrix& skew_in_place(int16_t xa, int16_t ya) { return *this = skew(xa, ya); }
+    matrix& skew_in_place(gfx::angle xa, gfx::angle ya) { return *this = skew(xa, ya); }
     /// @brief Applies a horizontal shear first. @return *this
-    /// @param angle the angle in whole degrees, clockwise on screen
-    matrix& skew_x_in_place(int16_t angle) { return *this = skew_x(angle); }
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
+    matrix& skew_x_in_place(gfx::angle degrees) { return *this = skew_x(degrees); }
     /// @brief Applies a vertical shear first. @return *this
-    /// @param angle the angle in whole degrees, clockwise on screen
-    matrix& skew_y_in_place(int16_t angle) { return *this = skew_y(angle); }
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
+    matrix& skew_y_in_place(gfx::angle degrees) { return *this = skew_y(degrees); }
     /// @brief Applies a rotation about the origin first. @return *this
-    /// @param angle the angle in whole degrees, clockwise on screen
-    matrix& rotate_in_place(int16_t angle) { return *this = rotate(angle); }
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
+    matrix& rotate_in_place(gfx::angle degrees) { return *this = rotate(degrees); }
     /// @brief Applies a rotation about center first. @return *this
-    /// @param angle the angle in whole degrees, clockwise on screen
+    /// @param degrees the angle (an integer, a math::fixed or a float; see angle), clockwise on screen
     /// @param center the point to rotate about
-    matrix& rotate_in_place(int16_t angle, spoint16 center) { return *this = rotate(angle, center); }
+    matrix& rotate_in_place(gfx::angle degrees, scalar_point center) { return *this = rotate(degrees, center); }
 
    private:
-    // num / den as 16.16 (num 1..65536, den taken as at least 1), with one
+    // num / den as 16.16 (num in 24.8, den taken as at least 1), with one
     // 32-bit divide; saturates at the 16.16 maximum
     static fixed16_16 ratio(int32_t num, int16_t den) {
         const uint32_t d = uint32_t(den > 0 ? den : 1), n = uint32_t(num > 0 ? num : 0);
-        const uint32_t whole = n / d, rem = n - whole * d;  // rem < d < 2^15, so rem << 16 fits
-        if (whole > 0x7FFFu) return fixed16_16::from_raw(0x7FFFFFFF);
-        return fixed16_16::from_raw(int32_t((whole << 16) + (rem << 16) / d));
+        const uint32_t whole = n / d, rem = n - whole * d;  // rem < d < 2^15, so rem << 8 fits
+        if (whole > 0x7FFFFFu) return fixed16_16::from_raw(0x7FFFFFFF);
+        return fixed16_16::from_raw(int32_t((whole << 8) + (rem << 8) / d));
     }
-    // tan of whole degrees as a 16.16 raw, from the sine table; saturates
+    // tan of an angle as a 16.16 raw, from the sine table; saturates
     // near 90 degrees
-    static int32_t tan_deg(int16_t angle) {
-        const int32_t s = math::sin_deg(angle), co = math::cos_deg(angle);
+    static int32_t tan_deg(gfx::angle degrees) {
+        const int32_t s = math::sin_angle(degrees), co = math::cos_angle(degrees);
         if (co == 0) return s < 0 ? -0x7FFFFFFF : 0x7FFFFFFF;
         const uint32_t us = uint32_t(s < 0 ? -s : s), uc = uint32_t(co < 0 ? -co : co);
         if (us >= uc * 32767u) return (s < 0) != (co < 0) ? -0x7FFFFFFF : 0x7FFFFFFF;

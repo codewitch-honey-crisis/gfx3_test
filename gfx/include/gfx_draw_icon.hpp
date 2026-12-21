@@ -194,7 +194,7 @@ struct icon_mask final {
     const Paint& paint;
     const Source& source;
     rect16 source_rect;
-    spoint16 location;
+    coord_point location;
     const Transform& m;
     resample_mode interpolation;
     bool invert;
@@ -326,48 +326,46 @@ struct span_renderer_select<Destination, icon_mask<Paint, Source, Transform>, vo
 // location, so a gradient or texture spans a whole string drawn glyph by
 // glyph, with no image of the string built first.
 //
-// matrix::identity with a clip rectangle never rasterizes: a color is
+// matrix::identity with a clip rectangle and a whole-pixel location never
+// rasterizes: a color is
 // fast_icon (packed rows straight to the blenders), and a paint renders each
 // row of the icon's alpha as coverage. Anything else draws the icon's
 // rectangle through m (a scale and move whose corners land on whole pixels
 // is drawn untransformed at those bounds, so its edges are exact), with the
 // alpha sampled per pixel.
-template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip>
-gfx_result icon_draw(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, const Paint& paint, const Transform& m,
+template <typename Destination, typename Location, typename Source, typename Paint, typename Transform, typename Clip>
+gfx_result icon_draw(Destination& destination, const Location& location, const Source& source, const rect16& source_rect, const Paint& paint, const Transform& m,
                      resample_mode interpolation, bool invert, draw_cache* cache, const Clip& clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     static_assert(is_draw_source_v<Source>, "an icon's source must be a draw source (see gfx_target.hpp)");
     static_assert(Source::pixel_type::has_alpha, "an icon's source must have an alpha channel (an alpha map such as alpha_pixel<4>)");
     const rect16 sr = source_rect.normalize().crop(source.bounds());
     if (!sr.intersects(source.bounds())) return gfx_result::success;
-    if constexpr (is_same<Transform, identity_matrix>::value && is_rect_clip_v<Clip>) {
+    if constexpr (is_same<Transform, identity_matrix>::value && is_rect_clip_v<Clip> && is_whole_point_v<Location>) {
         (void)m;
         (void)interpolation;
         if constexpr (is_pixel_v<Paint>) {
             (void)cache;
-            return fast_icon_impl(destination, location, source, sr, paint, rotation::r0, invert, clip_rect(clip));
+            return fast_icon_impl(destination, (spoint16)location, source, sr, paint, rotation::r0, invert, clip_rect(clip));
         } else {
             span_renderer_t<Destination, Paint> rn(destination, paint, clip_rect(clip), identity_matrix(), cache);
             if (!rn.visible()) return gfx_result::success;
             int x1, y1, x2, y2;
-            if (!icon_visible(location, sr.dimensions(), rn.clip(), &x1, &y1, &x2, &y2)) return gfx_result::success;
-            return icon_rows(source, sr, location, rotation::r0, invert, x1, y1, x2, y2,
+            if (!icon_visible((spoint16)location, sr.dimensions(), rn.clip(), &x1, &y1, &x2, &y2)) return gfx_result::success;
+            return icon_rows(source, sr, (spoint16)location, rotation::r0, invert, x1, y1, x2, y2,
                              [&](int x, int y, int n, const uint8_t* cov) { return rn.cover(x, y, n, cov); });
         }
     } else {
-        const int32_t x1 = int32_t(location.x), y1 = int32_t(location.y);
-        const int32_t x2 = x1 + int32_t(sr.width()) - 1, y2 = y1 + int32_t(sr.height()) - 1;
-        if (x2 < -32768 || y2 < -32768 || x1 > 32767 || y1 > 32767) return gfx_result::success;
-        const srect16 dr(int16_t(x1 < -32768 ? -32768 : x1), int16_t(y1 < -32768 ? -32768 : y1), int16_t(x2 > 32767 ? 32767 : x2),
-                         int16_t(y2 > 32767 ? 32767 : y2));
+        coord_rect dr;
+        if (!copy_landing(location, int32_t(sr.width()), int32_t(sr.height()), &dr)) return gfx_result::success;
         const icon_mask<Paint, Source, Transform> im{paint, source, sr, location, m, interpolation, invert};
         if constexpr (!is_same<Transform, identity_matrix>::value) {
             srect16 snapped;
             if (copy_snap_bounds(make_raster_xform(m), dr, &snapped)) {
-                return raster_draw(destination, rounded_rectangle_edges(snapped, ssize16(0, 0)), im, fill_rule::non_zero, identity_matrix(), cache, clip);
+                return raster_draw(destination, rounded_rectangle_edges(snapped, corner_radii()), im, fill_rule::non_zero, identity_matrix(), cache, clip);
             }
         }
-        return raster_draw(destination, rounded_rectangle_edges(dr, ssize16(0, 0)), im, fill_rule::non_zero, m, cache, clip);
+        return raster_draw(destination, rounded_rectangle_edges(dr, corner_radii()), im, fill_rule::non_zero, m, cache, clip);
     }
 }
 template <typename T>
@@ -407,7 +405,8 @@ helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip
 /// one gradient or texture. matrix::identity with a clip rectangle draws
 /// pixel for pixel with no rasterizing (a color is draw::fast_icon).
 /// @param destination the draw destination
-/// @param location the icon's top left, before m
+/// @param location the icon's top left, before m, in any coordinate type (a
+///   fraction places it between pixels, resampled)
 /// @param source the alpha map: any draw source with an alpha channel
 /// @param paint a color in any pixel type, or a paint
 /// @param m matrix::identity (no cost), a matrix or a matrixr
@@ -416,8 +415,8 @@ helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip
 /// @param invert draw where the icon is clear instead (inside its rectangle)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
-template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
-helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, spoint16 location,
+template <typename Location = spoint16, typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_point_v<Location> && is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, const Location& location,
                                                                                                    const Source& source, const Paint& paint, const Transform& m,
                                                                                                    resample_mode interpolation = resample_mode::automatic,
                                                                                                    bool invert = false,
@@ -426,7 +425,8 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 }
 /// @brief icon() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
-/// @param location the icon's top left, before m
+/// @param location the icon's top left, before m, in any coordinate type (a
+///   fraction places it between pixels, resampled)
 /// @param source the alpha map: any draw source with an alpha channel
 /// @param paint a color in any pixel type, or a paint
 /// @param m matrix::identity (no cost), a matrix or a matrixr
@@ -436,8 +436,8 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
-template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
-helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, spoint16 location,
+template <typename Location = spoint16, typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_point_v<Location> && is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, const Location& location,
                                                                                                    const Source& source, const Paint& paint, const Transform& m,
                                                                                                    resample_mode interpolation,
                                                                                                    bool invert, draw_cache& cache,
@@ -446,30 +446,32 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 }
 /// @brief Draws an icon in any paint, untransformed: draw::icon with matrix::identity.
 /// @param destination the draw destination
-/// @param location the icon's top left
+/// @param location the icon's top left, in any coordinate type (a
+///   fraction places it between pixels, resampled)
 /// @param source the alpha map: any draw source with an alpha channel
 /// @param paint a color in any pixel type, or a paint
 /// @param invert draw where the icon is clear instead (inside its rectangle)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
-template <typename Destination, typename Source, typename Paint, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, spoint16 location, const Source& source, const Paint& paint,
+template <typename Location = spoint16, typename Destination, typename Source, typename Paint, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_point_v<Location> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, const Location& location, const Source& source, const Paint& paint,
                                                                      bool invert = false, const Clip& clip = Clip()) {
-    return helpers::icon_draw(destination, location, source, source.bounds(), paint, identity_matrix(), resample_mode::nearest, invert, nullptr, clip);
+    return helpers::icon_draw(destination, location, source, source.bounds(), paint, identity_matrix(), resample_mode::automatic, invert, nullptr, clip);
 }
 /// @brief icon() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
-/// @param location the icon's top left
+/// @param location the icon's top left, in any coordinate type (a
+///   fraction places it between pixels, resampled)
 /// @param source the alpha map: any draw source with an alpha channel
 /// @param paint a color in any pixel type, or a paint
 /// @param invert draw where the icon is clear instead (inside its rectangle)
 /// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
-template <typename Destination, typename Source, typename Paint, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, spoint16 location, const Source& source, const Paint& paint,
+template <typename Location = spoint16, typename Destination, typename Source, typename Paint, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_point_v<Location> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, const Location& location, const Source& source, const Paint& paint,
                                                                      bool invert, draw_cache& cache, const Clip& clip = Clip()) {
-    return helpers::icon_draw(destination, location, source, source.bounds(), paint, identity_matrix(), resample_mode::nearest, invert, &cache, clip);
+    return helpers::icon_draw(destination, location, source, source.bounds(), paint, identity_matrix(), resample_mode::automatic, invert, &cache, clip);
 }
 /// @cond
 // Caches are taken by reference. A pointer to one would still convert to bool

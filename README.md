@@ -20,7 +20,7 @@ gfx2/                   gfx 2.11.9, patched to survive running out of memory; th
 tests/                  the test program (gfx3_test)
   CMakeLists.txt
   src/                  runner (main.cpp), test_*.cpp, test_harness.hpp, bmp_out.hpp
-test_avr/               gfx3 on an 8-bit AVR (ATmega1284) in simavr; run.sh builds and runs the six programs
+test_avr/               gfx3 on an 8-bit AVR (ATmega1284) in simavr; run.sh builds and runs the seven programs
                         (needs gcc-avr, avr-libc, simavr, and a configured tests/build for htcw_io/htcw_bits)
 scratch/                a small program for trying gfx3 by hand
 bench/                  gfx 2.x against gfx3 on the desktop (see bench/README.md)

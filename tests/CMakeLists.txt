@@ -32,6 +32,9 @@ add_executable(gfx3_test
     src/test_draw_stroke.cpp
     src/test_draw_paint.cpp
     src/test_draw_icon.cpp
+    src/test_draw_fixed.cpp
+    src/test_edges.cpp
+    src/test_font.cpp
     src/test_harness.hpp
     src/test_clip.hpp
     src/bmp_out.hpp

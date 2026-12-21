@@ -741,8 +741,8 @@ TEST(stroke_estimates_bound) {
                                                     fixed24_8::from_raw(rnd(10 * 256) + 256)));
         const int n = rnd(10) + 2;
         for (int i = 0; i < n; ++i) pts[i] = spoint16(int16_t(rnd(300)), int16_t(rnd(300)));
-        chk(stroke_edges<helpers::stroke_path_source<const_spath16, false>>(helpers::stroke_path_source<const_spath16, false>(const_spath16(size_t(n), pts)), p));
-        chk(stroke_edges<helpers::stroke_path_source<const_spath16, true>>(helpers::stroke_path_source<const_spath16, true>(const_spath16(size_t(n), pts)), p));
+        chk(stroke_edges<helpers::stroke_path_source<false>>(helpers::stroke_path_source<false>(const_spath16(size_t(n), pts)), p));
+        chk(stroke_edges<helpers::stroke_path_source<true>>(helpers::stroke_path_source<true>(const_spath16(size_t(n), pts)), p));
         const srect16 r(int16_t(rnd(300)), int16_t(rnd(300)), int16_t(rnd(300)), int16_t(rnd(300)));
         chk(stroke_edges<helpers::stroke_line_source>(helpers::stroke_line_source(r), p));
         chk(stroke_edges<helpers::stroke_ellipse_source>(helpers::stroke_ellipse_source(r), p));

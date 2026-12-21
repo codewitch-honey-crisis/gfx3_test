@@ -1,37 +1,20 @@
-# gfx 3.0 handoff (2026-12-21, sessions 2-17)
+# gfx 3.0 handoff (2026-12-21, sessions 2-18)
 
 ## NOTES from user after review. (remove what's no longer pertinent in successive handoffs)
 
-(Session 17 did all four: caches by reference with `draw_cache_none`, the VS Code include problem, the Teensy gfx2 crash, and the gfx_memory TODOs. It also added fractional arc angles, asked for mid-session. See Session 17. Fonts are next, after the questions in Session 16.)
+(Session 18 did the fixed-point sweep, flattened edges and raster fonts, all in the earlier notes here, which are gone now. TTF is next. See Session 18.)
 
-Not just arc angles. I want all the new draw methods scanned. make sure things like filled arc take them too. anywhere where a fixed point number could be accepted by a rasterizer, stroke widths, everything. I don't want it to take ints for the first class draws unless it makes sense to, since you can pass ints in where fixed goes but not the reverse. change it where it makes sense.
+Standing rules from the notes and from session 18:
+- First-class (anti-aliased) draws take fixed point wherever the rasterizer can use it, unless an int makes more sense. Ints go in where fixed does, not the reverse.
+- Nothing in this library is thread safe. A cache used on several threads is several caches.
+- Character sets are mapped through `text_encoder`s.
+- Test fonts: https://github.com/codewitch-honey-crisis/gfx_demo/ has a `fonts` folder full of .fon files and a few .ttf and .otf.
 
-Questions the model asked at the end of the hand off - i'll address them here:
+New: I can't create fonts from multiple threads with this code because of font::next_id() i think. is it possible to use the address of the font instance? or something volatile? idk.
 
-Which decoder comes first: raster (.fon/VLW) or TTF? I'd start with raster, since it settles the glyph cache and layout.
-let's do raster. you can draw from gfx2 for an idea of the font code. particularly the win31 fonts aren't well covered online since they're ancient.
-if you need fonts to test with https://github.com/codewitch-honey-crisis/gfx_demo/ has a fonts folder with an metric fuckton of .fon files (and some .ttf and .otf files)
+I need output bmps (tests) and benches (w/ output bmps if you're already doing that for prior tests) comparing fast_text and gfx2's text features
 
-Can I flatten one glyph's outline into the draw cache, and re-read the file only when it doesn't fit?
-i'm curious about this. yes ideally, but i'm wondering if we can't flatten edges first (generally speaking for all vector draws) and then pass those into the rasterizer as an overload. Reason being is it might make sense to cache flattened edges for repeated draws, plus if they can still be transformed and such i could see that being useful. Otherwise to answer your question, yes, because performance
-
-Should the glyph cache have its own allocator, separate from the draw cache, with a hash table built into gfx?. 
-yes. the font cache will ideally be shared by the entire app for repeated font draws.
-
-Should draw::fast_text take rotation as a parameter, or should it be part of the text layout?
-I think maybe it should be part of the text layout. in fact it probably simplifies things in the end.
-
-## Previous notes (remove if not necessary)
-
-(Session 15 did the first two paragraphs and the rotation enum: `free_bitmap`, 1/2/4-bit coverage blends with invert, `draw::fast_icon`, `draw::icon` and its internal glyph-window form. Session 16 did the last paragraph: the focal radial is about 12x faster, and Teensy 4.1 envs are in the device bench. Fonts are next, after the questions in Session 16. See Sessions 15 and 16.)
-
-we definitely need a convenience method, free_bitmap that takes an allocator and defaults to the default. man that current model is cumbersome. Do that and then continue with draw::icon and draw::fast_icon so we can get to the fonts. use gfx2 as a reference. Note how there's a fast path that calls into the row blending for 8-bit alpha glyphs.
-I also want that for 1 bit and 4 bit so we'll have to modify the blend methods in draw_common in order to accept 4 bit and 1 bit coverage spans. See the todos in that file.
-We'll be using that functionality for font drawing. We probably need a way to draw partial windows into textures/gradients over an icon in the internal draw::icon helper. The reason being is you will be able to apply textures and gradients to whole strings and i do not want to have to precopy the entire text layout to a buffer to apply the gradients.
-
-fast_icon should take the usual fast_ parameters, like gfx2 draw icon. I'm debating about it taking a uint8_t or enum struct rotation parameter that can rotate in increments of 90 degrees. It will take a PixelColor and the Source is an alpha transparency map like 2. the reason for the rotation is i could potentially save font_cache space by not having to cache font glyphs at each different rotation. the tradeoff is the draw itself is slower. but either way when we get to fonts they should still be able to produce glyphs at any rotation. If you can thing of enum struct for rotation to put in gfx_core do so, but i don't have the verbage to articulate what rotation 0-7 means in english. 0-3 are increments of 90 degrees from top dead. 4-7 are flipped versions of 0-3. it's weird. but since i want to potentially use backward text, i want all 8. Bodmer/TFT_eSPI at github if you need it as a reference. it's the screen rotations. rotation&1 dictates portrait vs landscape basically
-
-draw::icon doesn't take the rotation. instead, it takes a draw cache, a matrix, a gradient/texture/color, potential dithering, clip regions etc like the other first class draw:: methods
+Then we can continue on to vector fonts once you've added those. I'm considering that getting edges for vector text (given a text_layout) etc may be useful, so something like text_edges(). if it *has* to be exposed for raster too, then i have questions.
 
 ## Repositories
 
@@ -53,7 +36,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits)
 ```
 
-Expect 163 tests, 215,131 checks, 0 failures in the normal build (164 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 161 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.` and `6 passed, 0 failed.` from the AVR test (six programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 183 tests, 232,363 checks, 0 failures in the normal build (184 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 181 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.` and `6 passed, 0 failed.` from the AVR test (seven programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -77,7 +60,8 @@ What the cloud workspace allowed in session 5:
 | API cleanup (session 13) | Done: one raster entry point, clips by reference, `bounds`, fixed aliases in `gfx`, the palette model, shape clips and transforms on `copy`, Doxygen comments. See Session 13. |
 
 | 8 Icons (session 15) | Done: `draw::fast_icon`, `draw::icon`, 1/2/4/8-bit coverage blends (`gfx_draw_icon.hpp`, `blend_row_cov`), `gfx::rotation`. |
-| 8+ Fonts, images | Not started. Icons are their glyph path. Open questions in Session 16. |
+| 8+ Raster fonts and text (session 18) | Done: win and vlw decoders, `raster_font`, `font_glyph_cache`, `text_layout`, `draw::fast_text`, `draw::text`. |
+| 8+ TTF/OTF, images | Not started. |
 | Focal radial perf (session 16) | 6.1 ms to 0.53 ms on desktop (0.03x to 0.28x the canvas's hardware-float sqrt). Device runs pending. |
 
 | Rasterizer perf (session 11) | Thin strokes reach 2.x `aa_` with a cache (the polyline 1.3-1.5x, Espmon's graph 1.2-4.3x); no-cache wide strokes and tiny shapes still lose. See Session 11. |
@@ -871,13 +855,47 @@ The user's review notes, plus fractional arc angles (asked for mid-session). Dec
 - **AVR:** the first program ran out of flash (gcc 7's inlining went the wrong way), so its shape-clip checks moved to the matrix program, which also checks fractional arcs.
 - **Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `-m32`, ASan/UBSan, gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` with `GFX_STRICT` (no warnings from gfx), the six AVR programs, both benches on the desktop, and both Teensy runners and gfx2's plutovg and canvas sources compiled for the M7 against Teensy's core. Not checked: MSVC, xtensa, PlatformIO (registry blocked: `symlink://../gfx2` is untried), hardware.
 
+## Session 18: fixed-point draws, flattened edges, raster fonts
+
+Decided with the user at the start: a fraction means what the integer does (inclusive rectangles, strokes through pixel centers), with SVG left to `gfx::geometry`, which uses coordinates as given; flattened edges after the sweep, as an edge source that can stream; a font size a file doesn't have comes from the next larger strike, shrunk.
+
+**The sweep.** Parameters are small types that convert implicitly, as `angle` does, so there's one signature instead of one per coordinate type:
+- `coord` (24.8) and `scalar` (16.16), in `gfx_math.hpp`: from any integer, `math::fixed`, float or double. Saturating, 32-bit math for signed sources up to 32 bits.
+- `coord_point`, `coord_rect`, `corner_radii`, `coord_path`, `scalar_point`, in `gfx_positioning.hpp`: from any `pointx`/`rectx`/`sizex`/path. `coord_path` reads points through a function pointer, so int, fixed, float and PROGMEM paths share one copy of the draws, and float code is linked only when a float path is used.
+- `pointx`, `sizex`, `rectx` and paths work over `math::fixed` (`pointfx`, `rectfx`, `const_pathfx`, ...).
+- Take them now: every named fill and stroke (rectangles, paths, widths, radii, miter limits), `stroke_style`, dash offsets, `clip_to`/`transform` of a path, gradients (array forms too), texture offsets and destination rectangles, `matrix` (`create_rotate`, skews and the fit helpers take fractions; `math::sin_angle`), `draw::icon` and transformed or shape-clipped `draw::copy` (a fractional location resamples). `gradient_coord` is `scalar`.
+- Still ints, on purpose: the `fast_` family, clip rectangles, the plain 1:1 `draw::copy`, source rectangles.
+- 82 overloads went away (the `rect16`, PROGMEM and single-radius twins). `polygon_edges` and `stroke_path_source` lost their path template parameter.
+- **Pixels:** 26 kinds of draw, 400 random integer calls each in three pixel formats, old headers against new: identical, except that a transformed `filled_arc` of 360 degrees or more now cuts its curve for the scale (it ignored it). The AVR hashes are unchanged. Instructions for Espmon's graph: +0.2%. (Wall time in one test binary moved 20% with the hot functions identical: code placement.)
+
+**Flattened edges (`gfx_edges.hpp`).** `edge_list` keeps any edge source's lines (a buffer, an allocator, or both; 8 bytes a chained line). `draw::flatten(shape, list[, scale])` makes a `flattened_edges`, an edge source that replays the list, or streams from the shape when it didn't fit or a transform enlarges it past `scale`. Both work with `rasterize`, `transform` and `clip_to`. Desktop, a 12-cubic path: fill 31 to 28 us, 3 px round stroke 155 to 113 us (23 KB). It's worth it for strokes and for sources that are slow to walk (glyph outlines), hardly for fills.
+
+**Fonts (`gfx_font.hpp`, `gfx_win_font.hpp`, `gfx_vlw_font.hpp`, `gfx_encoding.hpp`).**
+- `font` is the base apps pass around: `metrics`, `glyph`, `render` (a window of a glyph's packed coverage), `sizes`/`size_at`, `kerning`, and `id()`, a plain counter that caches key on. A size is the cell height (ascent plus descent).
+- `raster_font` takes one `raster_font_decoder` or an array of them. All their strikes are its sizes. Between sizes it shrinks the next larger, and enlarges only the largest. Shrinking averages the area each pixel covers, whatever "bilinear" would say, since plain bilinear drops stems; enlarging is bilinear. `resample_mode::nearest` and `none` (the nearest size as it is) work too. Resized glyphs are 8-bit unless `scaled_depth()` says 4 or 1.
+- `win_font_decoder`: .fon (every size in it) and .fnt, versions 2 and 3. Not PE .fon files or vector fonts. Codepoints go through a `text_encoder`: `code_page::cp437` or `cp1252` by the file's character set, or yours (`text_encoding::latin1` for raw bytes). 2.x used the codepoint as the byte, so accents came out wrong in OEM fonts. Checked against a separate Python parser on all 309 strikes in gfx_demo's fonts: every glyph identical.
+- `vlw_font_decoder`: binary search over an 8-byte mark every 16 glyphs, where 2.x scanned the file per glyph. No real .vlw file was at hand, so it's tested on files the test makes: **try one**.
+- `font_glyph_cache`: its own allocator, byte and entry limits, LRU, an internal hash table (no htcw_data). Native glyphs stay 1-bit in it. Glyphs are kept turned, or upright with `prerotate(false)`. When memory runs out it drops old glyphs; when that's not enough the glyph is drawn from the stream.
+- Without a cache, glyphs are read through a `GFX_GLYPH_STACK_SIZE` stack buffer (256 bytes, 64 on AVR), a piece at a time if they're bigger. No heap.
+
+**Text (`gfx_text.hpp`, `gfx_draw_text.hpp`).**
+- `text_layout` pushes placed glyphs to a callback, rather than the proposal's cursor that callers step: a layout then keeps its own state for wrapping and justifying, as edge sources do. Rotation belongs to the layout.
+- `default_text_layout`: nine justifications, wrap at words, characters or not at all, eight rotations, margins, tabs, size 0 (the largest size that fits), `measure()`, and an optional `text_layout_cache` (kerning pairs included).
+- `draw::fast_text` (one color, whole pixels, clipped to its rectangle) and `draw::text` (any paint, transform and clip; the paint runs across the string).
+
+**htcw_io.** Fixes sent to the user as a zip, to be 2.0.1: `const_buffer_stream` reads ordinary memory only (it read every buffer as flash on Arduino AVR and ESP8266, so RAM came out as garbage); a new `io::progmem_stream` with 32-bit sizes and far addresses (`IO_PROGMEM_ADDRESS`); UTF-8 from U+8000 up on 16-bit `int`. gfx builds and passes against it. Once it's released: move `GIT_TAG` in `gfx/CMakeLists.txt` (and `gfx/library.json`), and consider making `gfx::progmem_stream` an alias (gfx's own counts emulated reads for the tests).
+
+**Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `-m32`, ASan/UBSan (with 400 damaged font files), gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` (no warnings from gfx), seven AVR programs, both benches build. Not checked: MSVC, xtensa, hardware, PlatformIO. The AVR paint program has 356 bytes of flash left: put new paint checks in another program.
+
 ## Next steps
 
-0. **Fonts:** get the user's answers to Session 16's questions first.
+0. **TTF/OTF** (`vector_font`): the decoder as an edge source per glyph, flattened with `draw::flatten` into the draw cache or an `edge_list`; `render()` for `fast_text` and the glyph cache; kerning (the layout already passes pairs). Ask first: does `draw::text` with a vector font always rasterize outlines, or use cached glyphs when nothing is transformed?
+   - Bench cases for text (gfx2 `draw::text` against `fast_text`, cached and not) aren't written.
+   - If wanted: PE .fon files; a vertical (top to bottom) layout; clipping `draw::text` to its rectangle.
 1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
 2. **Dithering and drop shadows** (designs in the plan; open questions there: AA versus threshold by default, how a dithered copy is spelled, whether the named draws take a `shadow_style`).
 3. **Paint perf:** device runs of the paint cases, the focal radial above all (session 16 made it about 12x faster on desktop; the Core2 and S3 numbers predate it), and the first Teensy 4.1 run (`gfx2-teensy41`, `gfx3-teensy41`). The plain radial is 0.98x the canvas on the Core2, 0.54x on desktop. If the focal radial still loses on devices: entry tracking (as the plain radial does, testing t against an entry's bound with A t^2 - 2 B t + C instead of taking a root) is the next step.
-4. **Fonts (phase 8):** icons are done (session 15); glyphs draw through `helpers::icon_draw` (a color, untransformed: `fast_icon_impl` with a rotation). Talk the font decoders and the glyph cache through with the user first (`gfx_font.hpp`, `gfx_text.hpp` are their proposals). Open: does `draw::fast_text` take a `rotation` or carry it in the layout; the glyph cache's allocator (the plan's sub-allocator note).
+4. **Icons and text:**
    - Icon follow-ups if wanted: bench cases in `bench/` (gfx2 `draw::icon` vs `fast_icon` at 8/4/1 bits); a mono/gray4 destination fast path (the `blend_tag` TODO); `draw::icon` taking a rotation without a matrix.
 5. **Espmon on gfx3 + new UIX** (unchanged from before): port the graph and bar controls, then measure the whole frame on a device.
 6. **Possible rasterizer perf work:** small shapes' per-call setup (short line, r8 circle, the 24x24 gradient rectangle); the per-row divides in `row()` on M0.
@@ -890,8 +908,8 @@ When convenient, not blocking:
 - **Perf leftovers:** the ellipse outline and the 100x75 quarter arc (0.85x on desktop: `solid_writer`'s per-run overhead and the row loop; a midpoint-style outline would be the next step), and the Core2's `aa+cache` being slower than `aa` for the star (5.18 vs 4.09 ms in session 7: the heap cache is probably in PSRAM there).
 - **AVR flash (session 17):** the first AVR program has 7.1 KB left (its shape-clip checks moved to the matrix program), the paint program 2.8 KB. New features go in new AVR programs, as sessions 7c-9 did.
 - **gfx 2.x:** the fixes in `gfx2/` (the EGA PROGMEM read, running out of memory) aren't in the published library; `gfx2/CHANGES.md` lists them if a 2.11.10 is wanted.
-- **htcw_io, when it's open for changes:** see the plan's "Notes for htcw_io" (64 KB limits in `const_buffer_stream`, move `progmem_stream` there, move text encoding there when fonts land).
-- **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC. const_buffer_stream bug is still in there. need to fix it on revision. otherwise some bugfixes and text_encoding was moved there for 2.0.0. htcw_ml has been updated as well.
+- **htcw_io:** release 2.0.1 from the session 18 zip, then move gfx to it. `gfx_encoding.hpp` (the code pages) could move there too.
+- **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC. (htcw_io: see Session 18.) htcw_ml has been updated as well.
 
 ## draw::copy (session 3, round 5)
 
@@ -922,6 +940,7 @@ When convenient, not blocking:
 ## Gotchas
 
 - **MSVC compiles both branches of an `if constexpr`** in a non-template member of a class template. Guard type-dependent code with `if constexpr` inside the function body, or use always-valid indices.
+- **MSVC C4101 on `$S3`:** a temporary MSVC makes for a bit-field aggregate built from a runtime value inside another initializer. Build it in a function.
 - **MSVC C4702:** code after an `if constexpr` branch that always returns is "unreachable" in that instantiation. Put it in an `else`, or end with one shared return.
 - **`fx_mul<Frac, uint32_t>` is a 64-bit multiply.** Use `fx_mul_narrow` when the product fits. Check hot paths with `arm-none-eabi-g++ -mcpu=cortex-m0 -Os -S` and grep for `__aeabi_lmul` / `uldivmod`.
 - **Fold expressions:** don't pass a runtime counter (`i++`) to a constexpr helper; `-Os` won't fold it. Count a local down instead.
@@ -937,6 +956,7 @@ When convenient, not blocking:
 - **gcc 7 (AVR) rejects inline asm in any constexpr function body,** even in a discarded `if constexpr` branch. pgmspace reads are asm, so they live in non-constexpr helpers.
 - **Functions behind `GFX_TABLE_CONSTEXPR` must stay `inline`** when they lose `constexpr`, or a second source file breaks the link.
 - **Test the PROGMEM paths with `-DGFX3_TEST_PROGMEM_EMULATE=ON`** (its own build folder). In a normal desktop build the progmem types are the plain ones. For real AVR code, run `test_avr/run.sh` (needs gcc-avr, avr-libc, simavr).
+- **`GFX_TABLE_AT` and `GFX_PROGMEM_ADDRESS` need the table's own name.** Through a pointer parameter they read the pointer. The emulated build catches it.
 - **Don't put PROGMEM on inline variables.** Define flash tables once in a .cpp.
 - **On AVR, `size_t` and `ptrdiff_t` are 16 bits.** Anything that counts pixels or bits, or measures iterator distance, uses `index_t` / `index_diff_t`. Also the AVR tests are overrunning flash and the tests may need to be split into multiple builds/runs/firmwares
 - **Big generators templated on their sink multiply in flash.** Each sink type (the cells, the counting pass, a transform's mapper, a clip) instantiates its own copy. The stroke emitter was about 20 KB per copy on AVR. Type-erase the sink (`stroke_sink`, `stroke_pen_ref`) when the per-edge work dwarfs an indirect call.

@@ -501,8 +501,9 @@ enum struct rotation : uint8_t {
 constexpr bool rotation_swaps_axes(rotation r) { return (uint8_t(r) & 1) != 0; }
 
 enum struct resample_mode {
-    /// @brief Do not resample
-    none = 0, // TODO: this might? not be valid everywhere, and the current code that uses this does not handle it yet. check over any code that uses resample_mode to make sure it handles "none". with font_decoders this gets the nearest native font size
+    /// @brief Do not resample: a raster_font draws its nearest size as it is.
+    /// (Textures and icons treat it as bilinear.)
+    none = 0,
     /// @brief Nearest when the placement moves by whole pixels, bilinear when
     /// shrinking, bicubic when enlarging.
     automatic,

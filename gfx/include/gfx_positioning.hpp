@@ -10,6 +10,7 @@
 /// Paths are views over caller storage and never copy their points, so every
 /// path operation is in place and exists only in its `_in_place` form.
 #include "gfx_core.hpp"
+#include "gfx_math.hpp"
 
 namespace gfx {
 namespace helpers {
@@ -43,6 +44,59 @@ struct pos_limits<float, true> {
 }  // namespace helpers
 
 namespace helpers {
+template <typename T, int Frac>
+struct pos_limits<math::fixed<T, Frac>, true> {
+    static constexpr bool is_signed = true;
+    static constexpr math::fixed<T, Frac> max = math::fixed<T, Frac>::from_raw(pos_limits<T>::max);
+    static constexpr math::fixed<T, Frac> min = math::fixed<T, Frac>::from_raw(pos_limits<T>::min);
+};
+template <typename T, typename = void>
+struct is_integer_like { static constexpr bool value = false; };
+template <typename T>
+struct is_integer_like<T, enable_if_t<(T(1) / T(2) == T(0))>> { static constexpr bool value = true; };
+// What the positioning types need of a coordinate type, for the plain types
+// and for math::fixed: the signed form, the value an integer (the raw value)
+// for exact products, conversions between types (a fixed value rounds to an
+// integer) and float.
+template <typename T>
+struct pos_traits {
+    using signed_type = bits::signedx<T>;
+    static constexpr T raw(T v) { return v; }
+    static constexpr size_t whole(T v) { return size_t(v); }
+    template <typename U>
+    static constexpr U to(T v) { return U(v); }
+#ifndef GFX_NO_FLOATING_POINT
+    static constexpr float real(T v) { return float(v); }
+#endif
+};
+template <typename T, int Frac>
+struct pos_traits<math::fixed<T, Frac>> {
+    static_assert(T(-1) < T(0), "Fixed-point coordinates must be signed");
+    using signed_type = math::fixed<T, Frac>;
+    static constexpr T raw(signed_type v) { return v.raw; }
+    static constexpr size_t whole(signed_type v) { return size_t(v.round()); }
+    template <typename U>
+    static constexpr U to(signed_type v) {
+#ifndef GFX_NO_FLOATING_POINT
+        if constexpr (is_floating_v<U>) {
+            return U(v.to_float());
+        } else
+#endif
+            if constexpr (is_integer_like<U>::value) {
+            return U(v.round());
+        } else {
+            return U(v);
+        }
+    }
+#ifndef GFX_NO_FLOATING_POINT
+    static constexpr float real(signed_type v) { return v.to_float(); }
+#endif
+};
+template <typename U, typename T>
+constexpr U pos_to(T v) { return pos_traits<T>::template to<U>(v); }
+}  // namespace helpers
+
+namespace helpers {
 // wide enough for products of two coordinate differences
 template <typename T>
 using pos_wide_t = conditional_t<is_floating_v<T>, T, conditional_t<(sizeof(T) <= 2), int32_t, int64_t>>;
@@ -60,7 +114,7 @@ struct pointx final {
     /// @brief The coordinate type.
     using value_type = T;
     /// @brief The signed counterpart of the coordinate type, used for offsets.
-    using signed_type = bits::signedx<value_type>;
+    using signed_type = typename helpers::pos_traits<value_type>::signed_type;
     /// @brief The x coordinate.
     T x;
     /// @brief The y coordinate.
@@ -75,7 +129,7 @@ struct pointx final {
     /// `(spoint16)pt`, `(pointf)pt`). Values out of range wrap or truncate.
     /// @return the converted point
     template <typename U>
-    constexpr explicit operator pointx<U>() const { return pointx<U>(U(x), U(y)); }
+    constexpr explicit operator pointx<U>() const { return pointx<U>(helpers::pos_to<U>(x), helpers::pos_to<U>(y)); }
     /// @brief True if both coordinates are equal.
     /// @param rhs the other operand
     /// @return true if both coordinates are equal
@@ -136,7 +190,7 @@ struct sizex final {
     /// @brief The value type.
     using value_type = T;
     /// @brief The signed counterpart of the value type, used for adjustments.
-    using signed_type = bits::signedx<value_type>;
+    using signed_type = typename helpers::pos_traits<value_type>::signed_type;
     /// @brief The width.
     T width;
     /// @brief The height.
@@ -180,11 +234,11 @@ struct sizex final {
     /// @brief Converts to a size with another value type. Values out of range wrap or truncate.
     /// @return the converted size
     template <typename U>
-    constexpr explicit operator sizex<U>() const { return sizex<U>(U(width), U(height)); }
+    constexpr explicit operator sizex<U>() const { return sizex<U>(helpers::pos_to<U>(width), helpers::pos_to<U>(height)); }
 #ifndef GFX_NO_FLOATING_POINT
     /// @brief The width divided by the height.
     /// @return the width divided by the height
-    constexpr float aspect_ratio() const { return (float)width / (float)height; }
+    constexpr float aspect_ratio() const { return helpers::pos_traits<T>::real(width) / helpers::pos_traits<T>::real(height); }
 #endif
     /// @brief True if width and height are equal.
     /// @param rhs the other operand
@@ -196,7 +250,7 @@ struct sizex final {
     constexpr bool operator!=(const sizex& rhs) const { return !(*this == rhs); }
     /// @brief width * height.
     /// @return the area
-    constexpr size_t area() const { return size_t(width) * size_t(height); }
+    constexpr size_t area() const { return helpers::pos_traits<T>::whole(width) * helpers::pos_traits<T>::whole(height); }
 
     /// @brief The size with both values at the type's minimum.
     static const sizex min_;
@@ -238,7 +292,7 @@ struct rectx final {
     /// @brief The coordinate type.
     using value_type = T;
     /// @brief The signed counterpart of the coordinate type, used for offsets.
-    using signed_type = bits::signedx<value_type>;
+    using signed_type = typename helpers::pos_traits<value_type>::signed_type;
     /// @brief The first corner's x.
     T x1;
     /// @brief The first corner's y.
@@ -259,7 +313,7 @@ struct rectx final {
     /// @param location the top left corner
     /// @param size the size
     constexpr rectx(pointx<T> location, sizex<T> size)
-        : x1(location.x), y1(location.y), x2(T(location.x + size.width - 1)), y2(T(location.y + size.height - 1)) {}
+        : x1(location.x), y1(location.y), x2(T(location.x + size.width - T(1))), y2(T(location.y + size.height - T(1))) {}
     /// @brief Constructs a rectangle from two inclusive corner points.
     /// @param point1 one corner
     /// @param point2 the opposite corner
@@ -269,7 +323,7 @@ struct rectx final {
     /// @param center the center
     /// @param distance half the square's side
     constexpr rectx(pointx<T> center, T distance)
-        : x1(T(center.x - distance)), y1(T(center.y - distance)), x2(T(center.x + distance - 1)), y2(T(center.y + distance - 1)) {}
+        : x1(T(center.x - distance)), y1(T(center.y - distance)), x2(T(center.x + distance - T(1))), y2(T(center.y + distance - T(1))) {}
 
     /// @brief True if all four coordinates are equal.
     /// @param rhs the other operand
@@ -294,10 +348,10 @@ struct rectx final {
     constexpr T bottom() const { return (y1 > y2) ? y1 : y2; }
     /// @brief The width, counting both edges.
     /// @return the width, counting both edges
-    constexpr T width() const { return x2 >= x1 ? T(x2 - x1 + 1) : T(x1 - x2 + 1); }
+    constexpr T width() const { return x2 >= x1 ? T(x2 - x1 + T(1)) : T(x1 - x2 + T(1)); }
     /// @brief The height, counting both edges.
     /// @return the height, counting both edges
-    constexpr T height() const { return y2 >= y1 ? T(y2 - y1 + 1) : T(y1 - y2 + 1); }
+    constexpr T height() const { return y2 >= y1 ? T(y2 - y1 + T(1)) : T(y1 - y2 + T(1)); }
     /// @brief The corner (x1,y1).
     /// @return the corner (x1,y1)
     constexpr pointx<T> point1() const { return pointx<T>(x1, y1); }
@@ -324,7 +378,7 @@ struct rectx final {
     constexpr sizex<T> dimensions() const { return sizex<T>(width(), height()); }
     /// @brief width() * height().
     /// @return the area
-    constexpr size_t area() const { return size_t(width()) * size_t(height()); }
+    constexpr size_t area() const { return helpers::pos_traits<T>::whole(width()) * helpers::pos_traits<T>::whole(height()); }
     /// @brief The step (+1 or -1) that moves x1 toward x2.
     /// @return the step (+1 or -1) that moves x1 toward x2
     constexpr signed_type delta_x() const { return x2 >= x1 ? signed_type(1) : signed_type(-1); }
@@ -334,7 +388,7 @@ struct rectx final {
 #ifndef GFX_NO_FLOATING_POINT
     /// @brief The width divided by the height.
     /// @return the width divided by the height
-    constexpr float aspect_ratio() const { return (float)width() / (float)height(); }
+    constexpr float aspect_ratio() const { return helpers::pos_traits<T>::real(width()) / helpers::pos_traits<T>::real(height()); }
 #endif
 
     /// @brief True if pt lies inside or on the edge of the rectangle.
@@ -413,14 +467,14 @@ struct rectx final {
     /// @param bounds the bounding rectangle
     /// @return *this
     constexpr type& center_horizontal_in_place(const rectx& bounds) {
-        offset_in_place(signed_type(bounds.left() - left() + (bounds.width() - width()) / 2), 0);
+        offset_in_place(signed_type(bounds.left() - left() + (bounds.width() - width()) / 2), signed_type(0));
         return *this;
     }
     /// @brief Moves the rectangle vertically so it is centered within bounds.
     /// @param bounds the bounding rectangle
     /// @return *this
     constexpr type& center_vertical_in_place(const rectx& bounds) {
-        offset_in_place(0, signed_type(bounds.top() - top() + (bounds.height() - height()) / 2));
+        offset_in_place(signed_type(0), signed_type(bounds.top() - top() + (bounds.height() - height()) / 2));
         return *this;
     }
     /// @brief Moves the rectangle so it is centered within bounds.
@@ -455,8 +509,8 @@ struct rectx final {
     /// @return *this
     constexpr type& clamp_top_left_to_at_least_zero_in_place() {
         normalize_in_place();
-        if constexpr (bits::num_metrics<T>::is_signed) {
-            offset_in_place(x1 < 0 ? signed_type(-x1) : signed_type(0), y1 < 0 ? signed_type(-y1) : signed_type(0));
+        if constexpr (helpers::pos_limits<T>::is_signed) {
+            offset_in_place(x1 < T(0) ? signed_type(-x1) : signed_type(0), y1 < T(0) ? signed_type(-y1) : signed_type(0));
         }
         return *this;
     }
@@ -529,21 +583,21 @@ struct rectx final {
         if (0 == out_count || !intersects(split_rect)) return 0;
         size_t result = 0;
         if (split_rect.top() > top()) {
-            out_rects[result++] = rectx(left(), top(), right(), T(split_rect.top() - 1));
+            out_rects[result++] = rectx(left(), top(), right(), T(split_rect.top() - T(1)));
             if (result == out_count) return result;
         }
         const T mid_top = split_rect.top() > top() ? split_rect.top() : top();
         const T mid_bottom = split_rect.bottom() < bottom() ? split_rect.bottom() : bottom();
         if (split_rect.left() > left()) {
-            out_rects[result++] = rectx(left(), mid_top, T(split_rect.left() - 1), mid_bottom);
+            out_rects[result++] = rectx(left(), mid_top, T(split_rect.left() - T(1)), mid_bottom);
             if (result == out_count) return result;
         }
         if (split_rect.right() < right()) {
-            out_rects[result++] = rectx(T(split_rect.right() + 1), mid_top, right(), mid_bottom);
+            out_rects[result++] = rectx(T(split_rect.right() + T(1)), mid_top, right(), mid_bottom);
             if (result == out_count) return result;
         }
         if (split_rect.bottom() < bottom()) {
-            out_rects[result++] = rectx(left(), T(split_rect.bottom() + 1), right(), bottom());
+            out_rects[result++] = rectx(left(), T(split_rect.bottom() + T(1)), right(), bottom());
         }
         return result;
     }
@@ -556,12 +610,12 @@ struct rectx final {
     /// @brief Converts to a rectangle with another coordinate type. Values out of range wrap or truncate.
     /// @return the converted rectangle
     template <typename U>
-    constexpr explicit operator rectx<U>() const { return rectx<U>(U(x1), U(y1), U(x2), U(y2)); }
+    constexpr explicit operator rectx<U>() const { return rectx<U>(helpers::pos_to<U>(x1), helpers::pos_to<U>(y1), helpers::pos_to<U>(x2), helpers::pos_to<U>(y2)); }
 };
 
 template <typename T>
 constexpr rectx<T> sizex<T>::bounds() const {
-    return rectx<T>(pointx<T>(0, 0), *this);
+    return rectx<T>(pointx<T>(T(0), T(0)), *this);
 }
 
 namespace helpers {
@@ -598,7 +652,7 @@ struct basic_path final : helpers::path_view_t<PointT, Space> {
     /// @brief The coordinate type.
     using value_type = typename point_type::value_type;
     /// @brief The signed counterpart of the coordinate type, used for offsets.
-    using signed_type = bits::signedx<value_type>;
+    using signed_type = typename helpers::pos_traits<value_type>::signed_type;
     /// @brief True for a read-only view.
     static constexpr bool is_const_path = helpers::is_const_v<PointT>;
 
@@ -632,7 +686,7 @@ struct basic_path final : helpers::path_view_t<PointT, Space> {
     /// @brief The smallest normalized rectangle containing every point; (0,0,0,0) when empty.
     /// @return the smallest normalized rectangle containing every point; (0,0,0,0) when empty
     constexpr rectx<value_type> bounds() const {
-        if (0 == this->size()) return rectx<value_type>(0, 0, 0, 0);
+        if (0 == this->size()) return rectx<value_type>();
         const point_type first = (*this)[0];
         rectx<value_type> result(first, first);
         for (size_t i = 1; i < this->size(); ++i) {
@@ -647,7 +701,7 @@ struct basic_path final : helpers::path_view_t<PointT, Space> {
     /// @brief The size of bounds(); 0x0 when empty.
     /// @return the size of bounds(); 0x0 when empty
     constexpr sizex<value_type> dimensions() const {
-        return 0 == this->size() ? sizex<value_type>(0, 0) : bounds().dimensions();
+        return 0 == this->size() ? sizex<value_type>() : bounds().dimensions();
     }
     /// @brief Tests a point against the path.
     /// @param location the point to test
@@ -656,6 +710,7 @@ struct basic_path final : helpers::path_view_t<PointT, Space> {
     /// @return true if location is on a vertex or edge, or inside when polygon is true
     constexpr bool intersects(point_type location, bool polygon = false) const {
         using w = helpers::pos_wide_t<value_type>;
+        using tr = helpers::pos_traits<value_type>;
         if (0 == this->size()) return false;
         size_t j = this->size() - 1;
         bool inside = false;
@@ -664,7 +719,7 @@ struct basic_path final : helpers::path_view_t<PointT, Space> {
             const point_type pj = (*this)[j];
             if (location.x == pi.x && location.y == pi.y) return true;
             if ((pi.y > location.y) != (pj.y > location.y)) {
-                const w cross = (w(location.x) - w(pi.x)) * (w(pj.y) - w(pi.y)) - (w(pj.x) - w(pi.x)) * (w(location.y) - w(pi.y));
+                const w cross = (w(tr::raw(location.x)) - w(tr::raw(pi.x))) * (w(tr::raw(pj.y)) - w(tr::raw(pi.y))) - (w(tr::raw(pj.x)) - w(tr::raw(pi.x))) * (w(tr::raw(location.y)) - w(tr::raw(pi.y)));
                 if (cross == 0) return true;
                 if ((cross < 0) != (pj.y < pi.y)) inside = !inside;
             }
@@ -697,8 +752,8 @@ struct basic_path final : helpers::path_view_t<PointT, Space> {
     template <typename P = PointT, typename = helpers::enable_if_t<!helpers::is_const_v<P>>>
     constexpr basic_path& scale_in_place(float sx, float sy) {
         for (size_t i = 0; i < this->size(); ++i) {
-            (*this)[i].x = value_type((*this)[i].x * sx);
-            (*this)[i].y = value_type((*this)[i].y * sy);
+            (*this)[i].x = helpers::pos_to<value_type>(helpers::pos_traits<value_type>::real((*this)[i].x) * sx);
+            (*this)[i].y = helpers::pos_to<value_type>(helpers::pos_traits<value_type>::real((*this)[i].y) * sy);
         }
         return *this;
     }
@@ -793,6 +848,238 @@ using progmem_pathf = progmem_pathx<float>;
 #endif
 
 /// @cond
+/// @brief A point in fixed24_8.
+using pointfx = pointx<fixed24_8>;
+/// @brief A size in fixed24_8.
+using sizefx = sizex<fixed24_8>;
+/// @brief A rectangle in fixed24_8.
+using rectfx = rectx<fixed24_8>;
+/// @brief A path of fixed24_8 points.
+using pathfx = pathx<fixed24_8>;
+/// @brief A read-only path of fixed24_8 points.
+using const_pathfx = const_pathx<fixed24_8>;
+/// @brief A read-only path of fixed24_8 points in PROGMEM.
+using progmem_pathfx = progmem_pathx<fixed24_8>;
+
+struct coord_point;
+namespace helpers {
+// the pixel a 24.8 coordinate lies in, saturated to int16_t
+constexpr int16_t coord_pixel(int32_t raw) {
+    raw >>= 8;
+    return int16_t(raw < -32768 ? -32768 : raw > 32767 ? 32767 : raw);
+}
+// a point of any coordinate type, and one that can only be whole pixels
+template <typename T>
+struct point_traits {
+    static constexpr bool value = false, whole = false;
+};
+template <typename T>
+struct point_traits<pointx<T>> {
+    static constexpr bool value = true, whole = is_integer_like<T>::value;
+};
+template <>
+struct point_traits<coord_point> {
+    static constexpr bool value = true, whole = false;
+};
+template <typename T>
+constexpr bool is_point_v = point_traits<T>::value;
+template <typename T>
+constexpr bool is_whole_point_v = point_traits<T>::whole;
+}  // namespace helpers
+
+/// @brief A point as the anti-aliased draws take it, in 24.8. It converts
+/// implicitly from a point of any coordinate type.
+struct coord_point final {
+    /// @brief The x coordinate.
+    coord x;
+    /// @brief The y coordinate.
+    coord y;
+    /// @brief The origin.
+    constexpr coord_point() : x(), y() {}
+    /// @brief A point from its coordinates.
+    /// @param x_ the x coordinate
+    /// @param y_ the y coordinate
+    constexpr coord_point(coord x_, coord y_) : x(x_), y(y_) {}
+    /// @brief A point of any coordinate type.
+    /// @param point the point
+    template <typename T>
+    constexpr coord_point(const pointx<T>& point) : x(point.x), y(point.y) {}
+};
+
+/// @brief A point in 16.16, as gradients, textures and matrices take it. It
+/// converts implicitly from a point of any coordinate type.
+struct scalar_point final {
+    /// @brief The x coordinate.
+    scalar x;
+    /// @brief The y coordinate.
+    scalar y;
+    /// @brief The origin.
+    constexpr scalar_point() : x(), y() {}
+    /// @brief A point from its coordinates.
+    /// @param x_ the x coordinate
+    /// @param y_ the y coordinate
+    constexpr scalar_point(scalar x_, scalar y_) : x(x_), y(y_) {}
+    /// @brief A point of any coordinate type.
+    /// @param point the point
+    template <typename T>
+    constexpr scalar_point(const pointx<T>& point) : x(point.x), y(point.y) {}
+};
+
+/// @brief A rectangle as the anti-aliased draws take it, in 24.8. It converts
+/// implicitly from a rectangle of any coordinate type (srect16, rect16,
+/// rectfx, rectf).
+///
+/// The one rule for every coordinate type is the integer one: (x1, y1) and
+/// (x2, y2) are pixels, both inside the rectangle, so a fill reaches x2 + 1
+/// and a stroke's center line runs half a pixel in, through pixel centers. A
+/// whole number draws the same whatever its type, and a fraction moves the
+/// edge by that much. gfx::geometry is the other kind: it uses coordinates
+/// exactly as given, as SVG does.
+struct coord_rect final {
+    /// @brief The first x coordinate.
+    coord x1;
+    /// @brief The first y coordinate.
+    coord y1;
+    /// @brief The second x coordinate.
+    coord x2;
+    /// @brief The second y coordinate.
+    coord y2;
+    /// @brief The pixel at the origin.
+    constexpr coord_rect() : x1(), y1(), x2(), y2() {}
+    /// @brief A rectangle from its corners.
+    /// @param x1_ the first x coordinate
+    /// @param y1_ the first y coordinate
+    /// @param x2_ the second x coordinate
+    /// @param y2_ the second y coordinate
+    constexpr coord_rect(coord x1_, coord y1_, coord x2_, coord y2_) : x1(x1_), y1(y1_), x2(x2_), y2(y2_) {}
+    /// @brief A rectangle of any coordinate type.
+    /// @param rect the rectangle
+    template <typename T>
+    constexpr coord_rect(const rectx<T>& rect) : x1(rect.x1), y1(rect.y1), x2(rect.x2), y2(rect.y2) {}
+    /// @brief This with its corners in order.
+    /// @return this with x1 <= x2 and y1 <= y2
+    [[nodiscard]] constexpr coord_rect normalize() const {
+        const bool h = x1.raw > x2.raw, v = y1.raw > y2.raw;
+        return coord_rect(h ? x2 : x1, v ? y2 : y1, h ? x1 : x2, v ? y1 : y2);
+    }
+    /// @brief The pixels the rectangle touches.
+    /// @return the smallest whole-pixel rectangle around this, corners in order
+    constexpr srect16 pixels() const {
+        const coord_rect r = normalize();
+        return srect16(helpers::coord_pixel(r.x1.raw), helpers::coord_pixel(r.y1.raw), helpers::coord_pixel(r.x2.raw + 255), helpers::coord_pixel(r.y2.raw + 255));
+    }
+};
+
+/// @brief Corner radii as the anti-aliased draws take them, in 24.8. It
+/// converts implicitly from one radius (an integer, a math::fixed or a float)
+/// or a size of any coordinate type (horizontal and vertical).
+struct corner_radii final {
+    /// @brief The horizontal radius.
+    coord x;
+    /// @brief The vertical radius.
+    coord y;
+    /// @brief Square corners.
+    constexpr corner_radii() : x(), y() {}
+    /// @brief One radius both ways.
+    /// @param radius the radius in pixels
+    template <typename T, typename = decltype(coord(T()))>
+    constexpr corner_radii(T radius) : x(radius), y(radius) {}
+    /// @brief A horizontal and a vertical radius.
+    /// @param horizontal the horizontal radius in pixels
+    /// @param vertical the vertical radius in pixels
+    constexpr corner_radii(coord horizontal, coord vertical) : x(horizontal), y(vertical) {}
+    /// @brief A size of any coordinate type.
+    /// @param radii the horizontal and vertical radii
+    template <typename T>
+    constexpr corner_radii(const sizex<T>& radii) : x(radii.width), y(radii.height) {}
+};
+
+/// @brief A read-only path as the anti-aliased draws take it: a view of a
+/// caller's points of any coordinate type, in RAM or PROGMEM, read as 24.8.
+/// It converts implicitly from any path and from an array of points. The
+/// points aren't copied, and must outlive it.
+class coord_path final {
+    using reader = coord_point (*)(progmem_address, size_t);
+    progmem_address m_points;
+    size_t m_size;
+    // reads one point. A pointer rather than a type parameter, so every path
+    // type shares one copy of the draws' code (and only the types a program
+    // uses link their conversions: no float code without float paths).
+    reader m_read;
+
+    template <typename PointT, memory_space Space>
+    static progmem_address address(const basic_path<PointT, Space>& path) {
+        if constexpr (Space == memory_space::ram) {
+            return progmem_address(static_cast<const void*>(path.data()));
+        } else {
+            return path.progmem_data();
+        }
+    }
+    template <typename PointT, memory_space Space>
+    static coord_point read(progmem_address points, size_t index) {
+        using P = helpers::remove_const_t<PointT>;
+        if constexpr (Space == memory_space::ram) {
+            return coord_point(static_cast<const P*>(points.pointer())[index]);
+        } else {
+            return coord_point(helpers::progmem_load<P>(points + index_t(index) * index_t(sizeof(P))));
+        }
+    }
+
+   public:
+    /// @brief An empty path.
+    constexpr coord_path() : m_points(), m_size(0), m_read(nullptr) {}
+    /// @brief A view of a path.
+    /// @param path the path (its points must outlive this)
+    template <typename PointT, memory_space Space>
+    coord_path(const basic_path<PointT, Space>& path) : m_points(address(path)), m_size(path.size()), m_read(&read<PointT, Space>) {}
+    /// @brief A view of an array of points.
+    /// @param points the points (they must outlive this)
+    template <typename T, size_t N>
+    coord_path(const pointx<T> (&points)[N]) : m_points(static_cast<const void*>(points)), m_size(N), m_read(&read<const pointx<T>, memory_space::ram>) {}
+    /// @brief How many points there are.
+    /// @return the number of points
+    constexpr size_t size() const { return m_size; }
+    /// @brief One point.
+    /// @param index which point (below size())
+    /// @return the point
+    coord_point operator[](size_t index) const { return m_read(m_points, index); }
+    /// @brief The points' extent.
+    /// @param out receives the smallest rectangle around the points
+    /// @return false when there are none
+    bool bounds(coord_rect* out) const {
+        if (m_size == 0) return false;
+        coord_point p = (*this)[0];
+        coord_rect r(p.x, p.y, p.x, p.y);
+        for (size_t i = 1; i < m_size; ++i) {
+            p = (*this)[i];
+            if (p.x.raw < r.x1.raw) r.x1 = p.x;
+            if (p.x.raw > r.x2.raw) r.x2 = p.x;
+            if (p.y.raw < r.y1.raw) r.y1 = p.y;
+            if (p.y.raw > r.y2.raw) r.y2 = p.y;
+        }
+        *out = r;
+        return true;
+    }
+};
+
+namespace helpers {
+template <typename T>
+struct path_traits {
+    static constexpr bool value = false;
+};
+template <typename PointT, memory_space Space>
+struct path_traits<basic_path<PointT, Space>> {
+    static constexpr bool value = true;
+};
+template <>
+struct path_traits<coord_path> {
+    static constexpr bool value = true;
+};
+// a path of points (which the draws take as a polygon or a polyline)
+template <typename T>
+constexpr bool is_path_v = path_traits<T>::value;
+}  // namespace helpers
+
 // The constants for gfx's coordinate types, specialized so clang folds them
 // in constant expressions too (see pointx).
 template <>

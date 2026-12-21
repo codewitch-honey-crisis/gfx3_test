@@ -54,3 +54,10 @@ avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS 
 avr-size "$out/avr_test_icon.elf"
 simavr -m atmega1284 -f 16000000 "$out/avr_test_icon.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log_icon.txt"
 grep -q ' 0 failed' "$out/log_icon.txt"
+# the font checks: a program of their own too
+avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS \
+    -I"$root/gfx/include" -I"$deps/htcw_io-src/src" -I"$deps/htcw_bits-src" \
+    "$here/avr_test_font.cpp" "$root/gfx/source/"*.cpp "$deps/htcw_io-src/src/source/io_text_encoding.cpp" -o "$out/avr_test_font.elf"
+avr-size "$out/avr_test_font.elf"
+simavr -m atmega1284 -f 16000000 "$out/avr_test_font.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log_font.txt"
+grep -q ' 0 failed' "$out/log_font.txt"

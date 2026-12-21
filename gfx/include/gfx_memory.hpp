@@ -289,6 +289,13 @@ class chunked_arena_allocator final {
     // the chunk holding the most recent block when it's alone there: m_current
     // when nothing was allocated after it
     chunk* lone_chunk_of_last() const { return (m_last_alone && m_last.ptr != nullptr) ? m_current : nullptr; }
+    // (a function, since MSVC warns (C4101) about the temporary it makes for a
+    // bit-field aggregate with a runtime value inside the constructor's initializer)
+    static allocator_caps caps_over(const allocator& backing) {
+        allocator_caps c{false, true, false, true, false, false};
+        c.fixed_size = backing.caps.fixed_size;
+        return c;
+    }
 
    public:
     /// @brief Constructs an arena that takes chunks of at least chunk_size bytes from
@@ -299,7 +306,7 @@ class chunked_arena_allocator final {
     /// @param first_size the size of first_buffer
     chunked_arena_allocator(allocator& backing, size_t chunk_size = 4096, void* first_buffer = nullptr, size_t first_size = 0)
         : m_backing(&backing), m_chunk_size(chunk_size), m_current(nullptr), m_top(nullptr), m_last{nullptr, 0}, m_last_alone(false), m_used(0),
-          m_high_water(0), m_chunk_count(0), m_alloc{do_allocate, do_reallocate, do_deallocate, this, allocator_caps{false, true, false, true, backing.caps.fixed_size, false}} {
+          m_high_water(0), m_chunk_count(0), m_alloc{do_allocate, do_reallocate, do_deallocate, this, caps_over(backing)} {
         // the caller's buffer becomes the first chunk, header and all
         const uintptr_t p = first_buffer ? math::align_up(uintptr_t(first_buffer), max_align) : 0;
         if (p != 0 && first_size > header_size + (p - uintptr_t(first_buffer))) {

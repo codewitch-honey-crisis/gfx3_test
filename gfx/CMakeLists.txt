@@ -7,15 +7,20 @@ include(FetchContent)
 # htcw_io brings in htcw_bits (1.4.7) on its own
 FetchContent_Declare(htcw_io
     GIT_REPOSITORY https://github.com/codewitch-honey-crisis/htcw_io.git
-    GIT_TAG 2.0.0
+    GIT_TAG 2.0.1
     GIT_SHALLOW ON
-    FIND_PACKAGE_ARGS 2.0.0
+    FIND_PACKAGE_ARGS 2.0.1
 )
 FetchContent_MakeAvailable(htcw_io)
 
 add_library(htcw_gfx STATIC
     source/gfx_core.cpp
     source/gfx_draw_cache.cpp
+    source/gfx_encoding.cpp
+    source/gfx_font.cpp
+    source/gfx_text.cpp
+    source/gfx_vlw_font.cpp
+    source/gfx_win_font.cpp
     # The headers, for the editor: VS Code's CMake Tools only tells IntelliSense
     # how to parse files that belong to a target. Unlisted, a header loses its
     # include path as soon as CMake has configured. They aren't compiled.
@@ -32,6 +37,9 @@ add_library(htcw_gfx STATIC
     include/gfx_draw_raster.hpp
     include/gfx_draw_shapes.hpp
     include/gfx_draw_stroke.hpp
+    include/gfx_draw_text.hpp
+    include/gfx_edges.hpp
+    include/gfx_encoding.hpp
     include/gfx_font.hpp
     include/gfx_geometry.hpp
     include/gfx_math.hpp
@@ -43,6 +51,8 @@ add_library(htcw_gfx STATIC
     include/gfx_surface.hpp
     include/gfx_target.hpp
     include/gfx_text.hpp
+    include/gfx_vlw_font.hpp
+    include/gfx_win_font.hpp
 )
 target_compile_features(htcw_gfx PUBLIC cxx_std_17)
 if(MSVC)
