@@ -1,7 +1,7 @@
 // ESP32 and ESP8266 bench runner for gfx2 and gfx3. The env's include path
-// decides which case list "bench_cases.hpp" is: ../src (gfx2-* envs) or
-// ../gfx3/src (gfx3-*). Prints the table as cases run, then the CSV rows for
-// ../collate.py.
+// decides which case list "bench_cases.hpp" is: ../bench/src (gfx2-* envs) or
+// ../bench/gfx3/src (gfx3-*). Prints the table as cases run, then the CSV rows for
+// ../bench/collate.py.
 #include <Arduino.h>
 #ifdef ESP8266
 #include <stdlib.h>

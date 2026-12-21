@@ -1,0 +1,542 @@
+diff --git a/.gitignore b/.gitignore
+index 368dd0a..9614992 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,5 +1,7 @@
+-/build
+-/build-*
+-/.vscode
+-/out
+-/scratch/build
+\ No newline at end of file
++# build folders in any project folder (tests/, scratch/, bench/)
++build/
++build-*/
++build_*/
++out/
++.vscode/
++!esp32/.vscode/
+diff --git a/HANDOFF.md b/HANDOFF.md
+index ccbce61..1974629 100644
+--- a/HANDOFF.md
++++ b/HANDOFF.md
+@@ -1,4 +1,4 @@
+-# gfx 3.0 handoff (2026-12-21, sessions 2-13)
++# gfx 3.0 handoff (2026-12-21, sessions 2-14)
+ 
+ ## NOTES from user after review.
+ 
+@@ -14,6 +14,8 @@ I need the scratch project CMake fixed so it works in VS Code with the cmake too
+ 
+ The user checks everything in before each clean session, so clone fresh. The plan doc (`gfx 3.0 plan.md`) is in gfx3_test: read it first, then this file. Comparisons and timings live in `bench/` (gfx_bench), never in the test program; see `bench/README.md`.
+ 
++**Layout (session 14):** the root has no CMakeLists.txt. Projects: `gfx/` (the library), `tests/` (the test program; its sources are `tests/src/`, which older sessions below call `src/`), `test_avr/`, `scratch/`, `bench/` (desktop bench) and `esp32/` (the device bench, formerly `bench/esp32/`).
++
+ Changes reach the user as a zip of the changed files at their repo paths, or as a git patch (plus the
+ command to apply it from the gfx3_test folder) when files are removed.
+ 
+@@ -21,9 +23,9 @@ command to apply it from the gfx3_test folder) when files are removed.
+ 
+ ```
+ git clone https://github.com/codewitch-honey-crisis/gfx3_test.git && cd gfx3_test
+-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && (cd build && ./gfx3_test)
+-cmake -S . -B build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build build_pgm -j && (cd build_pgm && ./gfx3_test)
+-test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr
++cmake -S tests -B tests/build -DCMAKE_BUILD_TYPE=Release && cmake --build tests/build -j && (cd tests/build && ./gfx3_test)
++cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build tests/build_pgm -j && (cd tests/build_pgm && ./gfx3_test)
++test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr; uses tests/build's fetched deps
+ ```
+ 
+ Expect 150 tests, 214,848 checks, 0 failures in the normal build (151 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 148 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `25 passed, 0 failed.`, `10 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.` and `14 passed, 0 failed.` from the AVR test (five programs) (`sh test_avr/run.sh` if the execute bit is lost).
+@@ -777,6 +779,13 @@ The focal radial (about 6 ms) and the plain radial are the open paint losses (se
+ 
+ **Checked:** release (150 tests, 214,848 checks), PROGMEM emulate (151), `GFX_NO_FLOATING_POINT` (148), ASan/UBSan, `-m32`, `GFX_STRICT`, gcc `-Wconversion -Wsign-conversion` and clang `-Wpedantic -Wconversion -Wsign-conversion` (no warnings from gfx headers), the five AVR programs (25/10/5/12/14), both bench programs, and the gfx3 bench under `GFX_NO_FLOATING_POINT` (it had stopped building: a `0.5f` stop offset in `bench_cases.hpp`, now fixed point). Not built with MSVC, xtensa, or the Cortex-M0 probe (the new code is 32-bit integer math: the in-place filters, the snap test, the clip plumbing).
+ 
++## Session 14: create_bitmap allocators, scratch CMake
++
++- **`create_bitmap` / `create_bitmap_from` take only an `allocator&`** (default `default_allocator()`). The malloc-function overloads are gone (the user's review note). Another heap (`ps_malloc`, DMA) is wrapped in an `allocator` by the app. The test frees its default-allocator bitmap through `default_allocator().deallocate`. Plan updated.
++- **`scratch/`:** `main` returns `int` (gcc rejected `void main`; MSVC only warned), the bench's copied comment replaced, the gfx binary folder is under the build folder, the redundant `../gfx/include` include dropped (htcw_gfx carries it, with C++17 and `/Zc:__cplusplus`), `CMAKE_EXPORT_COMPILE_COMMANDS` on. Builds and runs on gcc. The VS Code problem: CMake Tools was configuring the root (the tests), which doesn't include scratch; fixed by the layout change below. Not confirmed on Windows yet.
++- **Repository layout (the user):** CMake Tools was configuring the root project (the tests) instead of scratch. The root now has no CMakeLists.txt: the test program moved to `tests/` (`CMakeLists.txt` and `src/`; gfx added from `../gfx` into its own binary folder), and the device bench from `bench/esp32/` to `esp32/` (`platformio.ini` paths now `../bench/src`, `../bench/gfx3/src`, `../bench/common`, `symlink://../gfx`; not built here, no PIO). `test_avr/run.sh` defaults to `tests/build`'s deps. `.gitignore` ignores build/out/.vscode folders in any project folder (keeping `esp32/.vscode/extensions.json`). README and bench README updated.
++- **Checked:** release from `tests/` (150 tests, 214,848 checks), PROGMEM emulate (151), the five AVR programs (25/10/5/12/14) through `run.sh`'s new default, scratch on gcc.
++
+ ## Next steps
+ 
+ 1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
+diff --git a/README.md b/README.md
+index f32faaa..4f61adb 100644
+--- a/README.md
++++ b/README.md
+@@ -5,45 +5,22 @@ Test harness for gfx 3.0 development. The in-progress library lives in `gfx/`
+ 
+ ## Layout
+ 
++The root holds no CMake project. Each project is a folder of its own, so open
++the one you want (in VS Code with CMake Tools: open that folder, or set
++`cmake.sourceDirectory` to it).
++
+ ```
+-CMakeLists.txt          harness project (C++17)
+-gfx/                    gfx3 library under development
+-  CMakeLists.txt
+-  include/
+-    gfx.hpp             umbrella header
+-    gfx_core.hpp        language checks, gfx_result, endian, PROGMEM and memory_space, allocator, small traits
+-    gfx_positioning.hpp point/size/rect (copy + _in_place), basic_path views, 16/32-bit/float aliases
+-    gfx_pixel.hpp       pixel<Endian, Channels...>, channel access, convert<>, blend
+-    gfx_color.hpp       named colors (color<P>::cornflower_blue)
+-    gfx_palette.hpp     palette, const_palette, cga/ega/gsc palettes, convert_palette*
+-    gfx_target.hpp      draw target contract and checks (is_draw_source_v, has_span_v, ...)
+-    gfx_bitmap.hpp      bitmap, const_bitmap, static_bitmap, create_bitmap(_from)
+-    gfx_surface.hpp     surface<Target>: a rectangle of any draw target
+-    gfx_draw_common.hpp clipping and the solid-color run writer shared by the draws
+-    gfx_draw_fast.hpp   draw::fast_* : aliased, solid-color, integer-only shapes
+-    gfx_draw_cache.hpp  draw_cache: scratch memory for the anti-aliased draws
+-    gfx_draw_raster.hpp the anti-aliased cell rasterizer, draw::rasterize, filled_polygon
+-    gfx_draw_shapes.hpp ellipse, pie-wedge and rounded-rectangle edge sources and their AA fills
+-    gfx_matrix.hpp      matrix (16.16) and matrixr (float) transforms for the rasterized draws
+-    gfx_geometry.hpp    geometry: SVG-style paths and shapes, recorded and drawn as an edge source
++gfx/                    gfx3 library under development (CMake target htcw_gfx)
++  include/              the headers (gfx.hpp is the umbrella header)
+   source/gfx_core.cpp
+-src/
+-  main.cpp              runner + phase 0 tests
+-  test_positioning.cpp  phase 1
+-  test_pixel.cpp        phase 1 (pinned layouts, conversions, palettes)
+-  test_bitmap.cpp       phase 1 (fill/clear/point at every depth, row alignment, surfaces, copies, images)
+-  test_draw_fast.cpp    phase 3a (each pixel written once, clip equivalence, outline = edge of fill, alpha, targets)
+-  test_draw_copy.cpp    phase 3a draw::copy (every path against a pixel-by-pixel reference, overlap, copy_from hook, surfaces)
+-  test_math.cpp         gfx_math (division, isqrt, fixed point, trig)
+-  test_progmem.cpp      flash-aware types read and draw the same as their RAM twins
+-  test_draw_raster.cpp  phase 2/4: draw_cache and the cell rasterizer
+-  test_draw_shapes.cpp  phase 4: the shape generators and shape clips
+-  test_matrix.cpp       matrix, matrixr and transformed draws
+-  test_geometry.cpp     geometry: commands, arcs, shapes, memory, transforms and clips
+-  test_harness.hpp      tiny TEST/CHECK runner, no heap
+-  bmp_out.hpp           gfx-independent .bmp writer for eyeballing output
+-test_avr/               gfx3 on an 8-bit AVR (ATmega1284) in simavr: far flash, 32-bit offsets
+-  run.sh                builds the three AVR test programs with avr-g++ and runs them (needs gcc-avr, avr-libc, simavr)
++tests/                  the test program (gfx3_test)
++  CMakeLists.txt
++  src/                  runner (main.cpp), test_*.cpp, test_harness.hpp, bmp_out.hpp
++test_avr/               gfx3 on an 8-bit AVR (ATmega1284) in simavr; run.sh builds and runs the five programs
++                        (needs gcc-avr, avr-libc, simavr, and a configured tests/build for htcw_io/htcw_bits)
++scratch/                a small program for trying gfx3 by hand
++bench/                  gfx 2.x against gfx3 on the desktop (see bench/README.md)
++esp32/                  the same bench on ESP32 and ESP8266 boards (PlatformIO)
+ ```
+ 
+ ## Build and run
+@@ -51,15 +28,15 @@ test_avr/               gfx3 on an 8-bit AVR (ATmega1284) in simavr: far flash,
+ Windows (Visual Studio generator):
+ 
+ ```
+-cmake -S . -B build
+-cmake --build build --config Debug
+-cd build && Debug\gfx3_test.exe
++cmake -S tests -B tests/build
++cmake --build tests/build --config Debug
++cd tests/build && Debug\gfx3_test.exe
+ ```
+ 
+ Linux / Ninja:
+ 
+ ```
+-cmake -S . -B build -G Ninja && cmake --build build && (cd build && ./gfx3_test)
++cmake -S tests -B tests/build -G Ninja && cmake --build tests/build && (cd tests/build && ./gfx3_test)
+ ```
+ 
+ Pass a substring to run a subset: `gfx3_test bitmap`. Images go to `out/` under the
+@@ -72,5 +49,5 @@ the PROGMEM detection; see gfx_core.hpp).
+ To run the PROGMEM code paths on a desktop (as on ESP8266 or AVR), use a second build folder:
+ 
+ ```
+-cmake -S . -B build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build build_pgm && (cd build_pgm && ./gfx3_test)
++cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build tests/build_pgm && (cd tests/build_pgm && ./gfx3_test)
+ ```
+diff --git a/bench/README.md b/bench/README.md
+index 4180145..b574efb 100644
+--- a/bench/README.md
++++ b/bench/README.md
+@@ -68,11 +68,13 @@ Visual Studio. Each writes into `out/` under the folder you run it from.
+ 
+ ## ESP32 and ESP8266 (PlatformIO, Arduino)
+ 
++The device project is the repository's `esp32/` folder (next to `bench/`, not inside it). From the repository:
++
+ ```
+ cd esp32
+ pio run -e gfx2-esp32-s3-devkitc-1 -t upload -t monitor     (save the log)
+ pio run -e gfx3-esp32-s3-devkitc-1 -t upload -t monitor     (save the log)
+-python ../collate.py gfx2-s3.log gfx3-s3.log
++python ../bench/collate.py gfx2-s3.log gfx3-s3.log
+ ```
+ 
+ ESP-01:
+@@ -80,13 +82,13 @@ ESP-01:
+ ```
+ pio run -e gfx2-esp01_1m -t upload -t monitor     (save the log)
+ pio run -e gfx3-esp01_1m -t upload -t monitor     (save the log)
+-python ../collate.py gfx2-esp01.log gfx3-esp01.log
++python ../bench/collate.py gfx2-esp01.log gfx3-esp01.log
+ ```
+ 
+ - **Envs:** gfx2 and gfx3 for each of `esp-wrover-kit`, `m5stack-core2` (classic with PSRAM), `esp32-s3-devkitc-1`, `esp32-c3-devkitm-1`, `esp32-c6-devkitc-1` (pioarduino) and `esp01_1m` (ESP8266, ESP-01 with 1 MB flash, at 160 MHz). There's also a commented P4 template (pioarduino; set your board id).
+ - **ESP8266:** about 50 KB of free RAM, so only the `sram` group runs. The env defines `BENCH_SRAM_ONLY`, which leaves the other groups out of the build, and `BENCH_MAX_RESULTS=48`. ESP-01 adapters vary: if uploads fail, set `upload_speed = 115200` in `[esp01_1m]`. This is also the chip where gfx3 reads PROGMEM through `pgm_read_*` / `memcpy_P`. The gfx2 runner skips its three EGA cases there: gfx 2.11.9 reads its PROGMEM EGA table with a plain load (`gfx_palette.hpp`, `ega_palette::index_to_mapped`), which faults on ESP8266 with Exception 3 (LoadStoreError). A 2.x fix is in `gfx2_ega_progmem_fix.patch` from session 5. Until a fixed 2.x is published, those rows show as gfx3-only.
+-- **One runner:** both libraries use `esp32/src/main.cpp`. The env's include path picks the case list.
+-- **gfx3 from the working tree:** gfx3 is linked in with `symlink://../../gfx`, using `gfx/library.json`.
++- **One runner:** both libraries use `esp32/src/main.cpp` (repository root). The env's include path picks the case list from `bench/src` or `bench/gfx3/src`, and `bench/common`.
++- **gfx3 from the working tree:** gfx3 is linked in with `symlink://../gfx`, using `gfx/library.json`.
+ - **Output:** the table, then the CSV rows between `--- csv` markers. `collate.py` reads the `bench,` lines straight out of a saved monitor log.
+ - **Target names:** the target name includes the chip, the clock, and `-psram` when the bitmap had to go in PSRAM, so only runs measured the same way are joined.
+ - **Memory:** the three 64x40 copy sprites share one 10 KiB buffer, filled before each copy case (outside the timing). The 320x240 bitmap needs 150 KiB contiguous. A classic ESP32 without PSRAM can't provide that. The bench says so, then runs the `sram` group only.
+diff --git a/bench/esp32/.gitignore b/esp32/.gitignore
+similarity index 100%
+rename from bench/esp32/.gitignore
+rename to esp32/.gitignore
+diff --git a/bench/esp32/.vscode/extensions.json b/esp32/.vscode/extensions.json
+similarity index 100%
+rename from bench/esp32/.vscode/extensions.json
+rename to esp32/.vscode/extensions.json
+diff --git a/bench/esp32/platformio.ini b/esp32/platformio.ini
+similarity index 93%
+rename from bench/esp32/platformio.ini
+rename to esp32/platformio.ini
+index eef30f9..0f5b236 100644
+--- a/bench/esp32/platformio.ini
++++ b/esp32/platformio.ini
+@@ -3,12 +3,13 @@
+ ; (ESP-01: pio run -e gfx3-esp01_1m -t upload -t monitor)
+ ;
+ ; Both libraries use the same runner (src/main.cpp). Each env's include path
+-; picks the case list: ../src/bench_cases.hpp for gfx2-*, ../gfx3/src/bench_cases.hpp
+-; for gfx3-*. gfx2 comes from the registry; gfx3 is this repository's gfx/
++; picks the case list: ../bench/src/bench_cases.hpp for gfx2-*,
++; ../bench/gfx3/src/bench_cases.hpp for gfx3-*. gfx2 comes from the registry;
++; gfx3 is this repository's gfx/
+ ; folder, linked in place (symlink://, using gfx/library.json), so it always
+ ; builds the working tree.
+ ;
+-; Save each monitor log and feed the logs to ../collate.py: it reads the
++; Save each monitor log and feed the logs to ../bench/collate.py: it reads the
+ ; "bench," lines and joins gfx2 and gfx3 runs on the same target.
+ ;
+ ; The 320x240 rgb565 bitmap needs 150 KiB contiguous. Classic ESP32 internal
+@@ -32,17 +33,17 @@ build_unflags = -std=gnu++11 -Os
+ build_flags = -std=gnu++17
+     -O2
+     -fstack-usage
+-    -I$PROJECT_DIR/../common
++    -I$PROJECT_DIR/../bench/common
+     -DBENCH_BUDGET_MS=500
+ 
+ ; ---- libraries ----------------------------------------------------------------
+ [gfx2]
+ lib_deps = codewitch-honey-crisis/htcw_gfx@2.11.9
+-lib_flags = -I$PROJECT_DIR/../src
++lib_flags = -I$PROJECT_DIR/../bench/src
+ 
+ [gfx3]
+-lib_deps = symlink://../../gfx
+-lib_flags = -I$PROJECT_DIR/../gfx3/src
++lib_deps = symlink://../gfx
++lib_flags = -I$PROJECT_DIR/../bench/gfx3/src
+ 
+ ; ---- boards -------------------------------------------------------------------
+ ; classic ESP32 (Xtensa LX6, single-precision FPU)
+diff --git a/bench/esp32/src/main.cpp b/esp32/src/main.cpp
+similarity index 95%
+rename from bench/esp32/src/main.cpp
+rename to esp32/src/main.cpp
+index 786c2c4..c9f437b 100644
+--- a/bench/esp32/src/main.cpp
++++ b/esp32/src/main.cpp
+@@ -1,7 +1,7 @@
+ // ESP32 and ESP8266 bench runner for gfx2 and gfx3. The env's include path
+-// decides which case list "bench_cases.hpp" is: ../src (gfx2-* envs) or
+-// ../gfx3/src (gfx3-*). Prints the table as cases run, then the CSV rows for
+-// ../collate.py.
++// decides which case list "bench_cases.hpp" is: ../bench/src (gfx2-* envs) or
++// ../bench/gfx3/src (gfx3-*). Prints the table as cases run, then the CSV rows for
++// ../bench/collate.py.
+ #include <Arduino.h>
+ #ifdef ESP8266
+ #include <stdlib.h>
+diff --git a/gfx 3.0 plan.md b/gfx 3.0 plan.md
+index dede1de..e85cc0e 100644
+--- a/gfx 3.0 plan.md	
++++ b/gfx 3.0 plan.md	
+@@ -157,7 +157,7 @@ Bitmaps keep their 2.x role and features. They stay non-owning views, support an
+ 1. **Row alignment in the type.** `bitmap<P, Pal, RowAlignment>` fixes the memory layout at compile time, so the type still tells you the footprint. `RowAlignment` 0 (the default) packs rows end to end, as in 2.x. N starts every row on an N-byte boundary, for GDI DIBs (4) or DMA-aligned rows. `sizeof_buffer(size)` is `constexpr`, so it sizes static and dynamic buffers alike. Bitmaps have no runtime stride.
+ 2. **Surfaces instead of sub-views.** `surface<Target>` (in `gfx_surface.hpp`) is a rectangle of any draw target, used as a draw target itself, modeled on uix’s `control_surface`. It translates and clips, and the rectangle may hang off the target’s edges, for a control scrolled partly off screen. It passes `fill`, `clear`, `copy_from` and `span`/`cspan` through to the target, so the target’s fast paths survive, and `visible_bounds()` gives the part that lies on the target. It works at every bit depth, and surfaces nest. A surface is read-only over a const target, readable and writable otherwise. It is a template, not virtual, and it must not outlive its target.
+ 3. **Fixed storage helper.** `static_bitmap<P, W, H>` owns a correctly sized array, which works as a global or on the stack, with no heap.
+-4. **Allocator-aware creation, still a helper.** `create_bitmap(size, allocator&)` and `create_bitmap(size, malloc_fn)` allocate and nothing more. As in 2.x, the bitmap never owns or frees its memory. Its rows are packed, so `bmp.buffer().data` is the allocated pointer for the caller to free. `create_bitmap_from(source, size, ...)` clones an empty, writable bitmap of a source, palette included. For padded rows, allocate `sizeof_buffer(size, stride)` yourself.
++4. **Allocator-aware creation, still a helper.** `create_bitmap(size, allocator& = default_allocator())` allocates and nothing more; there is no malloc-function overload (wrap another heap, such as `ps_malloc`, in an `allocator`). As in 2.x, the bitmap never owns or frees its memory. Its rows are packed, so `bmp.buffer().data` is the allocated pointer for the caller to free. `create_bitmap_from(source, size, ...)` clones an empty, writable bitmap of a source, palette included. For padded rows, allocate `sizeof_buffer(size, stride)` yourself.
+ 5. **Raw access through spans.** `begin()`, `end()` and `row()` are gone. `span(pt)` / `cspan(pt)` return a `gfx_span` / `gfx_cspan` from a pixel to the end of its row (or a surface’s edge), for byte-aligned pixel types. `buffer()` / `cbuffer()` return the bitmap’s whole block, row padding included.
+ 6. **Faster fills.** `fill`/`clear` use the memory sample directly: a pattern store for 8-, 16- and 32-bit pixels, and a 3-byte pattern for 24-bit.
+ 7. **Draw targets are checked, caps are gone.** `is_draw_source_v<T>` (readable) and `is_draw_destination_v<T>` (writable) give readable `static_assert` errors in place of deep template failures. `gfx_caps` is removed from the contract. Draw code asks the type directly: `has_fill_v`, `has_clear_v`, `has_span_v`, `has_cspan_v` and `has_copy_from_v<Dst, Src>`.
+@@ -184,7 +184,7 @@ Bitmaps keep their 2.x role and features. They stay non-owning views, support an
+ - **Row access:** bitmaps no longer implement the virtual `blt_span` interface. `row(y)`, `stride()` and `gfx_caps::blt_rows` replace it.
+ - **Views:** views work at every bit depth, because they carry a bit offset.
+ - **Not yet compiled with MSVC.**
+-- **Ownership:** bitmaps never own or free memory. `create_bitmap` / `create_bitmap_from` only allocate (from an `allocator` or a malloc-style function), and the caller frees `bmp.buffer().data`. `static_bitmap` holds its buffer by value.
++- **Ownership:** bitmaps never own or free memory. `create_bitmap` / `create_bitmap_from` only allocate (from an `allocator`, the heap by default), and the caller frees `bmp.buffer().data`. `static_bitmap` holds its buffer by value.
+ 
+ ## Allocation policy and allocators
+ 
+diff --git a/gfx/include/gfx_bitmap.hpp b/gfx/include/gfx_bitmap.hpp
+index 75b539f..a1f7dd9 100644
+--- a/gfx/include/gfx_bitmap.hpp
++++ b/gfx/include/gfx_bitmap.hpp
+@@ -998,14 +998,15 @@ class static_bitmap final : public bitmap<PixelType, PaletteType, RowAlignment>
+ 
+ /// @brief Allocates memory for a bitmap and returns a bitmap over it. A helper only:
+ /// the bitmap does not own the memory and nothing frees it for you.
+-/// `bmp.buffer().data` is the allocated pointer; release it with whatever
+-/// matches the allocator, e.g.
+-/// `alloc.deallocate(alloc.state, bmp.buffer().data, bmp.buffer().length)`.
++/// `bmp.buffer().data` is the allocated pointer; release it through the same
++/// allocator: `alloc.deallocate(alloc.state, bmp.buffer().data, bmp.buffer().length)`.
++/// To use another heap (ps_malloc, a DMA heap), wrap its functions in an
++/// `allocator`.
+ /// @tparam PixelType the pixel type
+ /// @tparam PaletteType the palette type (needed for indexed pixels)
+ /// @tparam RowAlignment 0 to pack rows end to end, or the byte boundary each row starts on
+ /// @param size the width and height in pixels
+-/// @param alloc the allocator to use
++/// @param alloc the allocator to use (default: default_allocator(), the heap)
+ /// @param palette the palette, for indexed pixels
+ /// @return the bitmap; initialized() is false if the allocation failed
+ template <typename PixelType, typename PaletteType = palette_none<PixelType>, size_t RowAlignment = 0>
+@@ -1016,22 +1017,6 @@ template <typename PixelType, typename PaletteType = palette_none<PixelType>, si
+     if (mem == nullptr) return bmp_t();
+     return bmp_t(size, mem, palette);
+ }
+-/// @brief Allocates memory for a bitmap with a malloc-style function (such as
+-/// ::malloc or ps_malloc) and returns a bitmap over it. The bitmap does not own
+-/// the memory: free `bmp.buffer().data` with the matching function.
+-/// @param size the new bitmap's width and height
+-/// @param palette the palette (null: none)
+-/// @param allocate the malloc-style allocation function
+-/// @return the bitmap; initialized() is false if the allocation failed
+-template <typename PixelType, typename PaletteType = palette_none<PixelType>, size_t RowAlignment = 0>
+-[[nodiscard]] bitmap<PixelType, PaletteType, RowAlignment> create_bitmap(size16 size, void* (*allocate)(size_t), const helpers::type_identity_t<PaletteType>* palette = nullptr) {
+-    using bmp_t = bitmap<PixelType, PaletteType, RowAlignment>;
+-    const size_t sz = bmp_t::sizeof_buffer(size);
+-    void* mem = (sz && allocate) ? allocate(sz) : nullptr;
+-    if (mem == nullptr) return bmp_t();
+-    return bmp_t(size, mem, palette);
+-}
+-
+ /// @brief The bitmap type matching a draw source's pixel and palette types.
+ template <typename Source>
+ using bitmap_type_from = bitmap<typename Source::pixel_type, typename Source::palette_type>;
+@@ -1056,15 +1041,5 @@ template <typename Source>
+ [[nodiscard]] bitmap_type_from<Source> create_bitmap_from(const Source& source, size16 size, allocator& alloc = default_allocator()) {
+     return create_bitmap<typename Source::pixel_type, typename Source::palette_type>(size, alloc, palette_of(source));
+ }
+-/// @brief Allocates an empty, writable bitmap matching source's pixel type and palette
+-/// with a malloc-style function. Free `bmp.buffer().data` with the matching function.
+-/// @param source the draw source
+-/// @param size the new bitmap's width and height
+-/// @param allocate the malloc-style allocation function
+-/// @return the bitmap; initialized() is false if the allocation failed
+-template <typename Source>
+-[[nodiscard]] bitmap_type_from<Source> create_bitmap_from(const Source& source, size16 size, void* (*allocate)(size_t)) {
+-    return create_bitmap<typename Source::pixel_type, typename Source::palette_type>(size, allocate, palette_of(source));
+-}
+ }  // namespace gfx
+ #endif
+diff --git a/scratch/CMakeLists.txt b/scratch/CMakeLists.txt
+index 10ab9a4..6188a0e 100644
+--- a/scratch/CMakeLists.txt
++++ b/scratch/CMakeLists.txt
+@@ -1,23 +1,24 @@
+ cmake_minimum_required(VERSION 3.24)
+-# gfx3 bench. Builds gfx3 from this repository's gfx/ folder, so it always
+-# measures the working tree. You normally don't build this directly: the
+-# parent project (..) builds it as an external project next to gfx2_bench, and
+-# its compare target runs both. It stands alone too. The two libraries share
+-# the gfx namespace and can't link into one program.
+-project(gfx3_scratch VERSION 0.1)
++# Scratch program for trying gfx3 by hand. Builds against this repository's
++# gfx/ folder (the working tree). Open this folder (scratch/) on its own in
++# VS Code, or point cmake.sourceDirectory at it; the repository's top-level
++# CMakeLists.txt is the test program and doesn't include this one.
++project(gfx3_scratch VERSION 0.1 LANGUAGES CXX)
+ set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED True)
+ set(CMAKE_CXX_EXTENSIONS OFF)
++set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+     set(CMAKE_BUILD_TYPE Release)
+ endif()
+ 
+-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../gfx" gfx3)
++# gfx/ is outside this folder, so it needs a binary folder of its own
++add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../gfx" "${CMAKE_CURRENT_BINARY_DIR}/gfx3")
+ 
+ add_executable(gfx3_scratch src/main.cpp)
+ if(MSVC)
+-    target_compile_options(gfx3_scratch PRIVATE /Zc:__cplusplus)
+     target_compile_definitions(gfx3_scratch PRIVATE _CRT_SECURE_NO_WARNINGS)
+ endif()
+-target_link_libraries(gfx3_scratch htcw_gfx)
+-target_include_directories(gfx3_scratch PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/../gfx/include")
++# htcw_gfx carries its include folder, C++17 and /Zc:__cplusplus to us
++target_link_libraries(gfx3_scratch PRIVATE htcw_gfx)
++target_include_directories(gfx3_scratch PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+diff --git a/scratch/src/main.cpp b/scratch/src/main.cpp
+index cf8ff8a..d38fe5e 100644
+--- a/scratch/src/main.cpp
++++ b/scratch/src/main.cpp
+@@ -2,6 +2,13 @@
+ 
+ using namespace gfx;
+ 
+-void main(int argc, char** argv) {
+-    
+-}
+\ No newline at end of file
++int main(int argc, char** argv) {
++    (void)argc;
++    (void)argv;
++    auto bmp = create_bitmap<rgb_pixel<16>>(size16(64, 64));
++    if (!bmp.initialized()) return 1;
++    bmp.clear(bmp.bounds());
++    allocator& heap = default_allocator();
++    heap.deallocate(heap.state, bmp.buffer().data, bmp.buffer().length);
++    return 0;
++}
+diff --git a/test_avr/run.sh b/test_avr/run.sh
+index 40ea7ea..bc23da2 100644
+--- a/test_avr/run.sh
++++ b/test_avr/run.sh
+@@ -1,12 +1,12 @@
+ #!/bin/sh
+ # Builds avr_test.cpp for an ATmega1284 and runs it in simavr. Needs avr-g++
+ # (gcc-avr, avr-libc), simavr and python3, and the htcw_io/htcw_bits sources
+-# that the desktop build fetched (run cmake on gfx3_test first).
+-#   test_avr/run.sh [build folder, default build]
++# that the test program's build fetched (configure tests/ first).
++#   test_avr/run.sh [build folder, relative to the repository, default tests/build]
+ set -e
+ here="$(cd "$(dirname "$0")" && pwd)"
+ root="$here/.."
+-deps="$root/${1:-build}/_deps"
++deps="$root/${1:-tests/build}/_deps"
+ out="${TMPDIR:-/tmp}/gfx3_avr_test"
+ mkdir -p "$out"
+ python3 "$here/make_image.py" "$out/img.bin"
+diff --git a/CMakeLists.txt b/tests/CMakeLists.txt
+similarity index 88%
+rename from CMakeLists.txt
+rename to tests/CMakeLists.txt
+index 8123547..2393810 100644
+--- a/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -7,8 +7,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
+ set(CMAKE_STATIC_LIBRARY_PREFIX "")
+ set(CMAKE_SHARED_LIBRARY_PREFIX "")
+ 
+-# the in-tree gfx3 library (gfx/), which pulls htcw_io and htcw_bits
+-add_subdirectory(gfx)
++# the in-tree gfx3 library (../gfx), which pulls htcw_io and htcw_bits. It's
++# outside this folder, so it gets a binary folder of its own.
++add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../gfx" "${CMAKE_CURRENT_BINARY_DIR}/gfx3")
+ 
+ add_executable(gfx3_test
+     src/main.cpp
+diff --git a/src/bmp_out.hpp b/tests/src/bmp_out.hpp
+similarity index 100%
+rename from src/bmp_out.hpp
+rename to tests/src/bmp_out.hpp
+diff --git a/src/main.cpp b/tests/src/main.cpp
+similarity index 100%
+rename from src/main.cpp
+rename to tests/src/main.cpp
+diff --git a/src/test_bitmap.cpp b/tests/src/test_bitmap.cpp
+similarity index 98%
+rename from src/test_bitmap.cpp
+rename to tests/src/test_bitmap.cpp
+index 7df5f7b..e000f1a 100644
+--- a/src/test_bitmap.cpp
++++ b/tests/src/test_bitmap.cpp
+@@ -231,10 +231,11 @@ TEST(bitmap_create_with_allocator) {
+     a.deallocate(a.state, clone.buffer().data, clone.buffer().length);
+     CHECK_EQ(heap.live, 0u);
+     CHECK_EQ(heap.allocations, 2u);
+-    // malloc-style overload
+-    auto m = create_bitmap<gsc_pixel<8>>(size16(3, 3), ::malloc);
++    // no allocator: the default (heap) allocator, freed through it
++    auto m = create_bitmap<gsc_pixel<8>>(size16(3, 3));
+     CHECK(m.initialized());
+-    ::free(m.buffer().data);
++    allocator& d = default_allocator();
++    d.deallocate(d.state, m.buffer().data, m.buffer().length);
+ }
+ 
+ TEST(bitmap_draw_copy) {
+diff --git a/src/test_clip.hpp b/tests/src/test_clip.hpp
+similarity index 100%
+rename from src/test_clip.hpp
+rename to tests/src/test_clip.hpp
+diff --git a/src/test_draw_copy.cpp b/tests/src/test_draw_copy.cpp
+similarity index 100%
+rename from src/test_draw_copy.cpp
+rename to tests/src/test_draw_copy.cpp
+diff --git a/src/test_draw_fast.cpp b/tests/src/test_draw_fast.cpp
+similarity index 100%
+rename from src/test_draw_fast.cpp
+rename to tests/src/test_draw_fast.cpp
+diff --git a/src/test_draw_paint.cpp b/tests/src/test_draw_paint.cpp
+similarity index 100%
+rename from src/test_draw_paint.cpp
+rename to tests/src/test_draw_paint.cpp
+diff --git a/src/test_draw_raster.cpp b/tests/src/test_draw_raster.cpp
+similarity index 100%
+rename from src/test_draw_raster.cpp
+rename to tests/src/test_draw_raster.cpp
+diff --git a/src/test_draw_shapes.cpp b/tests/src/test_draw_shapes.cpp
+similarity index 100%
+rename from src/test_draw_shapes.cpp
+rename to tests/src/test_draw_shapes.cpp
+diff --git a/src/test_draw_stroke.cpp b/tests/src/test_draw_stroke.cpp
+similarity index 100%
+rename from src/test_draw_stroke.cpp
+rename to tests/src/test_draw_stroke.cpp
+diff --git a/src/test_geometry.cpp b/tests/src/test_geometry.cpp
+similarity index 100%
+rename from src/test_geometry.cpp
+rename to tests/src/test_geometry.cpp
+diff --git a/src/test_harness.hpp b/tests/src/test_harness.hpp
+similarity index 100%
+rename from src/test_harness.hpp
+rename to tests/src/test_harness.hpp
+diff --git a/src/test_iterators.cpp b/tests/src/test_iterators.cpp
+similarity index 100%
+rename from src/test_iterators.cpp
+rename to tests/src/test_iterators.cpp
+diff --git a/src/test_math.cpp b/tests/src/test_math.cpp
+similarity index 100%
+rename from src/test_math.cpp
+rename to tests/src/test_math.cpp
+diff --git a/src/test_matrix.cpp b/tests/src/test_matrix.cpp
+similarity index 100%
+rename from src/test_matrix.cpp
+rename to tests/src/test_matrix.cpp
+diff --git a/src/test_memory.cpp b/tests/src/test_memory.cpp
+similarity index 100%
+rename from src/test_memory.cpp
+rename to tests/src/test_memory.cpp
+diff --git a/src/test_pixel.cpp b/tests/src/test_pixel.cpp
+similarity index 100%
+rename from src/test_pixel.cpp
+rename to tests/src/test_pixel.cpp
+diff --git a/src/test_positioning.cpp b/tests/src/test_positioning.cpp
+similarity index 100%
+rename from src/test_positioning.cpp
+rename to tests/src/test_positioning.cpp
+diff --git a/src/test_progmem.cpp b/tests/src/test_progmem.cpp
+similarity index 100%
+rename from src/test_progmem.cpp
+rename to tests/src/test_progmem.cpp

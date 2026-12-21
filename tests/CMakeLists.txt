@@ -7,8 +7,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_STATIC_LIBRARY_PREFIX "")
 set(CMAKE_SHARED_LIBRARY_PREFIX "")
 
-# the in-tree gfx3 library (gfx/), which pulls htcw_io and htcw_bits
-add_subdirectory(gfx)
+# the in-tree gfx3 library (../gfx), which pulls htcw_io and htcw_bits. It's
+# outside this folder, so it gets a binary folder of its own.
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../gfx" "${CMAKE_CURRENT_BINARY_DIR}/gfx3")
 
 add_executable(gfx3_test
     src/main.cpp

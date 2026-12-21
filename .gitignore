@@ -1,5 +1,7 @@
-/build
-/build-*
-/.vscode
-/out
-/scratch/build
+# build folders in any project folder (tests/, scratch/, bench/)
+build/
+build-*/
+build_*/
+out/
+.vscode/
+!esp32/.vscode/

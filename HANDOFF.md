@@ -1,10 +1,15 @@
-# gfx 3.0 handoff (2026-12-21, sessions 2-13)
+# gfx 3.0 handoff (2026-12-21, sessions 2-14)
 
 ## NOTES from user after review.
 
-I think I'm not satisified with create_bitmap and related taking a malloc function vs an actual allocator, even if it doesn't remember it (like it doesn't remember malloc). however, it should default like it does currently to the default_allocator or whatever. 
+we definitely need a convenience method, free_bitmap that takes an allocator and defaults to the default. man that current model is cumbersome. Do that and then continue with draw::icon and draw::fast_icon so we can get to the fonts. use gfx2 as a reference. Note how there's a fast path that calls into the row blending for 8-bit alpha glyphs.
+I also want that for 1 bit and 4 bit so we'll have to modify the blend methods in draw_common in order to accept 4 bit and 1 bit coverage spans. See the todos in that file.
+We'll be using that functionality for font drawing. We probably need a way to draw partial windows into textures/gradients over an icon in the internal draw::icon helper. The reason being is you will be able to apply textures and gradients to whole strings and i do not want to have to precopy the entire text layout to a buffer to apply the gradients.
 
-I need the scratch project CMake fixed so it works in VS Code with the cmake tools extension and MSVC. It's weird because upon opening the project CMake goes through the motions, and finds the gfx header briefly, and then suddenly decides it can't find it. when it does find it VS Code even autocompleted create_bitmap for me, but then it failed and the autocomplete disappeared. it still found the function on build (but didn't compile because i wasn't passing args in the code at the time)
+fast_icon should take the usual fast_ parameters, like gfx2 draw icon. I'm debating about it taking a uint8_t or enum struct rotation parameter that can rotate in increments of 90 degrees. It will take a PixelColor and the Source is an alpha transparency map like 2. the reason for the rotation is i could potentially save font_cache space by not having to cache font glyphs at each different rotation. the tradeoff is the draw itself is slower. but either way when we get to fonts they should still be able to produce glyphs at any rotation. If you can thing of enum struct for rotation to put in gfx_core do so, but i don't have the verbage to articulate what rotation 0-7 means in english. 0-3 are increments of 90 degrees from top dead. 4-7 are flipped versions of 0-3. it's weird. but since i want to potentially use backward text, i want all 8. Bodmer/TFT_eSPI at github if you need it as a reference. it's the screen rotations. rotation&1 dictates portrait vs landscape basically
+
+draw::icon doesn't take the rotation. instead, it takes a draw cache, a matrix, a gradient/texture/color, potential dithering, clip regions etc like the other first class draw:: methods
+
 
 ## Repositories
 
@@ -776,6 +781,12 @@ The focal radial (about 6 ms) and the plain radial are the open paint losses (se
 - New test files and helpers: `src/test_clip.hpp`.
 
 **Checked:** release (150 tests, 214,848 checks), PROGMEM emulate (151), `GFX_NO_FLOATING_POINT` (148), ASan/UBSan, `-m32`, `GFX_STRICT`, gcc `-Wconversion -Wsign-conversion` and clang `-Wpedantic -Wconversion -Wsign-conversion` (no warnings from gfx headers), the five AVR programs (25/10/5/12/14), both bench programs, and the gfx3 bench under `GFX_NO_FLOATING_POINT` (it had stopped building: a `0.5f` stop offset in `bench_cases.hpp`, now fixed point). Not built with MSVC, xtensa, or the Cortex-M0 probe (the new code is 32-bit integer math: the in-place filters, the snap test, the clip plumbing).
+
+## Session 14: create_bitmap allocators, scratch CMake
+
+- **`create_bitmap` / `create_bitmap_from` take only an `allocator&`** (default `default_allocator()`). The malloc-function overloads are gone (the user's review note). Another heap (`ps_malloc`, DMA) is wrapped in an `allocator` by the app. The test frees its default-allocator bitmap through `default_allocator().deallocate`. Plan updated.
+- **`scratch/`:** `main` returns `int` (gcc rejected `void main`; MSVC only warned), the bench's copied comment replaced, the gfx binary folder is under the build folder, the redundant `../gfx/include` include dropped (htcw_gfx carries it, with C++17 and `/Zc:__cplusplus`), `CMAKE_EXPORT_COMPILE_COMMANDS` on. Builds and runs on gcc. **The VS Code + CMake Tools + MSVC IntelliSense problem is not reproduced or confirmed fixed** (no Windows here): waiting on the user's details (which folder is opened, the exact IntelliSense error).
+- **Checked:** release (150 tests, 214,848 checks), scratch on gcc.
 
 ## Next steps
 

@@ -998,14 +998,15 @@ class static_bitmap final : public bitmap<PixelType, PaletteType, RowAlignment> 
 
 /// @brief Allocates memory for a bitmap and returns a bitmap over it. A helper only:
 /// the bitmap does not own the memory and nothing frees it for you.
-/// `bmp.buffer().data` is the allocated pointer; release it with whatever
-/// matches the allocator, e.g.
-/// `alloc.deallocate(alloc.state, bmp.buffer().data, bmp.buffer().length)`.
+/// `bmp.buffer().data` is the allocated pointer; release it through the same
+/// allocator: `alloc.deallocate(alloc.state, bmp.buffer().data, bmp.buffer().length)`.
+/// To use another heap (ps_malloc, a DMA heap), wrap its functions in an
+/// `allocator`.
 /// @tparam PixelType the pixel type
 /// @tparam PaletteType the palette type (needed for indexed pixels)
 /// @tparam RowAlignment 0 to pack rows end to end, or the byte boundary each row starts on
 /// @param size the width and height in pixels
-/// @param alloc the allocator to use
+/// @param alloc the allocator to use (default: default_allocator(), the heap)
 /// @param palette the palette, for indexed pixels
 /// @return the bitmap; initialized() is false if the allocation failed
 template <typename PixelType, typename PaletteType = palette_none<PixelType>, size_t RowAlignment = 0>
@@ -1016,22 +1017,6 @@ template <typename PixelType, typename PaletteType = palette_none<PixelType>, si
     if (mem == nullptr) return bmp_t();
     return bmp_t(size, mem, palette);
 }
-/// @brief Allocates memory for a bitmap with a malloc-style function (such as
-/// ::malloc or ps_malloc) and returns a bitmap over it. The bitmap does not own
-/// the memory: free `bmp.buffer().data` with the matching function.
-/// @param size the new bitmap's width and height
-/// @param palette the palette (null: none)
-/// @param allocate the malloc-style allocation function
-/// @return the bitmap; initialized() is false if the allocation failed
-template <typename PixelType, typename PaletteType = palette_none<PixelType>, size_t RowAlignment = 0>
-[[nodiscard]] bitmap<PixelType, PaletteType, RowAlignment> create_bitmap(size16 size, void* (*allocate)(size_t), const helpers::type_identity_t<PaletteType>* palette = nullptr) {
-    using bmp_t = bitmap<PixelType, PaletteType, RowAlignment>;
-    const size_t sz = bmp_t::sizeof_buffer(size);
-    void* mem = (sz && allocate) ? allocate(sz) : nullptr;
-    if (mem == nullptr) return bmp_t();
-    return bmp_t(size, mem, palette);
-}
-
 /// @brief The bitmap type matching a draw source's pixel and palette types.
 template <typename Source>
 using bitmap_type_from = bitmap<typename Source::pixel_type, typename Source::palette_type>;
@@ -1055,16 +1040,6 @@ bitmap_type_from<Source> create_bitmap_from(const Source& source, size16 size, v
 template <typename Source>
 [[nodiscard]] bitmap_type_from<Source> create_bitmap_from(const Source& source, size16 size, allocator& alloc = default_allocator()) {
     return create_bitmap<typename Source::pixel_type, typename Source::palette_type>(size, alloc, palette_of(source));
-}
-/// @brief Allocates an empty, writable bitmap matching source's pixel type and palette
-/// with a malloc-style function. Free `bmp.buffer().data` with the matching function.
-/// @param source the draw source
-/// @param size the new bitmap's width and height
-/// @param allocate the malloc-style allocation function
-/// @return the bitmap; initialized() is false if the allocation failed
-template <typename Source>
-[[nodiscard]] bitmap_type_from<Source> create_bitmap_from(const Source& source, size16 size, void* (*allocate)(size_t)) {
-    return create_bitmap<typename Source::pixel_type, typename Source::palette_type>(size, allocate, palette_of(source));
 }
 }  // namespace gfx
 #endif

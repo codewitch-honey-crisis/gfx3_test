@@ -231,10 +231,11 @@ TEST(bitmap_create_with_allocator) {
     a.deallocate(a.state, clone.buffer().data, clone.buffer().length);
     CHECK_EQ(heap.live, 0u);
     CHECK_EQ(heap.allocations, 2u);
-    // malloc-style overload
-    auto m = create_bitmap<gsc_pixel<8>>(size16(3, 3), ::malloc);
+    // no allocator: the default (heap) allocator, freed through it
+    auto m = create_bitmap<gsc_pixel<8>>(size16(3, 3));
     CHECK(m.initialized());
-    ::free(m.buffer().data);
+    allocator& d = default_allocator();
+    d.deallocate(d.state, m.buffer().data, m.buffer().length);
 }
 
 TEST(bitmap_draw_copy) {

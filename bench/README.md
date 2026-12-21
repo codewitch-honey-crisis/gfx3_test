@@ -68,11 +68,13 @@ Visual Studio. Each writes into `out/` under the folder you run it from.
 
 ## ESP32 and ESP8266 (PlatformIO, Arduino)
 
+The device project is the repository's `esp32/` folder (next to `bench/`, not inside it). From the repository:
+
 ```
 cd esp32
 pio run -e gfx2-esp32-s3-devkitc-1 -t upload -t monitor     (save the log)
 pio run -e gfx3-esp32-s3-devkitc-1 -t upload -t monitor     (save the log)
-python ../collate.py gfx2-s3.log gfx3-s3.log
+python ../bench/collate.py gfx2-s3.log gfx3-s3.log
 ```
 
 ESP-01:
@@ -80,13 +82,13 @@ ESP-01:
 ```
 pio run -e gfx2-esp01_1m -t upload -t monitor     (save the log)
 pio run -e gfx3-esp01_1m -t upload -t monitor     (save the log)
-python ../collate.py gfx2-esp01.log gfx3-esp01.log
+python ../bench/collate.py gfx2-esp01.log gfx3-esp01.log
 ```
 
 - **Envs:** gfx2 and gfx3 for each of `esp-wrover-kit`, `m5stack-core2` (classic with PSRAM), `esp32-s3-devkitc-1`, `esp32-c3-devkitm-1`, `esp32-c6-devkitc-1` (pioarduino) and `esp01_1m` (ESP8266, ESP-01 with 1 MB flash, at 160 MHz). There's also a commented P4 template (pioarduino; set your board id).
 - **ESP8266:** about 50 KB of free RAM, so only the `sram` group runs. The env defines `BENCH_SRAM_ONLY`, which leaves the other groups out of the build, and `BENCH_MAX_RESULTS=48`. ESP-01 adapters vary: if uploads fail, set `upload_speed = 115200` in `[esp01_1m]`. This is also the chip where gfx3 reads PROGMEM through `pgm_read_*` / `memcpy_P`. The gfx2 runner skips its three EGA cases there: gfx 2.11.9 reads its PROGMEM EGA table with a plain load (`gfx_palette.hpp`, `ega_palette::index_to_mapped`), which faults on ESP8266 with Exception 3 (LoadStoreError). A 2.x fix is in `gfx2_ega_progmem_fix.patch` from session 5. Until a fixed 2.x is published, those rows show as gfx3-only.
-- **One runner:** both libraries use `esp32/src/main.cpp`. The env's include path picks the case list.
-- **gfx3 from the working tree:** gfx3 is linked in with `symlink://../../gfx`, using `gfx/library.json`.
+- **One runner:** both libraries use `esp32/src/main.cpp` (repository root). The env's include path picks the case list from `bench/src` or `bench/gfx3/src`, and `bench/common`.
+- **gfx3 from the working tree:** gfx3 is linked in with `symlink://../gfx`, using `gfx/library.json`.
 - **Output:** the table, then the CSV rows between `--- csv` markers. `collate.py` reads the `bench,` lines straight out of a saved monitor log.
 - **Target names:** the target name includes the chip, the clock, and `-psram` when the bitmap had to go in PSRAM, so only runs measured the same way are joined.
 - **Memory:** the three 64x40 copy sprites share one 10 KiB buffer, filled before each copy case (outside the timing). The 320x240 bitmap needs 150 KiB contiguous. A classic ESP32 without PSRAM can't provide that. The bench says so, then runs the `sram` group only.

@@ -1,12 +1,12 @@
 #!/bin/sh
 # Builds avr_test.cpp for an ATmega1284 and runs it in simavr. Needs avr-g++
 # (gcc-avr, avr-libc), simavr and python3, and the htcw_io/htcw_bits sources
-# that the desktop build fetched (run cmake on gfx3_test first).
-#   test_avr/run.sh [build folder, default build]
+# that the test program's build fetched (configure tests/ first).
+#   test_avr/run.sh [build folder, relative to the repository, default tests/build]
 set -e
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/.."
-deps="$root/${1:-build}/_deps"
+deps="$root/${1:-tests/build}/_deps"
 out="${TMPDIR:-/tmp}/gfx3_avr_test"
 mkdir -p "$out"
 python3 "$here/make_image.py" "$out/img.bin"
