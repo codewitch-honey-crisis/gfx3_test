@@ -8,9 +8,23 @@ We need more complete benchmarks now. we're not benching gfx2 canvas with textur
 
 Redo all the comments to use doxygen style /// markup such as `@brief`, `@param`, `@return` etc, and make sure public apis have doc comments
 
+If feasible I'd like to make the draw:: clip arguments references instead of pointers, and use overloads to make them optional, but only if it doesn't create any ambiguities with any of the methods.
+
+I'm thinking the fixed point aliases like fixed_XXXXX/ufixed_XXXXX need to be under gfx instead of gfx::math because they're used as first class values everywhere in the api
+
+On sharing memory. Things like draw cache share their memory among several different moving parts. It could be possible to use sub allocators on each chunk of the outer allocator to compartmentalize. only do so if it results in cleaner, more flexible or more efficient code.
+
+I'd like to support dithering for indexed colors (maybe monochrome too tho), maybe even in the rasterizer itself. i think it could share the same row data with the rasterizer for the dithering.
+I'd also like a way to dither bitmaps on indexed color destinations (again maybe monochrome too). Trouble is i don't know where i should expose it yet - the dithering option could be part of an pixel type definition, it could be a parameter to the rasterizer and bitmap ops like copy and stretch, or its own function draw::dithered like gfx2, plus a parameter for the rasterizer (that only works with indexed colors). Also the rasterizer may need to take care in terms of anti-aliasing, like maybe skipping it when dithering is on (or on monochrome) and just threshholding instead or something. the dithering algo in 2 works pretty well so i see no reason not to carry it over in some form or another
+
+See the section on paints (#12)
+
 Take a look at the proposals also see anywhere for // TODOs (remove the todo comments when finished with the associated thing)
 
 Nothing is nailed down in the new code. It's all proposal and may need significant adjustments. It's intended as a kind of direction.
+
+Remove these notes in the next hand off, integrating the tasks into the plan document and down below as appropriate.
+
 
 ## Repositories
 
