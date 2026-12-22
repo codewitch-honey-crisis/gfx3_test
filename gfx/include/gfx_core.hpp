@@ -600,6 +600,23 @@ struct allocator final {
 /// guarantees (max_align in gfx_memory.hpp) fail.
 /// @return the heap allocator (malloc, realloc and free)
 allocator& default_allocator();
+/// @brief An allocator with nothing to give: every request fails. Pass it as a draw's
+/// scratch to keep that draw off the heap.
+/// @return the allocator
+allocator& no_allocator();
+/// @brief Where an anti-aliased draw that's given no draw_cache gets its scratch memory: the
+/// default of its last argument. It's the heap, and no_allocator() on AVR.
+///
+/// To keep every draw off the heap, define GFX_NO_DRAW_HEAP; to give them an allocator of
+/// your own, define GFX_DRAW_ALLOCATOR as an expression for it. Either one goes before
+/// gfx.hpp is included, or in the compiler's flags: the same way in every file.
+#ifndef GFX_DRAW_ALLOCATOR
+#if defined(GFX_NO_DRAW_HEAP) || defined(__AVR__)
+#define GFX_DRAW_ALLOCATOR ::gfx::no_allocator()
+#else
+#define GFX_DRAW_ALLOCATOR ::gfx::default_allocator()
+#endif
+#endif
 
 namespace helpers {
 // minimal traits, so the core does not depend on the STL
@@ -982,4 +999,17 @@ class progmem_array_view {
     }
 };
 }  // namespace gfx
+namespace gfx {
+namespace helpers {
+// constructs an object in memory from an allocator: new (place{memory}) T(...).
+// (<new> isn't there on every AVR toolchain)
+struct place final {
+    void* at;
+};
+}  // namespace helpers
+}  // namespace gfx
+/// @cond
+inline void* operator new(size_t, gfx::helpers::place memory) noexcept { return memory.at; }
+inline void operator delete(void*, gfx::helpers::place) noexcept {}
+/// @endcond
 #endif

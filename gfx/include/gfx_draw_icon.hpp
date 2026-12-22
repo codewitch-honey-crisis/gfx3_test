@@ -414,14 +414,15 @@ helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip
 /// (bicubic is bilinear here; automatic is nearest for whole-pixel moves)
 /// @param invert draw where the icon is clear instead (inside its rectangle)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Location = spoint16, typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_point_v<Location> && is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, const Location& location,
                                                                                                    const Source& source, const Paint& paint, const Transform& m,
                                                                                                    resample_mode interpolation = resample_mode::automatic,
                                                                                                    bool invert = false,
-                                                                                                   const Clip& clip = Clip()) {
-    return helpers::icon_draw(destination, location, source, source.bounds(), paint, m, interpolation, invert, nullptr, clip);
+                                                                                                   const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::icon_draw(destination, location, source, source.bounds(), paint, m, interpolation, invert, helpers::draw_scratch(scratch), clip);
 }
 /// @brief icon() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
@@ -452,11 +453,12 @@ helpers::enable_if_t<helpers::is_point_v<Location> && is_transform_v<Transform> 
 /// @param paint a color in any pixel type, or a paint
 /// @param invert draw where the icon is clear instead (inside its rectangle)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Location = spoint16, typename Destination, typename Source, typename Paint, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_point_v<Location> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, const Location& location, const Source& source, const Paint& paint,
-                                                                     bool invert = false, const Clip& clip = Clip()) {
-    return helpers::icon_draw(destination, location, source, source.bounds(), paint, identity_matrix(), resample_mode::automatic, invert, nullptr, clip);
+                                                                     bool invert = false, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::icon_draw(destination, location, source, source.bounds(), paint, identity_matrix(), resample_mode::automatic, invert, helpers::draw_scratch(scratch), clip);
 }
 /// @brief icon() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination

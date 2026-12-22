@@ -254,3 +254,26 @@ bench,gfx3,teensy41@600MHz-ram2,dither,linear rrect 200x150 rgb565 bayer,,367735
 bench,gfx3,teensy41@600MHz-ram2,dither,linear rrect 200x150 1bpp bayer,,5750322.6,155,12472,2212
 bench,gfx3,teensy41@600MHz-ram2,dither,linear rrect 200x150 ega bayer,,13487533.3,75,22712,2468
 bench,gfx3,teensy41@600MHz-ram2,dither,color rrect 200x150 ega bayer,,5379258.1,155,9912,1784
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg 320x240,,13459133.3,75,8372,1231
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg at 1/2,,6908266.7,75,7220,1231
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg at 1/8,,2240698.4,315,6860,783
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg clipped to 100x60,,2384015.9,315,8372,1191
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg in 5 strips,,15975571.4,35,8372,1191
+bench,gfx3,teensy41@600MHz-ram2,image,photo png 320x240,,12925266.7,75,38528,859
+bench,gfx3,teensy41@600MHz-ram2,image,photo png clipped to 100x60,,7865200.0,75,38528,803
+bench,gfx3,teensy41@600MHz-ram2,image,sprite png 64x64 alpha,,859921.3,635,37120,851
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg dimensions,,2090.2,245755,0,75
+bench,gfx3,teensy41@600MHz-ram2,image,photo png dimensions,,1661.0,307195,0,75
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg at 0.4,,10213866.7,75,13364,1231
+bench,gfx3,teensy41@600MHz-ram2,image,photo png at 0.4,,18067000.0,35,40832,859
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg turned 90,,10412800.0,75,8372,1231
+bench,gfx3,teensy41@600MHz-ram2,image,photo png turned 90,,17193571.4,35,38528,859
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg fit to 200x200,,22854000.0,35,27332,2023
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg fit to 200x200 bilinear,,22852285.7,35,27332,2023
+bench,gfx3,teensy41@600MHz-ram2,image,photo png fit to 200x200,,22390285.7,35,42128,1643
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg matrix 1/2 turned 90,,6889400.0,75,7220,1919
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg rotated 10deg,,86894333.3,15,27444,2815
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg rotated 10deg nearest,,29350714.3,35,25524,2719
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg in an ellipse,,17758428.6,35,49636,2983
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg dithered bayer,,25459714.3,35,37584,3303
+bench,gfx3,teensy41@600MHz-ram2,image,photo jpg either kind,,13458000.0,75,8372,1247

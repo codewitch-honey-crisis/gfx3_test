@@ -256,7 +256,7 @@ TEST(dither_floyd_steinberg) {
     CHECK(draw::filled_path(b, shape, dither<dither_mode::floyd_steinberg>(photo), fill_rule::non_zero, grows) == gfx_result::success);
     CHECK(same(a, b));
     // no memory for the row
-    CHECK(draw::copy(b, spoint16(0, 0), dither<dither_mode::floyd_steinberg>(photo)) == gfx_result::out_of_memory);
+    CHECK(draw::copy(b, spoint16(0, 0), dither<dither_mode::floyd_steinberg>(photo), no_clip(), no_allocator()) == gfx_result::out_of_memory);
     draw_cache tiny(g_cache, 100);
     CHECK(draw::copy(b, spoint16(0, 0), dither<dither_mode::floyd_steinberg>(photo), tiny) == gfx_result::out_of_memory);
     // with a gradient's table held as well

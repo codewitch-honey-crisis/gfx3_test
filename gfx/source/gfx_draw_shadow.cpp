@@ -37,6 +37,31 @@ shadow_memory::shadow_memory(draw_cache* cache, size_t want, size_t least, uint8
 
 // ---- boxes ----
 
+GFX_NOINLINE bool shadow_box_bounds(const raster_round_box& box, const shadow_style& style, srect16* out) {
+    return shadow_box_field(shadow_cast(box, style), style).bounds(out);
+}
+// (not inlined: a plain shadow doesn't need it)
+GFX_NOINLINE static gfx_result shadow_soft_compose(shadow_box_field& field, const shadow_job& job) {
+    return shadow_compose(field, job.shape, job.style, job.area, job.clip, job.clip_rule, job.cache, job.inner);
+}
+// the soft kind (not inlined: the hard kind has a field of its own)
+GFX_NOINLINE static gfx_result shadow_soft(const raster_round_box& box, shadow_job& job) {
+    shadow_box_field field(shadow_cast(box, job.style), job.style);
+    const size_t want = field.want() < shadow_least ? size_t(shadow_least) : field.want();
+    const shadow_memory mem(want > job.stack_size ? job.cache : nullptr, want, job.stack_size < shadow_least ? size_t(shadow_least) : job.stack_size + 1, job.stack, job.stack_size);
+    if (!job.enough(mem)) return gfx_result::out_of_memory;
+    field.memory(&mem);
+    if (job.clip == nullptr && !job.style.inset && job.style.edge == shadow_edge::under) return shadow_box_rows(field, box, job.area, job.inner);
+    return shadow_soft_compose(field, job);
+}
+// a hard edge: the box itself, anti-aliased
+GFX_NOINLINE static gfx_result shadow_hard(const raster_round_box& box, shadow_job& job) {
+    shadow_style hard = job.style;
+    hard.offset = coord_point();
+    return shadow_masked(round_box_edges(shadow_cast(box, job.style)), hard, job);
+}
+gfx_result shadow_boxed(const raster_round_box& box, shadow_job& job) { return shadow_blur(job.style) >= raster_one ? shadow_soft(box, job) : shadow_hard(box, job); }
+
 raster_round_box shadow_cast(const raster_round_box& box, const shadow_style& style) {
     const int32_t s = style.inset ? -style.spread.raw : style.spread.raw;
     const int32_t hw = (box.x2 - box.x1) / 2, hh = (box.y2 - box.y1) / 2;

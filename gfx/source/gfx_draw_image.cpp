@@ -140,5 +140,34 @@ matrix image_placement(size16 size, size16 shrunk, const coord_point& location) 
     const int32_t sx = int32_t((uint32_t(size.width) << 16) / shrunk.width), sy = int32_t((uint32_t(size.height) << 16) / shrunk.height);
     return matrix::from_raw(sx, 0, 0, sy, 0, 0) * matrix::create_translate(location.x, location.y);
 }
+matrix image_landing(size16 picture, size16 size, rotation rot, spoint16 location) {
+    const int32_t sx = int32_t((uint32_t(size.width) << 16) / picture.width), sy = int32_t((uint32_t(size.height) << 16) / picture.height);
+    const int32_t w = int32_t(size.width) * 65536, h = int32_t(size.height) * 65536, x = int32_t(location.x) * 65536, y = int32_t(location.y) * 65536;
+    const bool flip = (uint8_t(rot) & 4u) != 0;
+    // (mirrored first, left to right)
+    const int32_t a = flip ? -sx : sx, e = flip ? w : 0;
+    switch (uint8_t(rot) & 3u) {
+        case 0: return matrix::from_raw(a, 0, 0, sy, x + e, y);
+        case 1: return matrix::from_raw(0, a, -sy, 0, x + h, y + e);
+        case 2: return matrix::from_raw(-a, 0, 0, -sy, x + w - e, y + h);
+        default: return matrix::from_raw(0, -a, sy, 0, x, y + w - e);
+    }
+}
+bool image_extent(const matrix& m, size16 size, srect16* in_out) {
+    const raster_xform x(m);
+    int32_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+    for (int i = 0; i < 4; ++i) {
+        int32_t u, v;
+        x.map((i & 1) != 0 ? int32_t(size.width) * raster_one : 0, (i & 2) != 0 ? int32_t(size.height) * raster_one : 0, &u, &v);
+        if (i == 0 || u < x1) x1 = u;
+        if (i == 0 || u > x2) x2 = u;
+        if (i == 0 || v < y1) y1 = v;
+        if (i == 0 || v > y2) y2 = v;
+    }
+    const srect16 b(coord_pixel(x1), coord_pixel(y1), coord_pixel(x2 - 1), coord_pixel(y2 - 1));
+    if (x2 <= x1 || y2 <= y1 || !b.intersects(*in_out)) return false;
+    *in_out = in_out->crop(b);
+    return true;
+}
 }  // namespace helpers
 }  // namespace gfx

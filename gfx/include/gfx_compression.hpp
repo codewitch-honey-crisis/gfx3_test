@@ -30,19 +30,6 @@
 
 namespace gfx {
 namespace helpers {
-// constructs an object in memory from an allocator: new (place{memory}) T(...).
-// (<new> isn't there on every AVR toolchain)
-struct place final {
-    void* at;
-};
-}  // namespace helpers
-}  // namespace gfx
-/// @cond
-inline void* operator new(size_t, gfx::helpers::place memory) noexcept { return memory.at; }
-inline void operator delete(void*, gfx::helpers::place) noexcept {}
-/// @endcond
-namespace gfx {
-namespace helpers {
 static_assert(GFX_HUFFMAN_BITS >= 4 && GFX_HUFFMAN_BITS <= 12, "GFX_HUFFMAN_BITS must be 4 to 12");
 constexpr size_t huffman_lookup_size = size_t(1) << GFX_HUFFMAN_BITS;
 
@@ -125,6 +112,13 @@ class byte_reader final {
         }
         m_at = m_filled = 0;
         (void)m_stream->seek((long long)(bytes - uint32_t(here)), io::seek_origin::current);
+    }
+    // where the next byte is in the stream, and going back to it
+    uint32_t position() const { return uint32_t(m_stream->seek(0, io::seek_origin::current)) - uint32_t(m_filled - m_at); }
+    bool seek(uint32_t position) {
+        m_at = m_filled = 0;
+        m_ok = m_ok && m_stream->seek((long long)(position)) == position;
+        return m_ok;
     }
     // up to limit bytes, straight from the buffer; 0 at the end of the stream
     size_t take(uint32_t limit, const uint8_t** out) {

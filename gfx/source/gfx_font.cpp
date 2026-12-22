@@ -193,8 +193,14 @@ gfx_result raster_font::render(const font_glyph& glyph, const rect16& window, ui
     const raster_strike k = d->strike(strike);
     const raster_glyph& g = glyph.source;
     if (glyph.size.raw == int32_t(k.height) * 256) return d->read(strike, g, window, out, stride);
+    return resized(*d, strike, glyph, window, out, stride);
+}
+// (not inlined: a glyph read as it is doesn't need the buffer)
+GFX_NOINLINE gfx_result raster_font::resized(const raster_font_decoder& d, size_t strike, const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const {
+    const raster_strike k = d.strike(strike);
+    const raster_glyph& g = glyph.source;
     uint8_t buffer[GFX_GLYPH_STACK_SIZE / 2];
-    const native_reader reader{d, strike, &g};
+    const native_reader reader{&d, strike, &g};
     helpers::coverage_window w(&reader, &native_reader::load, buffer, sizeof(buffer), g.dimensions, k.depth);
     // strike pixels per rendered pixel, 16.16
     const int32_t step = int32_t(math::div_shift(k.height, uint32_t(glyph.size.raw), 24, 0x7FFFFFFFu));
@@ -222,6 +228,25 @@ struct glyph_reader final {
         return r.f->render(*r.glyph, window, out, stride);
     }
 };
+// the most a font gets to render a glyph in
+constexpr size_t k_scratch_limit = 8192;
+gfx_result turn_glyph(const helpers::glyph_source& src, size16 d, uint8_t depth, uint8_t* bits, size_t stride) {
+    alpha_pixel<8> px;
+    for (uint16_t y = 0; y < d.height; ++y) {
+        for (uint16_t x = 0; x < d.width; ++x) {
+            const gfx_result r = src.point(point16(x, y), &px);
+            if (r != gfx_result::success) return r;
+            helpers::coverage_put(bits + y * stride, x, depth, px.opacity8());
+        }
+    }
+    return gfx_result::success;
+}
+GFX_NOINLINE gfx_result turn_in_pieces(const font& f, const font_glyph& glyph, rotation rot, uint8_t* bits, size_t stride) {
+    uint8_t buffer[GFX_GLYPH_STACK_SIZE];
+    const glyph_reader reader{&f, &glyph};
+    helpers::coverage_window w(&reader, &glyph_reader::load, buffer, sizeof(buffer), glyph.dimensions, glyph.depth);
+    return turn_glyph(helpers::glyph_source(nullptr, &w, glyph.dimensions, glyph.depth, rot), rotate_size(glyph.dimensions, rot), glyph.depth, bits, stride);
+}
 }  // namespace
 
 font_glyph_cache::font_glyph_cache(allocator& alloc, size_t max_bytes, size_t max_entries, size_t buckets)
@@ -262,6 +287,30 @@ bool font_glyph_cache::drop_oldest() {
     m_alloc->deallocate(m_alloc->state, e, n);
     return true;
 }
+// A glyph's picture, upright or turned. Never inlined: get() is on
+// the stack for every glyph, and most are there already.
+GFX_NOINLINE gfx_result font_glyph_cache::fill(const font& f, const font_glyph& glyph, uint8_t* bits, size_t stride) const {
+    // memory for the font while it renders, given back straight after (so not from
+    // an allocator that can't take it back)
+    if (!m_alloc->caps.deallocate && !m_alloc->caps.deallocate_recent) return f.render(glyph, glyph.dimensions.bounds(), bits, stride);
+    draw_cache scratch(*m_alloc, 0, k_scratch_limit);
+    return f.render_with(glyph, glyph.dimensions.bounds(), bits, stride, scratch);
+}
+GFX_NOINLINE gfx_result font_glyph_cache::fill_turned(const font& f, const font_glyph& glyph, rotation rot, uint8_t* bits, size_t stride) const {
+    const size16 d = rotate_size(glyph.dimensions, rot);
+    const size_t upright = helpers::coverage_stride(glyph.dimensions.width, glyph.depth), n = upright * glyph.dimensions.height;
+    if (m_alloc->caps.deallocate || m_alloc->caps.deallocate_recent) {
+        // the whole glyph upright, read once, if there's room
+        uint8_t* const whole = static_cast<uint8_t*>(m_alloc->allocate(m_alloc->state, n, 1));
+        if (whole != nullptr) {
+            gfx_result r = fill(f, glyph, whole, upright);
+            if (r == gfx_result::success) r = turn_glyph(helpers::glyph_source(whole, nullptr, glyph.dimensions, glyph.depth, rot), d, glyph.depth, bits, stride);
+            m_alloc->deallocate(m_alloc->state, whole, n);
+            return r;
+        }
+    }
+    return turn_in_pieces(f, glyph, rot, bits, stride);
+}
 const font_glyph_cache::entry* font_glyph_cache::get(const font& f, const font_glyph& glyph, rotation rot) {
     if (!m_prerotate) rot = rotation::r0;
     const size_t table_bytes = m_bucket_count * sizeof(entry*);
@@ -298,21 +347,7 @@ const font_glyph_cache::entry* font_glyph_cache::get(const font& f, const font_g
     uint8_t* const bits = static_cast<uint8_t*>(p) + sizeof(entry);
     gfx_result r = gfx_result::success;
     if (d.width != 0 && d.height != 0) {
-        if (rot == rotation::r0) {
-            r = f.render(glyph, d.bounds(), bits, stride);
-        } else {
-            uint8_t buffer[GFX_GLYPH_STACK_SIZE];
-            const glyph_reader reader{&f, &glyph};
-            helpers::coverage_window w(&reader, &glyph_reader::load, buffer, sizeof(buffer), glyph.dimensions, glyph.depth);
-            const helpers::glyph_source src(nullptr, &w, glyph.dimensions, glyph.depth, rot);
-            alpha_pixel<8> px;
-            for (uint16_t y = 0; y < d.height && r == gfx_result::success; ++y) {
-                for (uint16_t x = 0; x < d.width; ++x) {
-                    r = src.point(point16(x, y), &px);
-                    helpers::coverage_put(bits + y * stride, x, glyph.depth, px.opacity8());
-                }
-            }
-        }
+        r = rot == rotation::r0 ? fill(f, glyph, bits, stride) : fill_turned(f, glyph, rot, bits, stride);
     }
     if (r != gfx_result::success) {
         m_alloc->deallocate(m_alloc->state, p, n);

@@ -2,9 +2,8 @@
 #define GFX_DRAW_CACHE_HPP
 /// @file gfx_draw_cache.hpp
 /// draw_cache: scratch memory for the anti-aliased draws (rasterizer cells,
-/// and a gradient's color table held at its front for the draw). A draw never allocates on its own; it
-/// works in the cache it is given, or in a small stack buffer when it is given
-/// none. A cache only buys speed: when a shape doesn't fit, the rasterizer
+/// and a gradient's color table held at its front for the draw). A draw works in the
+/// cache it is given, or in scratch memory it gives back when it is given none. A cache only buys speed: when a shape doesn't fit, the rasterizer
 /// splits it into bands, so every draw succeeds with any cache.
 ///
 /// Ways to build one:
@@ -15,6 +14,13 @@
 ///   and keeps its memory between draws. `draw_cache c(default_allocator());`
 ///   Any gfx_memory allocator works, such as an arena over a static buffer.
 /// - A buffer first, then an allocator: small shapes never touch the allocator.
+///
+/// A draw that's given no cache takes scratch memory from an allocator while it draws:
+/// GFX_DRAW_SCRATCH_SIZE at most, from its last argument, which is the heap unless you
+/// say otherwise. To keep draws off the heap, pass draw_cache_none or no_allocator(), or
+/// define GFX_NO_DRAW_HEAP before including gfx for all of them (see
+/// GFX_DRAW_ALLOCATOR). They then work in GFX_DRAW_CACHE_STACK_SIZE bytes of stack, as
+/// they do when the allocator has nothing left. The pixels are the same either way.
 ///
 /// Every anti-aliased draw comes with and without a cache, taken by reference:
 /// `draw::line(dst, r, ink, 3, line_cap::round, cache)`. Code that must pass one
@@ -228,6 +234,24 @@ class draw_cache {
 /// `draw_cache& c = have_ram ? big : draw_cache_none;`. It holds no memory and
 /// no draw changes it, so any number of threads can share it.
 extern draw_cache draw_cache_none;
+
+/// @brief The most scratch memory an anti-aliased draw that's given no draw_cache takes from
+/// its allocator, in bytes. Shapes that want more are drawn in bands within it. (Growing
+/// to it can take the old block and the new at once, for a moment.)
+#ifndef GFX_DRAW_SCRATCH_SIZE
+#define GFX_DRAW_SCRATCH_SIZE 4096
+#endif
+namespace helpers {
+// a draw's own cache, for as long as the draw: nothing is allocated until it's needed, and
+// without an allocator that can give some, the draw works in its stack buffer
+class draw_scratch final {
+    draw_cache m_cache;
+
+   public:
+    explicit draw_scratch(allocator& alloc) : m_cache(alloc, 0, GFX_DRAW_SCRATCH_SIZE) {}
+    operator draw_cache*() { return &m_cache; }
+};
+}  // namespace helpers
 
 /// @brief A draw_cache with its own storage of Size bytes, for a static or global
 /// cache: `static static_draw_cache<4096> cache;`. Pass it anywhere a

@@ -836,6 +836,16 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         run("photo png 320x240", [&] { png(photo_png, sizeof(photo_png), [&](const auto& i) { draw::image(bmp, full, i); }); });
         run("photo png clipped to 100x60", [&] { png(photo_png, sizeof(photo_png), [&](const auto& i) { draw::image(bmp, full, i, i.bounds(), &middle); }); });
         run("sprite png 64x64 alpha", [&] { png(sprite_png, sizeof(sprite_png), [&](const auto& i) { draw::image(bmp, srect16(100, 80, 163, 143), i); }); });
+        // TinyVG, through the canvas (it's what draws them in 2.x)
+        auto tvg = [&](const uint8_t* data, size_t size, float scale) {
+            const_buffer_stream in(data, size);
+            canvas cvs(k_dim);
+            if (cvs.initialize() != gfx_result::success || draw::canvas(bmp, cvs) != gfx_result::success) return;
+            (void)cvs.render_tvg(in, matrix::create_scale(scale, scale));
+        };
+        run("tvg shield 24x24", [&] { tvg(shield_16_tvg, sizeof(shield_16_tvg), 1); });
+        run("tvg shield at 8x", [&] { tvg(shield_16_tvg, sizeof(shield_16_tvg), 8); });
+        run("tvg everything at 0.3", [&] { tvg(everything_tvg, sizeof(everything_tvg), 0.3f); });
         ctx.run("image", "photo jpg dimensions", "", [&] { jpg(jpg_scale::scale_1_1, [](const auto& i) { sink() = sink() + i.dimensions().width; }); });
         ctx.run("image", "photo png dimensions", "", [&] { png(photo_png, sizeof(photo_png), [](const auto& i) { sink() = sink() + i.dimensions().width; }); });
     }

@@ -19,6 +19,8 @@
 //           with alpha, head to head with 2.x's draw::image, then what only
 //           gfx3 does: any scale, turns, transforms, clip shapes, dithering.
 //           Each call opens the file too
+//   ("aa" in the aa and shadow groups is a draw given no cache, which takes scratch
+//   memory from the heap. In sram it's one kept off the heap: draw_cache_none.)
 //   shadow: gfx3 only: draw::shadow() of boxes, an ellipse and a path, with no
 //           cache ("aa") and with one ("aa+cache"); the strip's are in sram
 //   gfx3  : gfx3 only: text wrapped, turned, resized and painted, arcs, polyline, an indexed target, a surface, gfx::math
@@ -27,6 +29,17 @@
 // else: a Teensy 4.1 runs code from RAM, and all of it at once doesn't fit.
 #ifndef GFX_BENCH_CASES_HPP
 #define GFX_BENCH_CASES_HPP
+// What draws take without a cache is counted too. (gfx.hpp can't have been included yet.)
+#ifdef GFX_DRAW_ALLOCATOR
+#error include bench_cases.hpp before gfx.hpp
+#endif
+namespace gfx {
+struct allocator;
+}
+namespace bench {
+gfx::allocator& draw_heap();
+}
+#define GFX_DRAW_ALLOCATOR ::bench::draw_heap()
 #include <gfx.hpp>
 #include <math.h>
 #include <stdint.h>
@@ -50,6 +63,7 @@ inline stats_allocator& heap() {
     static stats_allocator h(default_allocator());
     return h;
 }
+inline allocator& draw_heap() { return heap(); }
 static constexpr float k_pi = 3.14159265358979f;
 static const size16 k_dim(320, 240);
 // one block serves every bitmap in the run: the 320x240 rgb565 one is the largest
@@ -731,10 +745,10 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         const ram_kept kept([&] { cache.release(); });
         for (const aa3_case& c : cases) {
             bmp.fill(bmp.bounds(), white);
-            ctx.run("aa", c.name, "aa", [&] { (void)c.fn(bmp, draw_cache_none); });
+            ctx.run("aa", c.name, "aa", [&] { { helpers::draw_scratch own(heap()); (void)c.fn(bmp, *static_cast<draw_cache*>(own)); } });
             bmp.fill(bmp.bounds(), white);
             ctx.run("aa", c.name, "aa+cache", [&] { (void)c.fn(bmp, cache); });
-            image(c.name, "aa", [&] { (void)c.fn(bmp, draw_cache_none); });
+            image(c.name, "aa", [&] { { helpers::draw_scratch own(heap()); (void)c.fn(bmp, *static_cast<draw_cache*>(own)); } });
         }
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled polygon star 10pt alpha", "aa+cache", [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_half_ink, fill_rule::non_zero, cache); });
@@ -826,7 +840,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         const ram_kept kept([&] { cache.release(); });
         for (const auto& c : cases) {
             bmp.fill(bmp.bounds(), white);
-            ctx.run("shadow", c.name, "aa", [&] { (void)c.fn(bmp, draw_cache_none); });
+            ctx.run("shadow", c.name, "aa", [&] { { helpers::draw_scratch own(heap()); (void)c.fn(bmp, *static_cast<draw_cache*>(own)); } });
             bmp.fill(bmp.bounds(), white);
             ctx.run("shadow", c.name, "aa+cache", [&] { (void)c.fn(bmp, cache); });
             image(c.name, "shadow", [&] { (void)c.fn(bmp, cache); });
@@ -914,6 +928,14 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         run("photo png 320x240", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i); }); });
         run("photo png clipped to 100x60", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::r0, middle); }); });
         run("sprite png 64x64 alpha", [&] { png(sprite_png, sizeof(sprite_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, spoint16(100, 80), i); }); });
+        auto tvg = [&](const uint8_t* data, size_t size, float scale) {
+            const_buffer_stream in(data, size);
+            tvg_image_decoder d(in, heap());
+            if (d.initialize() == gfx_result::success) (void)draw::fast_image(bmp, o, vector_image(d, heap()), scale);
+        };
+        run("tvg shield 24x24", [&] { tvg(shield_16_tvg, sizeof(shield_16_tvg), 1); });
+        run("tvg shield at 8x", [&] { tvg(shield_16_tvg, sizeof(shield_16_tvg), 8); });
+        run("tvg everything at 0.3", [&] { tvg(everything_tvg, sizeof(everything_tvg), 0.3f); });
         ctx.run("image", "photo jpg dimensions", "", [&] { jpg([](const raster_image& i) { sink() = sink() + i.dimensions().width; }); });
         ctx.run("image", "photo png dimensions", "", [&] { png(photo_png, sizeof(photo_png), [](const raster_image& i) { sink() = sink() + i.dimensions().width; }); });
         // gfx3 only

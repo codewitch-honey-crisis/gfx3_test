@@ -6,7 +6,8 @@
 /// - An image is what an app passes around. It answers for its size, and it's
 ///   decoded each time it's drawn: it holds no pixels.
 /// - A decoder reads one kind of file from a stream. raster_image takes a
-///   raster_image_decoder (png_image_decoder, jpg_image_decoder).
+///   raster_image_decoder (png_image_decoder, jpg_image_decoder), and vector_image a
+///   vector_image_decoder (tvg_image_decoder; see gfx_vector_image.hpp).
 ///
 /// Each kind of file is a header of its own, so a program only links the ones
 /// it names. When a file could be any kind, detect_image() says which, and
@@ -125,6 +126,9 @@ class raster_image_decoder : public image_decoder {
 };
 
 class raster_image;
+namespace helpers {
+struct shapes_draw;  // (see gfx_draw_image.hpp)
+}
 /// @brief The base of every image: what draws and controls take.
 class image {
    protected:
@@ -148,6 +152,14 @@ class image {
     /// @brief The image as a raster image, for its pixels.
     /// @return the image, or null if it isn't made of pixels
     virtual const raster_image* raster() const { return nullptr; }
+    /// @cond
+    // Draws one that's made of shapes. (A virtual, so that only a program with such an
+    // image in it links the drawing.)
+    virtual gfx_result draw_shapes(const helpers::shapes_draw& draw) const {
+        (void)draw;
+        return gfx_result::not_supported;
+    }
+    /// @endcond
 };
 
 /// @brief An image made of pixels, at any size. To shrink, it has the decoder halve

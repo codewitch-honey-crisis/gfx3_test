@@ -153,6 +153,7 @@ struct font_glyph final {
     raster_glyph source;
 };
 
+class draw_cache;
 class vector_font;
 /// @brief The base of every font: what draws, layouts and controls take.
 class font {
@@ -194,6 +195,18 @@ class font {
     /// @param stride the bytes from one row to the next in out
     /// @return the result
     virtual gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const = 0;
+    /// @brief render() with memory to work in, for fonts that need some: it takes
+    /// less stack, and reads an outline fewer times. font_glyph_cache uses it.
+    /// @param glyph the glyph, from glyph()
+    /// @param window the part to render; its left edge must fall on a byte
+    /// @param out receives the rows
+    /// @param stride the bytes from one row to the next in out
+    /// @param scratch the memory
+    /// @return the result
+    virtual gfx_result render_with(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride, draw_cache& scratch) const {
+        (void)scratch;
+        return render(glyph, window, out, stride);
+    }
     /// @brief How many sizes the font looks best at.
     /// @return the number of sizes (0: any size is as good as another)
     virtual size_t sizes() const { return 0; }
@@ -234,6 +247,7 @@ class raster_font final : public font {
     font_bit_depth m_scaled_depth;
 
     const raster_font_decoder* decoder(size_t table, size_t* out_strike) const;
+    gfx_result resized(const raster_font_decoder& d, size_t strike, const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const;
     bool choose(fixed24_8 size, size_t* out_table, raster_strike* out_strike, fixed24_8* out_size) const;
 
    public:
@@ -388,6 +402,8 @@ class font_glyph_cache final {
     void link(entry* e);
     void unlink(entry* e);
     bool drop_oldest();
+    gfx_result fill(const font& f, const font_glyph& glyph, uint8_t* bits, size_t stride) const;
+    gfx_result fill_turned(const font& f, const font_glyph& glyph, rotation rot, uint8_t* bits, size_t stride) const;
 
    public:
     /// @brief A cache with nothing in it. It takes memory as glyphs are added.

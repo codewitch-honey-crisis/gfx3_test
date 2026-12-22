@@ -582,11 +582,12 @@ namespace draw {
 /// @param location where its top left lands, in any coordinate type (a fraction resamples)
 /// @param source the source, from dither()
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Source, dither_mode Mode, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> copy(Destination& destination, const coord_point& location, const dithered_paint<Source, Mode>& source,
-                                                                   const Clip& clip = Clip()) {
-    return helpers::copy_dithered(destination, location, source, source.paint.bounds(), identity_matrix(), resample_mode::automatic, nullptr, clip);
+                                                                   const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::copy_dithered(destination, location, source, source.paint.bounds(), identity_matrix(), resample_mode::automatic, helpers::draw_scratch(scratch), clip);
 }
 /// @brief Copies a dithered source with a draw cache, which floyd_steinberg needs.
 /// @param destination the draw destination

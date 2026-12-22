@@ -10,14 +10,15 @@
 #include <esp_timer.h>
 #endif
 
+// (before gfx.hpp: gfx3's says where draws take their scratch memory from, so it's counted)
+#define BENCH_PRINTF Serial.printf
+#include "bench_cases.hpp"
 // PlatformIO's library finder only links a library it sees #included from the
 // project's own sources. bench_cases.hpp comes in through a -I path outside
 // the project, so name the library header here: in each env it resolves to
 // that env's library (2.x from the registry, or gfx3 via symlink).
 #include <gfx.hpp>
 using namespace gfx;
-#define BENCH_PRINTF Serial.printf
-#include "bench_cases.hpp"
 #ifdef ESP8266
 extern "C" {
 #include <cont.h>

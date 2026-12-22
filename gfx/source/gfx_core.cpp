@@ -18,6 +18,10 @@ static void* default_reallocate(void*, void* ptr, size_t, size_t new_size, size_
 static void default_deallocate(void*, void* ptr, size_t) {
     ::free(ptr);
 }
+allocator& no_allocator() {
+    static allocator result{[](void*, size_t, size_t) -> void* { return nullptr; }, nullptr, [](void*, void*, size_t) {}, nullptr, allocator_caps{}};
+    return result;
+}
 allocator& default_allocator() {
     static allocator result{default_allocate, default_reallocate, default_deallocate, nullptr, allocator_caps::heap()};
     return result;

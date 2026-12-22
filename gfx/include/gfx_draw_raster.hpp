@@ -1145,6 +1145,243 @@ inline gfx_result raster_run_dense_bands_core(const raster_source_ref& source, c
 
 enum struct raster_edges_result { done, no_fit };
 
+// The edge list's three steps. Each is a function of its own, never inlined, so
+// that what it keeps on the stack isn't there for the next: the gathering calls
+// the shape (an outline, a stroke), and the sweep calls the paint, and those are
+// the deepest a draw goes.
+GFX_NOINLINE inline bool raster_gather_edges(const raster_source_ref& source, const srect16& area, raster_edge_slot* slots, uint32_t capacity, uint32_t* out_count) {
+    raster_edge_sink sink(slots, capacity, int32_t(area.y1) * raster_one, (int32_t(area.y2) + 1) * raster_one, (int32_t(area.x2) + 1) * raster_one);
+    raster_sink_ref es = make_raster_sink(sink);
+    source.edges(es);
+    *out_count = sink.count();
+    return !sink.overflow();
+}
+// by first row. base: the memory, where the slots start fixed bytes in
+GFX_NOINLINE inline void raster_sort_edges(const srect16& area, uint8_t* base, size_t bytes, size_t fixed, uint32_t n) {
+    raster_edge_slot* const slots = (raster_edge_slot*)(base + fixed);
+    // rows of the area, so an edge from above it sorts into the first
+    const uint32_t h = uint32_t(int32_t(area.y2) - int32_t(area.y1) + 1);
+    const size_t spare = bytes - fixed - size_t(n) * sizeof(raster_edge_slot);
+#ifndef GFX_RASTER_SMALL
+    if (spare >= size_t(h) * 2u * sizeof(uint16_t)) {
+        // a counting sort in place (American flag sort), O(n + h): next[k]
+        // is where row k's next edge goes, end[k] where its edges end. The
+        // memory is the active list's, which isn't in use yet.
+        uint16_t* const nxt = (uint16_t*)(base + fixed + size_t(n) * sizeof(raster_edge_slot));
+        uint16_t* const end = nxt + h;
+        auto key = [&](const raster_edge& e) -> uint32_t {
+            const int32_t k = raster_edge_first_row(e) - int32_t(area.y1);
+            return k < 0 ? 0u : uint32_t(k);
+        };
+        for (uint32_t k = 0; k < h; ++k) end[k] = 0;
+        for (uint32_t i = 0; i < n; ++i) ++end[key(slots[i].e)];
+        uint32_t pos = 0;
+        for (uint32_t k = 0; k < h; ++k) {
+            nxt[k] = uint16_t(pos);
+            pos += end[k];
+            end[k] = uint16_t(pos);
+        }
+        for (uint32_t k = 0; k < h; ++k) {
+            while (nxt[k] < end[k]) {
+                raster_edge e = slots[nxt[k]].e;
+                uint32_t kk = key(e);
+                while (kk != k) {
+                    // e goes to row kk's next place; carry what was there
+                    const raster_edge t = slots[nxt[kk]].e;
+                    slots[nxt[kk]++].e = e;
+                    e = t;
+                    kk = key(e);
+                }
+                slots[nxt[k]++].e = e;
+            }
+        }
+    } else
+#else
+    (void)h;
+    (void)spare;
+#endif
+    {
+        // shell sort: in place, no recursion, no memory
+        uint32_t gap = 1;
+        while (gap < n / 3u) gap = gap * 3u + 1u;
+        for (; gap > 0; gap /= 3u) {
+            for (uint32_t i = gap; i < n; ++i) {
+                const raster_edge t = slots[i].e;
+                const int32_t k = raster_edge_first_row(t);
+                uint32_t j = i;
+                while (j >= gap && raster_edge_first_row(slots[j - gap].e) > k) {
+                    slots[j].e = slots[j - gap].e;
+                    j -= gap;
+                }
+                slots[j].e = t;
+            }
+        }
+    }
+}
+// where a sweep of an edge list has got to
+struct raster_edge_sweep final {
+    raster_dense_band d;  // one row of dense band (sharing its splitting with the dense bands)
+    raster_edge_slot* slots;
+    raster_active* act;  // the active edges: na of them, acap at most
+    size_t na, acap;
+    uint32_t next, n;  // the next edge to start, of n
+};
+// Adds up one row: the active edges' pieces, and those of the edges that start
+// in it. False when more edges are active than there's room for. (Not inlined:
+// the row is painted after this returns, with this frame gone.)
+GFX_NOINLINE inline bool raster_edges_row(raster_edge_sweep& s, const srect16& area, int32_t r) {
+    // the splitting's accumulator: the band itself, sharing the dense bands'
+    // copy of the splitting (or, merged, the one copy there is)
+    // (a copy: the sums it writes could be its own members, for all the compiler knows)
+    raster_dense_band d = s.d;
+#ifdef GFX_RASTER_MERGED_ACC
+    raster_any_acc da{nullptr, &d};
+#else
+    raster_dense_band& da = d;
+#endif
+    const int32_t top = int32_t(area.y1) * raster_one, left = d.left, right = d.right;
+    raster_edge_slot* const slots = s.slots;
+    raster_active* const act = s.act;
+    const size_t acap = s.acap;
+    const uint32_t n = s.n;
+    size_t na = s.na;
+    uint32_t next = s.next;
+    const int32_t rt = r * raster_one;
+    d.y0 = r;
+    // the active edges' pieces in this row; drop the edges that end here
+    for (size_t k = 0; k < na;) {
+        raster_active& a = act[k];
+        const raster_edge_step& st = slots[a.idx].s;
+        const bool end = r == ((st.ye - 1) >> raster_shift);
+        int32_t xb = st.xe;
+        if (!end) {
+            a.rem += a.sr;
+            uint32_t q = st.sq;
+            if (a.rem >= st.ady) {
+                a.rem -= st.ady;
+                ++q;
+            }
+            xb = a.xa + (a.sx < 0 ? -int32_t(q) : int32_t(q));
+        }
+        raster_split_piece(da, left, right, area.x1, area.x2, r, a.xa, 0, xb, end ? st.ye - rt : raster_one, a.dir);
+        if (end) {
+            act[k] = act[--na];  // order doesn't matter to a dense row
+            continue;
+        }
+        a.xa = xb;
+        ++k;
+    }
+    // start the edges that reach this row, drawing their first piece
+    while (next < n && raster_edge_first_row(slots[next].e) <= r) {
+        const raster_edge e = slots[next].e;
+        const uint32_t idx = next++;
+        const bool down = e.y0 < e.y1;
+        const int32_t x0 = down ? e.x0 : e.x1, y0 = down ? e.y0 : e.y1, x1 = down ? e.x1 : e.x0, y1 = down ? e.y1 : e.y0;
+        const int32_t dir = down ? 1 : -1;
+        const int32_t first = y0 >> raster_shift, last = (y1 - 1) >> raster_shift;
+        const int32_t dx = x1 - x0;
+        const uint32_t adx = uint32_t(dx < 0 ? -dx : dx);
+        const uint32_t ady = uint32_t(y1 - y0);
+        // where the piece in row r starts; q, rem: the crossing of the
+        // boundary below it (an edge within one row needs neither; r is
+        // its first row, as an edge from above the area spans rows)
+        int32_t xa = x0, fya = y0 - rt;
+        uint32_t q = 0, rem = 0, sq = 0, sr = 0;
+        if (first != last) {
+            const uint32_t step = adx * uint32_t(raster_one);
+            sq = step / ady;
+            sr = step % ady;
+            if (first < area.y1) {
+                raster_jump(adx, uint32_t(top - y0), ady, &q, &rem);
+                xa = x0 + (dx < 0 ? -int32_t(q) : int32_t(q));
+                fya = 0;
+                q += sq;
+                rem += sr;
+                if (rem >= ady) {
+                    rem -= ady;
+                    ++q;
+                }
+            } else {
+                const uint32_t nn = adx * uint32_t((first + 1) * raster_one - y0);
+                q = nn / ady;
+                rem = nn % ady;
+            }
+        }
+        const bool end = r == last;
+        const int32_t xb = end ? x1 : x0 + (dx < 0 ? -int32_t(q) : int32_t(q));
+        if (!end && na == acap) return false;
+        raster_split_piece(da, left, right, area.x1, area.x2, r, xa, fya, xb, end ? y1 - rt : raster_one, dir);
+        if (end) continue;
+        raster_active& a = act[na++];
+        a.xa = xb;
+        a.rem = rem;
+        a.sr = sr;
+        a.idx = uint16_t(idx);
+        a.dir = int8_t(dir);
+        a.sx = int8_t(dx < 0 ? -1 : 1);
+        raster_edge_step& st = slots[idx].s;
+        st.xe = x1;
+        st.ye = y1;
+        st.ady = ady;
+        st.sq = sq;
+    }
+    s.na = na;
+    s.next = next;
+    return true;
+}
+// *out_rest: the row it stopped at, undrawn, because more edges are active there than
+// there's room for (or past the area: it's done)
+GFX_NOINLINE inline gfx_result raster_sweep_edges(const srect16& area, fill_rule rule, void* mem, size_t bytes, uint32_t n, const raster_renderer_ref& renderer,
+                                                  int32_t* out_rest) {
+    *out_rest = int32_t(area.y2) + 1;
+    const int32_t w = int32_t(area.x2) - int32_t(area.x1) + 1;
+    const size_t fixed = raster_dense_row_bytes(w);
+    raster_edge_sweep s;
+    s.slots = (raster_edge_slot*)((uint8_t*)mem + fixed);
+    s.act = (raster_active*)(s.slots + n);
+    s.acap = (bytes - fixed - size_t(n) * sizeof(raster_edge_slot)) / sizeof(raster_active);
+    if (s.acap > n) s.acap = n;
+    s.na = 0;
+    s.next = 0;
+    s.n = n;
+    raster_dense_band& d = s.d;
+    d.acc = (int32_t*)mem;
+    d.mask = (uint32_t*)(d.acc + size_t(w) + 1u);
+    d.x1 = area.x1;
+    d.x2 = area.x2;
+    d.w = w;
+    d.words = (w + 31) / 32;
+    d.h = 1;
+    d.left = int32_t(area.x1) * raster_one;
+    d.right = (int32_t(area.x2) + 1) * raster_one;
+    memset(mem, 0, fixed);
+    for (int32_t r = area.y1; r <= area.y2; ++r) {
+        if (s.na == 0) {
+            if (s.next == n) break;
+            // skip empty rows
+            const int32_t f = raster_edge_first_row(s.slots[s.next].e);
+            if (f > r) r = f;
+            if (r > area.y2) break;
+        }
+        if (!raster_edges_row(s, area, r)) {
+            *out_rest = r;
+            return gfx_result::success;
+        }
+        {
+            raster_dense_row dr;
+            dr.acc = d.acc;
+            dr.mask = d.mask;
+            dr.x1 = d.x1;
+            dr.w = d.w;
+            dr.minw = 0;
+            dr.maxw = d.words - 1;
+            const gfx_result rr = raster_sweep_dense(dr, area.x2, r, rule == fill_rule::even_odd, renderer);
+            if (rr != gfx_result::success) return rr;
+        }
+    }
+    return gfx_result::success;
+}
+
 // Sweeps the area through an edge list and dense rows in mem; no_fit (nothing
 // drawn) when they don't fit, so the caller can band instead. Each edge steps
 // its row crossings exactly as raster_cells::line() does (the same quotient
@@ -1158,220 +1395,25 @@ inline gfx_result raster_run_edges_core(const raster_source_ref& source, const s
                                         const raster_renderer_ref& renderer, raster_edges_result* res) {
     static_assert(sizeof(raster_edge_slot) == sizeof(raster_edge), "the slot must not grow the edge");
     *res = raster_edges_result::no_fit;
-    const bool even_odd = rule == fill_rule::even_odd;
-    const int32_t w = int32_t(area.x2) - int32_t(area.x1) + 1;
-    const size_t words = (size_t(w) + 31u) / 32u;
-    const size_t fixed = raster_dense_row_bytes(w);
+    const size_t fixed = raster_dense_row_bytes(int32_t(area.x2) - int32_t(area.x1) + 1);
     if (bytes < fixed + 4u * (sizeof(raster_edge_slot) + sizeof(raster_active))) return gfx_result::success;
-    const int32_t top = int32_t(area.y1) * raster_one, bottom = (int32_t(area.y2) + 1) * raster_one;
-    const int32_t left = int32_t(area.x1) * raster_one, right = (int32_t(area.x2) + 1) * raster_one;
-    uint8_t* const base = (uint8_t*)mem;
-    raster_edge_slot* const slots = (raster_edge_slot*)(base + fixed);
     // gather: the edges take what's left after the row and a few active edges
     // (how many are active at once is counted after the sort)
     const uint32_t ecap = uint32_t((bytes - fixed - 4u * sizeof(raster_active)) / sizeof(raster_edge_slot));
     // indexes are 16-bit
-    raster_edge_sink sink(slots, ecap > 0xFFFFu ? 0xFFFFu : ecap, top, bottom, right);
-    {
-        raster_sink_ref es = make_raster_sink(sink);
-        source.edges(es);
-    }
-    if (sink.overflow()) return gfx_result::success;
-    const uint32_t n = sink.count();
+    uint32_t n;
+    if (!raster_gather_edges(source, area, (raster_edge_slot*)((uint8_t*)mem + fixed), ecap > 0xFFFFu ? 0xFFFFu : ecap, &n)) return gfx_result::success;
     *res = raster_edges_result::done;
     if (n == 0) return gfx_result::success;
-    // sort by first row
-    {
-        // rows of the area, so an edge from above it sorts into the first
-        const uint32_t h = uint32_t(int32_t(area.y2) - int32_t(area.y1) + 1);
-        const size_t spare = bytes - fixed - size_t(n) * sizeof(raster_edge_slot);
-#ifndef GFX_RASTER_SMALL
-        if (spare >= size_t(h) * 2u * sizeof(uint16_t)) {
-            // a counting sort in place (American flag sort), O(n + h): next[k]
-            // is where row k's next edge goes, end[k] where its edges end. The
-            // memory is the active list's, which isn't in use yet.
-            uint16_t* const nxt = (uint16_t*)(base + fixed + size_t(n) * sizeof(raster_edge_slot));
-            uint16_t* const end = nxt + h;
-            auto key = [&](const raster_edge& e) -> uint32_t {
-                const int32_t k = raster_edge_first_row(e) - int32_t(area.y1);
-                return k < 0 ? 0u : uint32_t(k);
-            };
-            for (uint32_t k = 0; k < h; ++k) end[k] = 0;
-            for (uint32_t i = 0; i < n; ++i) ++end[key(slots[i].e)];
-            uint32_t pos = 0;
-            for (uint32_t k = 0; k < h; ++k) {
-                nxt[k] = uint16_t(pos);
-                pos += end[k];
-                end[k] = uint16_t(pos);
-            }
-            for (uint32_t k = 0; k < h; ++k) {
-                while (nxt[k] < end[k]) {
-                    raster_edge e = slots[nxt[k]].e;
-                    uint32_t kk = key(e);
-                    while (kk != k) {
-                        // e goes to row kk's next place; carry what was there
-                        const raster_edge t = slots[nxt[kk]].e;
-                        slots[nxt[kk]++].e = e;
-                        e = t;
-                        kk = key(e);
-                    }
-                    slots[nxt[k]++].e = e;
-                }
-            }
-        } else
-#else
-        (void)h;
-        (void)spare;
-#endif
-        {
-            // shell sort: in place, no recursion, no memory
-            uint32_t gap = 1;
-            while (gap < n / 3u) gap = gap * 3u + 1u;
-            for (; gap > 0; gap /= 3u) {
-                for (uint32_t i = gap; i < n; ++i) {
-                    const raster_edge t = slots[i].e;
-                    const int32_t k = raster_edge_first_row(t);
-                    uint32_t j = i;
-                    while (j >= gap && raster_edge_first_row(slots[j - gap].e) > k) {
-                        slots[j].e = slots[j - gap].e;
-                        j -= gap;
-                    }
-                    slots[j].e = t;
-                }
-            }
-        }
-    }
-    raster_active* const act = (raster_active*)(base + fixed + size_t(n) * sizeof(raster_edge_slot));
-    size_t acap = (bytes - fixed - size_t(n) * sizeof(raster_edge_slot)) / sizeof(raster_active);
-    if (acap > n) acap = n;
-    // one row of dense band (sharing its splitting with the dense bands)
-    raster_dense_band d;
-    d.acc = (int32_t*)base;
-    d.mask = (uint32_t*)(base + (size_t(w) + 1u) * sizeof(int32_t));
-    d.x1 = area.x1;
-    d.x2 = area.x2;
-    d.w = w;
-    d.words = int32_t(words);
-    d.h = 1;
-    d.left = left;
-    d.right = right;
-    memset(base, 0, fixed);
-    // the splitting's accumulator: the band itself, sharing the dense bands'
-    // copy of the splitting (or, merged, the one copy there is)
-#ifdef GFX_RASTER_MERGED_ACC
-    raster_any_acc da{nullptr, &d};
-#else
-    raster_dense_band& da = d;
-#endif
-    uint32_t next = 0;
-    size_t na = 0;
-    for (int32_t r = area.y1; r <= area.y2; ++r) {
-        if (na == 0) {
-            if (next == n) break;
-            // skip empty rows
-            const int32_t f = raster_edge_first_row(slots[next].e);
-            if (f > r) r = f;
-            if (r > area.y2) break;
-        }
-        const int32_t rt = r * raster_one;
-        d.y0 = r;
-        // the active edges' pieces in this row; drop the edges that end here
-        for (size_t k = 0; k < na;) {
-            raster_active& a = act[k];
-            const raster_edge_step& st = slots[a.idx].s;
-            const bool end = r == ((st.ye - 1) >> raster_shift);
-            int32_t xb = st.xe;
-            if (!end) {
-                a.rem += a.sr;
-                uint32_t q = st.sq;
-                if (a.rem >= st.ady) {
-                    a.rem -= st.ady;
-                    ++q;
-                }
-                xb = a.xa + (a.sx < 0 ? -int32_t(q) : int32_t(q));
-            }
-            raster_split_piece(da, left, right, area.x1, area.x2, r, a.xa, 0, xb, end ? st.ye - rt : raster_one, a.dir);
-            if (end) {
-                act[k] = act[--na];  // order doesn't matter to a dense row
-                continue;
-            }
-            a.xa = xb;
-            ++k;
-        }
-        // start the edges that reach this row, drawing their first piece
-        while (next < n && raster_edge_first_row(slots[next].e) <= r) {
-            const raster_edge e = slots[next].e;
-            const uint32_t idx = next++;
-            const bool down = e.y0 < e.y1;
-            const int32_t x0 = down ? e.x0 : e.x1, y0 = down ? e.y0 : e.y1, x1 = down ? e.x1 : e.x0, y1 = down ? e.y1 : e.y0;
-            const int32_t dir = down ? 1 : -1;
-            const int32_t first = y0 >> raster_shift, last = (y1 - 1) >> raster_shift;
-            const int32_t dx = x1 - x0;
-            const uint32_t adx = uint32_t(dx < 0 ? -dx : dx);
-            const uint32_t ady = uint32_t(y1 - y0);
-            // where the piece in row r starts; q, rem: the crossing of the
-            // boundary below it (an edge within one row needs neither; r is
-            // its first row, as an edge from above the area spans rows)
-            int32_t xa = x0, fya = y0 - rt;
-            uint32_t q = 0, rem = 0, sq = 0, sr = 0;
-            if (first != last) {
-                const uint32_t step = adx * uint32_t(raster_one);
-                sq = step / ady;
-                sr = step % ady;
-                if (first < area.y1) {
-                    raster_jump(adx, uint32_t(top - y0), ady, &q, &rem);
-                    xa = x0 + (dx < 0 ? -int32_t(q) : int32_t(q));
-                    fya = 0;
-                    q += sq;
-                    rem += sr;
-                    if (rem >= ady) {
-                        rem -= ady;
-                        ++q;
-                    }
-                } else {
-                    const uint32_t nn = adx * uint32_t((first + 1) * raster_one - y0);
-                    q = nn / ady;
-                    rem = nn % ady;
-                }
-            }
-            const bool end = r == last;
-            const int32_t xb = end ? x1 : x0 + (dx < 0 ? -int32_t(q) : int32_t(q));
-            if (!end && na == acap) {
-                // more edges at once than fit: band the rest, in dense rows
-                // if one fits (exact, so the rows already drawn match; this
-                // row is drawn again from the start)
-                const srect16 rest(area.x1, int16_t(r), area.x2, area.y2);
-                if (raster_dense_rows(w, bytes) >= 1) return raster_run_dense_bands_core(source, rest, rule, mem, bytes, renderer);
-                return raster_run_core(source, rest, rule, mem, bytes, source.estimate(source.src), renderer);
-            }
-            raster_split_piece(da, left, right, area.x1, area.x2, r, xa, fya, xb, end ? y1 - rt : raster_one, dir);
-            if (end) continue;
-            raster_active& a = act[na++];
-            a.xa = xb;
-            a.rem = rem;
-            a.sr = sr;
-            a.idx = uint16_t(idx);
-            a.dir = int8_t(dir);
-            a.sx = int8_t(dx < 0 ? -1 : 1);
-            raster_edge_step& st = slots[idx].s;
-            st.xe = x1;
-            st.ye = y1;
-            st.ady = ady;
-            st.sq = sq;
-        }
-        {
-            raster_dense_row dr;
-            dr.acc = d.acc;
-            dr.mask = d.mask;
-            dr.x1 = d.x1;
-            dr.w = d.w;
-            dr.minw = 0;
-            dr.maxw = d.words - 1;
-            const gfx_result rr = raster_sweep_dense(dr, area.x2, r, even_odd, renderer);
-            if (rr != gfx_result::success) return rr;
-        }
-    }
-    return gfx_result::success;
+    raster_sort_edges(area, (uint8_t*)mem, bytes, fixed, n);
+    int32_t r;
+    const gfx_result result = raster_sweep_edges(area, rule, mem, bytes, n, renderer, &r);
+    if (result != gfx_result::success || r > int32_t(area.y2)) return result;
+    // more edges at once than fit: band the rest, in dense rows if one fits (exact, so the
+    // rows already drawn match; this row is drawn again from the start)
+    const srect16 rest(area.x1, int16_t(r), area.x2, area.y2);
+    if (raster_dense_rows(int32_t(area.x2) - int32_t(area.x1) + 1, bytes) >= 1) return raster_run_dense_bands_core(source, rest, rule, mem, bytes, renderer);
+    return raster_run_core(source, rest, rule, mem, bytes, source.estimate(source.src), renderer);
 }
 
 // The typed entry points: they erase the source and renderer and call the core.
@@ -1394,7 +1436,7 @@ gfx_result raster_run_edges(const Source& source, const srect16& area, fill_rule
 
 // the area (already clipped) through the paths that fit the memory: the
 // cache's, or stack when that's bigger (null: there's none, and the cache has
-// more than GFX_DRAW_CACHE_STACK_SIZE bytes)
+// at least GFX_DRAW_CACHE_STACK_SIZE bytes)
 struct raster_memory final {
     GFX_NOINLINE static gfx_result in(const raster_source_ref& source, const srect16& area, fill_rule rule, draw_cache* cache, void* stack, size_t stack_bytes,
                                       const raster_renderer_ref& renderer) {
@@ -1468,7 +1510,7 @@ struct raster_memory final {
 inline gfx_result raster_rasterize_core(const raster_source_ref& source, const srect16& area, fill_rule rule, draw_cache* cache, const raster_renderer_ref& renderer) {
     if (cache != nullptr) {
         (void)cache->reserve(GFX_DRAW_CACHE_STACK_SIZE);
-        if (cache->size() > GFX_DRAW_CACHE_STACK_SIZE) return raster_memory::in(source, area, rule, cache, nullptr, 0, renderer);
+        if (cache->size() >= GFX_DRAW_CACHE_STACK_SIZE) return raster_memory::in(source, area, rule, cache, nullptr, 0, renderer);
     }
     return raster_memory::on_stack(source, area, rule, cache, renderer);
 }
@@ -2168,12 +2210,13 @@ namespace draw {
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Paint, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const Source& source, Paint paint,
                                                                         fill_rule rule = fill_rule::non_zero,
-                                                                        const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, source, paint, rule, identity_matrix(), nullptr, clip);
+                                                                        const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::raster_draw(destination, source, paint, rule, identity_matrix(), helpers::draw_scratch(scratch), clip);
 }
 /// @brief rasterize() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
@@ -2196,11 +2239,12 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destin
 /// @param rule how overlapping and self-intersecting areas are decided
 /// @param m matrix::identity (no cost), a matrix or a matrixr
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const Source& source,
-                                                                                                     Paint paint, fill_rule rule, const Transform& m, const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, source, paint, rule, m, nullptr, clip);
+                                                                                                     Paint paint, fill_rule rule, const Transform& m, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::raster_draw(destination, source, paint, rule, m, helpers::draw_scratch(scratch), clip);
 }
 /// @brief rasterize() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
@@ -2226,12 +2270,13 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, const coord_path& path, Paint paint,
                                                                              fill_rule rule = fill_rule::non_zero,
-                                                                             const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, helpers::polygon_edges(path), paint, rule, identity_matrix(), nullptr, clip);
+                                                                             const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::raster_draw(destination, helpers::polygon_edges(path), paint, rule, identity_matrix(), helpers::draw_scratch(scratch), clip);
 }
 /// @brief filled_polygon() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
@@ -2254,12 +2299,13 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(D
 /// @param rule how overlapping and self-intersecting areas are decided
 /// @param m matrix::identity (no cost), a matrix or a matrixr
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, const coord_path& path,
                                                                                                           Paint paint, fill_rule rule, const Transform& m,
-                                                                                                          const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, helpers::polygon_edges(path), paint, rule, m, nullptr, clip);
+                                                                                                          const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::raster_draw(destination, helpers::polygon_edges(path), paint, rule, m, helpers::draw_scratch(scratch), clip);
 }
 /// @brief filled_polygon() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination

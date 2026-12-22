@@ -67,8 +67,8 @@ struct idct<2> {
     }
 };
 template <int N>
-void to_pixels(const int16_t* c, uint8_t* out, size_t stride) {
-    uint32_t mid[size_t(N) * size_t(N)], s[size_t(N)], d[size_t(N)];
+void to_pixels(const int16_t* c, uint32_t* mid, uint8_t* out, size_t stride) {
+    uint32_t s[size_t(N)], d[size_t(N)];
     for (int x = 0; x < N; ++x) {
         int32_t any = 0;
         for (int y = 0; y < N; ++y) {
@@ -94,6 +94,46 @@ void to_pixels(const int16_t* c, uint8_t* out, size_t stride) {
             for (int x = 0; x < N; ++x) d[x] = clamp8(int32_t(d[x]));
         }
         for (int x = 0; x < N; ++x) out[x] = uint8_t(d[x]);
+    }
+}
+// how a component is made: its blocks' side, and what's left to repeat
+struct jpg_plane final {
+    uint8_t* at;
+    size_t stride;
+    uint8_t side, across, down;  // across, down: how far to shift a pixel's position
+};
+// An MCU's pixels, cw by ch of its w across, from its three components. (Not
+// inlined: what it needs shouldn't be there while the piece is drawn.)
+GFX_NOINLINE void colors(const jpg_plane* planes, bool rgb, uint8_t* made, uint32_t w, uint32_t cw, uint32_t ch) {
+    uint8_t* d = made;
+    for (uint32_t v = 0; v < ch; ++v, d += (w - cw) * 3) {
+        const uint8_t* a[3];
+        for (int i = 0; i < 3; ++i) a[i] = planes[i].at + size_t(v >> planes[i].down) * planes[i].stride;
+        if (rgb) {
+            for (uint32_t u = 0; u < cw; ++u, d += 3) {
+                for (int i = 0; i < 3; ++i) d[i] = a[i][u >> planes[i].across];
+            }
+            continue;
+        }
+        // what the color adds is the same for each pixel it's repeated over
+        const uint32_t repeat = 1u << (planes[1].across < planes[2].across ? planes[1].across : planes[2].across);
+        for (uint32_t u = 0; u < cw;) {
+            const int32_t cb = int32_t(a[1][u >> planes[1].across]) - 128, cr = int32_t(a[2][u >> planes[2].across]) - 128;
+            const int32_t red = (91881 * cr + 32768) >> 16, green = (-22554 * cb - 46802 * cr + 32768) >> 16, blue = (116130 * cb + 32768) >> 16;
+            for (const uint32_t past = cw - u < repeat ? cw : u + repeat; u < past; ++u, d += 3) {
+                const int32_t l = a[0][u >> planes[0].across];
+                int32_t x0 = l + red, x1 = l + green, x2 = l + blue;
+                // (one test for all three: few pixels need clamping)
+                if (uint32_t(x0 | x1 | x2) > 255u) {
+                    x0 = clamp8(x0);
+                    x1 = clamp8(x1);
+                    x2 = clamp8(x2);
+                }
+                d[0] = uint8_t(x0);
+                d[1] = uint8_t(x1);
+                d[2] = uint8_t(x2);
+            }
+        }
     }
 }
 unsigned log2_of(unsigned v) { return v >= 8 ? 3 : v >> 1; }  // 1, 2, 4 or 8
@@ -159,6 +199,7 @@ struct jpg_image_decoder::run final {
     uint8_t dc_of[3], ac_of[3];
     int16_t before[3];  // each component's last DC
     int16_t block[64];
+    uint32_t mid[64];  // the transform's, between its columns and its rows
     uint16_t quant[4][64];
     helpers::huffman_table dc[2], ac[2];
     uint16_t dc_symbols[2][16], ac_symbols[2][256];
@@ -256,9 +297,9 @@ struct jpg_image_decoder::run final {
             for (int y = 0; y < side; ++y, out += stride) memset(out, v, size_t(side));
             return;
         }
-        if (side == 8) to_pixels<8>(block, out, stride);
-        else if (side == 4) to_pixels<4>(block, out, stride);
-        else to_pixels<2>(block, out, stride);
+        if (side == 8) to_pixels<8>(block, mid, out, stride);
+        else if (side == 4) to_pixels<4>(block, mid, out, stride);
+        else to_pixels<2>(block, mid, out, stride);
         memset(block, 0, sizeof(block));
     }
     // a restart marker: what came before doesn't matter to what's next
@@ -364,12 +405,7 @@ gfx_result jpg_image_decoder::headers(run& r) const {
     }
 }
 gfx_result jpg_image_decoder::picture(run& r, unsigned reduction, const rect16& wanted, image_sink& sink) const {
-    // how each component is made: its blocks' side, and what's left to repeat
-    struct plane final {
-        uint8_t* at;
-        size_t stride;
-        uint8_t side, across, down;  // across, down: how far to shift a pixel's position
-    } planes[3];
+    jpg_plane planes[3];
     const unsigned side = 8u >> reduction, w = side * m_across, h = side * m_down;
     uint8_t* at = reinterpret_cast<uint8_t*>(&r + 1);
     for (int i = 0; i < m_count; ++i) {
@@ -378,7 +414,7 @@ gfx_result jpg_image_decoder::picture(run& r, unsigned reduction, const rect16& 
         // a halved picture has halved chroma's full detail
         unsigned s = side * (x < y ? x : y);
         if (s > 8) s = 8;
-        planes[i] = plane{at, size_t(s) * c.across, uint8_t(s), uint8_t(log2_of(side * x / s)), uint8_t(log2_of(side * y / s))};
+        planes[i] = jpg_plane{at, size_t(s) * c.across, uint8_t(s), uint8_t(log2_of(side * x / s)), uint8_t(log2_of(side * y / s))};
         at += planes[i].stride * s * c.down;
     }
     uint8_t* const made = at;
@@ -394,7 +430,7 @@ gfx_result jpg_image_decoder::picture(run& r, unsigned reduction, const rect16& 
             if (y + h > wanted.y2 && x > wanted.x2) return gfx_result::success;  // that was the last of it
             const bool skip = y + h <= wanted.y1 || x > wanted.x2 || x + w <= wanted.x1;
             for (int i = 0; i < m_count; ++i) {
-                const plane& p = planes[i];
+                const jpg_plane& p = planes[i];
                 for (int k = 0; k < m_parts[i].down; ++k) {
                     for (int j = 0; j < m_parts[i].across; ++j) {
                         int last = 0;
@@ -411,36 +447,7 @@ gfx_result jpg_image_decoder::picture(run& r, unsigned reduction, const rect16& 
             if (m_count == 1) {
                 result = sink.block(image_block{bounds, planes[0].at, planes[0].stride, image_pixels::gray8});
             } else {
-                uint8_t* d = made;
-                for (uint32_t v = 0; v < ch; ++v, d += (w - cw) * 3) {
-                    const uint8_t* a[3];
-                    for (int i = 0; i < 3; ++i) a[i] = planes[i].at + size_t(v >> planes[i].down) * planes[i].stride;
-                    if (r.rgb) {
-                        for (uint32_t u = 0; u < cw; ++u, d += 3) {
-                            for (int i = 0; i < 3; ++i) d[i] = a[i][u >> planes[i].across];
-                        }
-                        continue;
-                    }
-                    // what the color adds is the same for each pixel it's repeated over
-                    const uint32_t repeat = 1u << (planes[1].across < planes[2].across ? planes[1].across : planes[2].across);
-                    for (uint32_t u = 0; u < cw;) {
-                        const int32_t cb = int32_t(a[1][u >> planes[1].across]) - 128, cr = int32_t(a[2][u >> planes[2].across]) - 128;
-                        const int32_t red = (91881 * cr + 32768) >> 16, green = (-22554 * cb - 46802 * cr + 32768) >> 16, blue = (116130 * cb + 32768) >> 16;
-                        for (const uint32_t past = cw - u < repeat ? cw : u + repeat; u < past; ++u, d += 3) {
-                            const int32_t l = a[0][u >> planes[0].across];
-                            int32_t x0 = l + red, x1 = l + green, x2 = l + blue;
-                            // (one test for all three: few pixels need clamping)
-                            if (uint32_t(x0 | x1 | x2) > 255u) {
-                                x0 = clamp8(x0);
-                                x1 = clamp8(x1);
-                                x2 = clamp8(x2);
-                            }
-                            d[0] = uint8_t(x0);
-                            d[1] = uint8_t(x1);
-                            d[2] = uint8_t(x2);
-                        }
-                    }
-                }
+                colors(planes, r.rgb, made, w, cw, ch);
                 result = sink.block(image_block{bounds, made, size_t(w) * 3, image_pixels::rgb888});
             }
             if (result != gfx_result::success) return result;

@@ -38,5 +38,7 @@
 #include "gfx_png_image.hpp"
 #include "gfx_jpg_image.hpp"
 #include "gfx_auto_image.hpp"
+#include "gfx_vector_image.hpp"
+#include "gfx_tvg_image.hpp"
 #include "gfx_draw_image.hpp"
 #endif

@@ -1500,11 +1500,12 @@ namespace draw {
 /// @param rule how overlapping and self-intersecting areas are decided
 /// @param m matrix::identity (no cost), a matrix or a matrixr
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Coord, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const basic_geometry<Coord>& source,
-                                                                                                     Paint paint, fill_rule rule, const Transform& m, const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, source.view(), paint, rule, m, nullptr, clip);
+                                                                                                     Paint paint, fill_rule rule, const Transform& m, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::raster_draw(destination, source.view(), paint, rule, m, helpers::draw_scratch(scratch), clip);
 }
 /// @brief rasterize() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination

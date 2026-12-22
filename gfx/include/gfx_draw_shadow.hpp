@@ -114,6 +114,8 @@ struct has_round_box<T, void_t<decltype(declval_helper<const T&>().round_box())>
 // the blur used, 24.8: from 0 to 1024 pixels
 constexpr int32_t shadow_blur(const shadow_style& s) { return s.blur.raw < 0 ? 0 : s.blur.raw > 262144 ? 262144 : s.blur.raw; }
 
+// the least memory a shadow can be drawn in, in bytes
+constexpr size_t shadow_least = 256;
 // Memory for the draw: held in the cache while there's room, or the caller's
 // stack buffer. A cache's memory moves when it grows, so ask each time.
 class shadow_memory final {
@@ -311,12 +313,15 @@ gfx_result shadow_compose(Field& field, const raster_source_ref& shape, const sh
     return raster_rasterize_clipped_core(make_raster_source(all), fill_rule::non_zero, shape, style.rule, area, cache, rr, side);
 }
 
+// the pixels a box's shadow can touch; false for none (not a template, so the
+// field isn't in the frame of the draw)
+bool shadow_box_bounds(const raster_round_box& box, const shadow_style& style, srect16* out);
 template <typename Source>
 gfx_result shadow_area(const Source& source, const shadow_style& style, srect16* out, bool* any) {
     *any = false;
     if constexpr (has_round_box<Source>::value) {
         if (!style.inset) {
-            *any = shadow_box_field(shadow_cast(source.round_box(), style), style).bounds(out);
+            *any = shadow_box_bounds(source.round_box(), style, out);
             return gfx_result::success;
         }
     } else if (style.spread.raw != 0) {
@@ -334,14 +339,34 @@ gfx_result shadow_area(const Source& source, const shadow_style& style, srect16*
     return gfx_result::success;
 }
 
+// What a shadow is drawn with, whatever casts it.
+struct shadow_job final {
+    const raster_source_ref& shape;  // where it stops
+    const shadow_style& style;
+    srect16 area;
+    const raster_source_ref* clip;
+    fill_rule clip_rule;
+    draw_cache* cache;
+    const raster_renderer_ref& inner;
+    // the caller's stack buffer, or null when the cache has room for the row or the
+    // mask (at least shadow_least bytes)
+    uint8_t* stack;
+    size_t stack_size;
+    bool starved;  // set, with nothing drawn, when there was less memory than that after all
+    bool enough(const shadow_memory& mem) {
+        starved = mem.size() < shadow_least;
+        return !starved;
+    }
+};
 // the shadow of cast (moved by offset already in style), stopping at shape, by way of a mask
 template <typename Cast>
-gfx_result shadow_masked(const Cast& cast, const raster_source_ref& shape, const shadow_style& style, const srect16& area, const raster_source_ref* clip,
-                         fill_rule clip_rule, draw_cache* cache, uint8_t* stack, size_t stack_size, const raster_renderer_ref& inner) {
+GFX_NOINLINE gfx_result shadow_masked(const Cast& cast, const shadow_style& style, shadow_job& job) {
     shadow_mask_field field(style);
+    const srect16& area = job.area;
     const int w = area.x2 - area.x1 + 1, h = area.y2 - area.y1 + 1;
-    const size_t want = field.want(w, h);
-    const shadow_memory mem(want > stack_size ? cache : nullptr, want, stack_size + 1, stack, stack_size);
+    const size_t want = field.want(w, h) < shadow_least ? size_t(shadow_least) : field.want(w, h);
+    const shadow_memory mem(want > job.stack_size ? job.cache : nullptr, want, job.stack_size < shadow_least ? size_t(shadow_least) : job.stack_size + 1, job.stack, job.stack_size);
+    if (!job.enough(mem)) return gfx_result::out_of_memory;
     field.memory(&mem);
     const transformed_source_ref<Cast> ref(cast);
     int tw, th;
@@ -351,14 +376,33 @@ gfx_result shadow_masked(const Cast& cast, const raster_source_ref& shape, const
             const srect16 tile(int16_t(x), int16_t(y), int16_t(x + tw - 1 < area.x2 ? x + tw - 1 : area.x2), int16_t(y + th - 1 < area.y2 ? y + th - 1 : area.y2));
             srect16 cells;
             const raster_xform m = field.begin(tile, &cells);
-            gfx_result r = rasterize(transformed_edges<transformed_source_ref<Cast>, raster_xform>(ref, m), style.rule, cells, cache, field);
+            gfx_result r = rasterize(transformed_edges<transformed_source_ref<Cast>, raster_xform>(ref, m), style.rule, cells, job.cache, field);
             if (r != gfx_result::success) return r;
             field.blur();
-            r = shadow_compose(field, shape, style, tile, clip, clip_rule, cache, inner);
+            r = shadow_compose(field, job.shape, style, tile, job.clip, job.clip_rule, job.cache, job.inner);
             if (r != gfx_result::success) return r;
         }
     }
     return gfx_result::success;
+}
+// the shadow of a box with round corners
+gfx_result shadow_boxed(const raster_round_box& box, shadow_job& job);
+// any shape's shadow, in the job's memory
+template <typename Source>
+gfx_result shadow_run(const Source& source, shadow_job& job) {
+    if constexpr (has_round_box<Source>::value) {
+        return shadow_boxed(source.round_box(), job);
+    } else {
+        return shadow_masked(source, job.style, job);
+    }
+}
+template <typename Source>
+GFX_NOINLINE gfx_result shadow_on_stack(const Source& source, shadow_job& job) {
+    alignas(max_align) uint8_t stack[GFX_SHADOW_STACK_SIZE];
+    static_assert(sizeof(stack) >= shadow_least, "GFX_SHADOW_STACK_SIZE must be at least 256");
+    job.stack = stack;
+    job.stack_size = sizeof(stack);
+    return shadow_run(source, job);
 }
 
 template <typename Destination, typename Source, typename Paint, typename Clip>
@@ -387,28 +431,19 @@ gfx_result shadow_draw(Destination& destination, const Source& source, Paint pai
     }
     span_renderer_t<Destination, Paint> rn(destination, paint, rect, identity_matrix(), cache);
     if (!rn.visible() || !area.intersects(rn.clip())) return gfx_result::success;
-    area = area.crop(rn.clip());
-    const raster_renderer_ref inner = make_raster_renderer(rn);
-    alignas(max_align) uint8_t stack[GFX_SHADOW_STACK_SIZE];
-    static_assert(sizeof(stack) >= 256, "GFX_SHADOW_STACK_SIZE must be at least 256");
     const raster_source_ref shape = make_raster_source(source);
-    if constexpr (has_round_box<Source>::value) {
-        const raster_round_box box = source.round_box(), cast = shadow_cast(box, style);
-        if (shadow_blur(style) < raster_one) {
-            // a hard edge: the box itself, anti-aliased
-            shadow_style hard = style;
-            hard.offset = coord_point();
-            return shadow_masked(round_box_edges(cast), shape, hard, area, clip_src, clip_rule, cache, stack, sizeof(stack), inner);
+    const raster_renderer_ref inner = make_raster_renderer(rn);
+    shadow_job job{shape, style, area.crop(rn.clip()), clip_src, clip_rule, cache, inner, nullptr, 0, false};
+    if (cache != nullptr) {
+        // with room in the cache for its part and the rasterizer's, nothing's on the stack
+        constexpr size_t room = 2u * GFX_SHADOW_STACK_SIZE;
+        (void)cache->reserve(room);
+        if (cache->size() >= room) {
+            const gfx_result r = shadow_run(source, job);
+            if (!job.starved) return r;
         }
-        shadow_box_field field(cast, style);
-        const size_t want = field.want();
-        const shadow_memory mem(want > sizeof(stack) ? cache : nullptr, want, sizeof(stack) + 1, stack, sizeof(stack));
-        field.memory(&mem);
-        if (clip_src == nullptr && !style.inset && style.edge == shadow_edge::under) return shadow_box_rows(field, box, area, inner);
-        return shadow_compose(field, shape, style, area, clip_src, clip_rule, cache, inner);
-    } else {
-        return shadow_masked(source, shape, style, area, clip_src, clip_rule, cache, stack, sizeof(stack), inner);
     }
+    return shadow_on_stack(source, job);
 }
 }  // namespace helpers
 
@@ -422,12 +457,13 @@ namespace draw {
 /// @param paint a color in any pixel type (usually translucent), or a paint
 /// @param style the offset, blur and so on
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw (not_supported for a spread on a shape that isn't a box or an ellipse)
 template <typename Destination, typename Source, typename Paint, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_edge_source<Source>::value && helpers::is_draw_clip_v<Clip>, gfx_result> shadow(Destination& destination, const Source& shape,
                                                                                                                 Paint paint, const shadow_style& style,
-                                                                                                                const Clip& clip = Clip()) {
-    return helpers::shadow_draw(destination, shape, paint, style, nullptr, clip);
+                                                                                                                const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::shadow_draw(destination, shape, paint, style, helpers::draw_scratch(scratch), clip);
 }
 /// @brief shadow() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
@@ -449,11 +485,12 @@ helpers::enable_if_t<helpers::is_edge_source<Source>::value && helpers::is_draw_
 /// @param paint a color in any pixel type (usually translucent), or a paint
 /// @param style the offset, blur and so on
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> shadow(Destination& destination, const coord_rect& bounds, Paint paint, const shadow_style& style,
-                                                                       const Clip& clip = Clip()) {
-    return helpers::shadow_draw(destination, rounded_rectangle_edges(bounds, corner_radii()), paint, style, nullptr, clip);
+                                                                       const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::shadow_draw(destination, rounded_rectangle_edges(bounds, corner_radii()), paint, style, helpers::draw_scratch(scratch), clip);
 }
 /// @brief The shadow of a rectangle, with a draw cache.
 /// @param destination the draw destination
@@ -477,11 +514,12 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> shadow(Destinati
 /// @param radii the corner radii in pixels: one, or a horizontal and a vertical
 /// @param style the offset, blur and so on
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> shadow(Destination& destination, const coord_rect& bounds, Paint paint, corner_radii radii,
-                                                                       const shadow_style& style, const Clip& clip = Clip()) {
-    return helpers::shadow_draw(destination, rounded_rectangle_edges(bounds, radii), paint, style, nullptr, clip);
+                                                                       const shadow_style& style, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::shadow_draw(destination, rounded_rectangle_edges(bounds, radii), paint, style, helpers::draw_scratch(scratch), clip);
 }
 /// @brief The shadow of a rounded rectangle, with a draw cache.
 /// @param destination the draw destination

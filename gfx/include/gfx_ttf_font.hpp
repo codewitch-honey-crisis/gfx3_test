@@ -62,6 +62,9 @@ class ttf_font_decoder final : public vector_font_decoder {
     int16_t bearing(uint32_t index) const;
     bool locate(uint32_t index, uint32_t* out_offset, uint32_t* out_size) const;
     bool glyf_outline(uint32_t index, const placing& at, int depth, int* budget, outline_sink& sink, gfx_result* result) const;
+    bool glyf_parts(uint32_t p, uint32_t end, const placing& at, int depth, int* budget, outline_sink& sink, gfx_result* result) const;
+    uint32_t glyf_part(uint32_t p, uint32_t end, const placing& at, uint16_t* out_part, placing* out_to, bool* out_more, gfx_result* result) const;
+    bool glyf_lists(uint32_t first_flag, uint32_t end, uint32_t points, uint32_t* out_x, uint32_t* out_y) const;
     bool glyf_simple(uint32_t position, uint32_t end, int contours, const placing& at, outline_sink& sink, gfx_result* result) const;
 
     bool read_index(uint32_t position, cff_index* out, uint32_t* out_end) const;

@@ -1,7 +1,8 @@
 # Test images
 
-Used by the tests and the benches. `test_images.hpp` holds every file here as an array. All of them
-were made for this repository and are public domain.
+Used by the tests and the benches. `test_images.hpp` holds every file here as an array. The png
+and jpg files were made for this repository and are public domain. The tvg files are TinyVG's own examples
+(https://github.com/TinyVG/examples), under the MIT license in `TINYVG_LICENSE.txt`.
 
 | file | what it is |
 | --- | --- |
@@ -13,3 +14,5 @@ were made for this repository and are public domain.
 | `small_progressive.jpg` | 48x36, progressive: one the decoder turns down |
 | `small_palette.png` | 48x36, a 16-color palette, 4 bits |
 | `small_interlaced.png` | 48x36, 24 bits, interlaced |
+| `everything.tvg` | TinyVG's test picture, 400x768: every command with every kind of paint, 16-bit coordinates |
+| `shield-8.tvg`, `shield-16.tvg`, `shield-32.tvg` | an icon, 24x24, at each size of coordinate |

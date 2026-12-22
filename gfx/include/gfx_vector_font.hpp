@@ -109,6 +109,8 @@ class vector_font final : public font {
     draw_cache* m_scratch;
     font_bit_depth m_depth;
 
+    gfx_result render_in(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride, draw_cache* scratch) const;
+
    public:
     /// @brief A font over a decoder.
     /// @param decoder the decoder, initialized (it must outlive the font)
@@ -136,6 +138,8 @@ class vector_font final : public font {
     gfx_result metrics(fixed24_8 size, font_metrics* out_metrics) const override;
     gfx_result glyph(fixed24_8 size, int32_t codepoint, int32_t next_codepoint, font_glyph* out_glyph) const override;
     gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const override;
+    // (its own scratch() memory comes first, if it has some)
+    gfx_result render_with(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride, draw_cache& scratch) const override;
     fixed24_8 kern(const font_glyph& glyph, int32_t next_codepoint) const override;
     bool kerning() const override { return m_decoder->metrics().kerning; }
     const vector_font* outlines() const override { return this; }

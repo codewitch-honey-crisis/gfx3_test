@@ -443,19 +443,19 @@ struct ttf_font_decoder::glyf_cursor final {
     bool failed;
     glyf_cursor(const ttf_font_decoder* d, uint32_t position, uint32_t end_) : decoder(d), next(position), end(end_), buffer(), at(0), count(0), failed(false) {}
     uint32_t position() const { return next - uint32_t(count - at); }
-    uint8_t u8() {
-        if (at == count) {
-            const uint32_t left = next < end ? end - next : 0, n = left < sizeof(buffer) ? left : uint32_t(sizeof(buffer));
-            if (n == 0 || !decoder->read_at(next, buffer, n)) {
-                failed = true;
-                return 0;
-            }
-            next += n;
-            at = 0;
-            count = uint8_t(n);
+    // (not inlined: there are three of these side by side, and it's seldom needed)
+    GFX_NOINLINE bool load() {
+        const uint32_t left = next < end ? end - next : 0, n = left < sizeof(buffer) ? left : uint32_t(sizeof(buffer));
+        if (n == 0 || !decoder->read_at(next, buffer, n)) {
+            failed = true;
+            return false;
         }
-        return buffer[at++];
+        next += n;
+        at = 0;
+        count = uint8_t(n);
+        return true;
     }
+    uint8_t u8() { return at == count && !load() ? uint8_t(0) : buffer[at++]; }
     int32_t s16() {
         const uint32_t h = u8();
         return int16_t(h << 8 | u8());
@@ -493,95 +493,117 @@ bool ttf_font_decoder::glyf_outline(uint32_t index, const placing& at, int depth
     if (contours >= 0) return glyf_simple(offset + 10, offset + size, contours, at, sink, result);
     if (depth >= k_max_depth) return true;
     // a glyph made of others
-    uint32_t p = offset + 10;
+    return glyf_parts(offset + 10, offset + size, at, depth, budget, sink, result);
+}
+GFX_NOINLINE bool ttf_font_decoder::glyf_parts(uint32_t p, uint32_t end, const placing& at, int depth, int* budget, outline_sink& sink, gfx_result* result) const {
     for (;;) {
         if (--*budget < 0) return true;
-        uint8_t b[16];
-        const uint32_t left = offset + size - p;
-        if (left < 6 || left > size) return true;
-        const size_t n = left < sizeof(b) ? size_t(left) : sizeof(b);
-        memset(b, 0, sizeof(b));
-        if (!read_at(p, b, n)) {
-            *result = gfx_result::io_error;
-            return true;
-        }
-        const uint16_t flags = be16(b), part = be16(b + 2);
-        const uint8_t* q = b + 4;
-        int32_t dx = 0, dy = 0;
-        // (offsets that are point numbers instead, which fonts hardly use, count as 0)
-        if (flags & 1u) {
-            if (flags & 2u) {
-                dx = int16_t(be16(q));
-                dy = int16_t(be16(q + 2));
-            }
-            q += 4;
-        } else {
-            if (flags & 2u) {
-                dx = int8_t(q[0]);
-                dy = int8_t(q[1]);
-            }
-            q += 2;
-        }
-        const auto f2dot14 = [&q] {
-            const int32_t v = int32_t(int16_t(be16(q))) * 4;
-            q += 2;
-            return v;
-        };
-        int32_t a = 65536, bb = 0, c = 0, d = 65536;
-        if (flags & 0x08u) {
-            a = d = f2dot14();
-        } else if (flags & 0x40u) {
-            a = f2dot14();
-            d = f2dot14();
-        } else if (flags & 0x80u) {
-            a = f2dot14();
-            bb = f2dot14();
-            c = f2dot14();
-            d = f2dot14();
-        }
-        // this component's matrix, then the one it's in
         placing to;
-        const bool plain = (flags & 0xC8u) == 0;
-        to.plain = at.plain && plain;
-        using helpers::fx16_mul;
-        if (at.plain) {
-            to.a = a;
-            to.b = bb;
-            to.c = c;
-            to.d = d;
-        } else {
-            to.a = fx16_mul(a, at.a) + fx16_mul(bb, at.c);
-            to.b = fx16_mul(a, at.b) + fx16_mul(bb, at.d);
-            to.c = fx16_mul(c, at.a) + fx16_mul(d, at.c);
-            to.d = fx16_mul(c, at.b) + fx16_mul(d, at.d);
-        }
-        at.map(dx * 256, dy * 256, &to.e, &to.f);
+        uint16_t part;
+        bool more;
+        const uint32_t n = glyf_part(p, end, at, &part, &to, &more, result);
+        if (n == 0) return true;
         if (!glyf_outline(part, to, depth + 1, budget, sink, result)) return false;
-        if (*result != gfx_result::success || (flags & 0x20u) == 0) return true;
-        p += uint32_t(q - b);
+        if (*result != gfx_result::success || !more) return true;
+        p += n;
     }
 }
-bool ttf_font_decoder::glyf_simple(uint32_t position, uint32_t end, int contours, const placing& at, outline_sink& sink, gfx_result* result) const {
+// One part of a glyph made of others: which glyph it is, and where it goes. Gives
+// the bytes it takes (0: there's no more to read). Not inlined, so it isn't on the stack
+// while the part is drawn.
+GFX_NOINLINE uint32_t ttf_font_decoder::glyf_part(uint32_t p, uint32_t end, const placing& at, uint16_t* out_part, placing* out_to, bool* out_more, gfx_result* result) const {
+    placing& to = *out_to;
+    uint8_t b[16];
+    const uint32_t left = end - p;
+    if (left < 6 || p > end) return 0;
+    const size_t n = left < sizeof(b) ? size_t(left) : sizeof(b);
+    memset(b, 0, sizeof(b));
+    if (!read_at(p, b, n)) {
+        *result = gfx_result::io_error;
+        return 0;
+    }
+    const uint16_t flags = be16(b);
+    *out_part = be16(b + 2);
+    const uint8_t* q = b + 4;
+    int32_t dx = 0, dy = 0;
+    // (offsets that are point numbers instead, which fonts hardly use, count as 0)
+    if (flags & 1u) {
+        if (flags & 2u) {
+            dx = int16_t(be16(q));
+            dy = int16_t(be16(q + 2));
+        }
+        q += 4;
+    } else {
+        if (flags & 2u) {
+            dx = int8_t(q[0]);
+            dy = int8_t(q[1]);
+        }
+        q += 2;
+    }
+    const auto f2dot14 = [&q] {
+        const int32_t v = int32_t(int16_t(be16(q))) * 4;
+        q += 2;
+        return v;
+    };
+    int32_t a = 65536, bb = 0, c = 0, d = 65536;
+    if (flags & 0x08u) {
+        a = d = f2dot14();
+    } else if (flags & 0x40u) {
+        a = f2dot14();
+        d = f2dot14();
+    } else if (flags & 0x80u) {
+        a = f2dot14();
+        bb = f2dot14();
+        c = f2dot14();
+        d = f2dot14();
+    }
+    // this component's matrix, then the one it's in
+    const bool plain = (flags & 0xC8u) == 0;
+    to.plain = at.plain && plain;
+    using helpers::fx16_mul;
+    if (at.plain) {
+        to.a = a;
+        to.b = bb;
+        to.c = c;
+        to.d = d;
+    } else {
+        to.a = fx16_mul(a, at.a) + fx16_mul(bb, at.c);
+        to.b = fx16_mul(a, at.b) + fx16_mul(bb, at.d);
+        to.c = fx16_mul(c, at.a) + fx16_mul(d, at.c);
+        to.d = fx16_mul(c, at.b) + fx16_mul(d, at.d);
+    }
+    at.map(dx * 256, dy * 256, &to.e, &to.f);
+    *out_more = (flags & 0x20u) != 0;
+    return uint32_t(q - b);
+}
+// where a glyph's x steps and y steps start, from its flags; false if they're cut short
+GFX_NOINLINE bool ttf_font_decoder::glyf_lists(uint32_t first_flag, uint32_t end, uint32_t points, uint32_t* out_x, uint32_t* out_y) const {
+    glyf_cursor flags(this, first_flag, end);
+    uint32_t xs = 0;
+    for (uint32_t i = 0; i < points;) {
+        const uint8_t f = flags.u8();
+        const uint32_t n = (f & 8u) ? uint32_t(flags.u8()) + 1u : 1u;
+        if (flags.failed) return false;
+        xs += (f & 2u) ? n : (f & 16u) ? 0u : n * 2;
+        i += n;
+    }
+    *out_x = flags.position();
+    *out_y = *out_x + xs;
+    return true;
+}
+GFX_NOINLINE bool ttf_font_decoder::glyf_simple(uint32_t position, uint32_t end, int contours, const placing& at, outline_sink& sink, gfx_result* result) const {
     if (contours == 0) return true;
     // The points are three lists, flags, then x and y steps, whose lengths
     // depend on the flags: find where each starts, then read them side by side.
     const uint32_t points = uint32_t(u16(position + uint32_t(contours - 1) * 2)) + 1u;
     const uint32_t hints = position + uint32_t(contours) * 2;
     const uint32_t first_flag = hints + 2 + u16(hints);
-    uint32_t xs = 0;
-    glyf_cursor flags(this, first_flag, end);
-    for (uint32_t i = 0; i < points;) {
-        const uint8_t f = flags.u8();
-        const uint32_t n = (f & 8u) ? uint32_t(flags.u8()) + 1u : 1u;
-        if (flags.failed) {
-            *result = gfx_result::invalid_format;
-            return true;
-        }
-        xs += (f & 2u) ? n : (f & 16u) ? 0u : n * 2;
-        i += n;
+    uint32_t first_x, first_y;
+    if (!glyf_lists(first_flag, end, points, &first_x, &first_y)) {
+        *result = gfx_result::invalid_format;
+        return true;
     }
-    glyf_cursor x_steps(this, flags.position(), end), y_steps(this, flags.position() + xs, end);
-    flags = glyf_cursor(this, first_flag, end);
+    glyf_cursor flags(this, first_flag, end), x_steps(this, first_x, end), y_steps(this, first_y, end);
     uint8_t flag = 0, repeats = 0;
     int32_t x = 0, y = 0;
     uint32_t i = 0;

@@ -4,6 +4,7 @@ namespace {
 // sizes are held to this, so the scaling stays in 32 bits
 constexpr int32_t k_max_size = 1024;
 // how far a cut curve may stray, 24.8: 1/16 pixel
+constexpr size_t k_scratch = 1536;
 constexpr int32_t k_tolerance = 16;
 
 // font units to pixels at a size. The factor has 22 fraction bits, so long
@@ -207,12 +208,20 @@ fixed24_8 vector_font::kern(const font_glyph& glyph, int32_t next_codepoint) con
     return fixed24_8::from_raw(unit_scale(m, glyph.size.raw)(m_decoder->kern(glyph.source.data, m_decoder->index(next_codepoint)) * 256));
 }
 gfx_result vector_font::render(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const {
+    return render_in(glyph, window, out, stride, m_scratch);
+}
+gfx_result vector_font::render_with(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride, draw_cache& scratch) const {
+    return render_in(glyph, window, out, stride, m_scratch != nullptr ? m_scratch : &scratch);
+}
+gfx_result vector_font::render_in(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride, draw_cache* scratch) const {
     if (out == nullptr || window.x2 >= glyph.dimensions.width || window.y2 >= glyph.dimensions.height) return gfx_result::invalid_argument;
     const size_t n = helpers::coverage_stride(size_t(window.x2) - window.x1 + 1, glyph.depth);
     for (size_t y = 0; y <= size_t(window.y2) - window.y1; ++y) memset(out + y * stride, 0, n);
     const glyph_edges e(*this, glyph, spoint16(int16_t(-glyph.offset.x), int16_t(-glyph.offset.y)));
     coverage_writer w{out, stride, window, glyph.depth};
-    return helpers::rasterize(e, fill_rule::non_zero, srect16(window), m_scratch, w);
+    // enough to begin with for most glyphs' lines, so the outline is read once
+    if (scratch != nullptr && scratch->can_grow()) (void)scratch->reserve(k_scratch);
+    return helpers::rasterize(e, fill_rule::non_zero, srect16(window), scratch, w);
 }
 
 // ---- glyph_edges ----
