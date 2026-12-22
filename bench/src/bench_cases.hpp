@@ -11,6 +11,10 @@
 //           for pixel: corner math and arc conventions differ a little.
 //   fmt   : the same draws into 1-bit and 24-bit bitmaps
 //   pixel : pixel conversion and bitmap fill
+//   text  : draw::text with a .fon (1 bit), a .vlw (8 bits) and 16 pixel .ttf and
+//           .otf, with no caches and with a font_draw_cache and font_measure_cache ("cached"); the
+//           strip's are in sram. gfx3 writes the same text in the same fonts
+//           with fast_text.
 //   aa    : 2.x only: the aa_ distance-field routines (with and without a
 //           mask_draw_cache) against the canvas, on the same shapes
 #ifndef GFX_BENCH_CASES_HPP
@@ -20,6 +24,9 @@
 #include <stdint.h>
 
 #include "bench_report.hpp"
+#ifndef BENCH_SRAM_ONLY  // (no RAM to spare for the fonts on an ESP8266)
+#include "bench_text.hpp"
+#endif
 
 namespace bench {
 using namespace gfx;
@@ -187,6 +194,78 @@ static const sram_aa_case k_sram_aa_cases[] = {
     {"aa filled rrect 200x40 r12", [](bmp_t& b, mask_draw_cache* c) { draw::aa_filled_rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, 12, c); }},
 };
 
+#ifndef BENCH_SRAM_ONLY
+// ---- text -------------------------------------------------------------------
+enum struct face : uint8_t { fon, vlw, ttf, otf };
+struct text_case {
+    const char* name;
+    face font_face;
+    const char* text;
+    srect16 bounds;
+    int alpha;  // 255: solid
+    bool clip;  // to the middle of the bitmap
+};
+static const text_case k_text_cases[] = {
+    {"text fon label", face::fon, k_label, srect16(100, 100, 309, 114), 255, false},
+    {"text vlw label", face::vlw, k_label, srect16(100, 100, 309, 116), 255, false},
+    {"text fon paragraph", face::fon, k_paragraph, srect16(5, 5, 314, 234), 255, false},
+    {"text vlw paragraph", face::vlw, k_paragraph, srect16(5, 5, 314, 234), 255, false},
+    {"text fon paragraph alpha", face::fon, k_paragraph, srect16(5, 5, 314, 234), 128, false},
+    {"text vlw paragraph alpha", face::vlw, k_paragraph, srect16(5, 5, 314, 234), 128, false},
+    {"text vlw paragraph clipped 100x60", face::vlw, k_paragraph, srect16(5, 5, 314, 234), 255, true},
+    {"text ttf label", face::ttf, k_label, srect16(100, 100, 309, 125), 255, false},
+    {"text otf label", face::otf, k_label, srect16(100, 100, 309, 125), 255, false},
+    {"text ttf paragraph", face::ttf, k_paragraph, srect16(5, 5, 314, 234), 255, false},
+    {"text otf paragraph", face::otf, k_paragraph, srect16(5, 5, 314, 234), 255, false},
+};
+static const text_case k_sram_text_cases[] = {
+    {"text fon label", face::fon, k_label, srect16(100, 16, 309, 30), 255, false},
+    {"text vlw label", face::vlw, k_label, srect16(100, 16, 309, 32), 255, false},
+    {"text fon 3 lines", face::fon, k_lines, srect16(5, 1, 314, 47), 255, false},
+    {"text vlw 3 lines", face::vlw, k_lines, srect16(5, 1, 314, 47), 255, false},
+    {"text ttf label", face::ttf, k_label, srect16(100, 16, 309, 41), 255, false},
+};
+template <size_t N, typename Ctx, typename OnImage>
+void run_text(const text_case (&cases)[N], const char* group, const char* image_variant, bmp_t& bmp, Ctx& ctx, OnImage& on_image) {
+    const_buffer_stream fon_stream(test_fonts::fixed_fon, sizeof(test_fonts::fixed_fon));
+    const_buffer_stream vlw_stream(test_fonts::noto_sans_bold_15_vlw, sizeof(test_fonts::noto_sans_bold_15_vlw));
+    win_font fon(fon_stream, 0, true);
+    vlw_font vlw(vlw_stream, true);
+    const_buffer_stream ttf_stream(test_fonts::poppins_ttf, sizeof(test_fonts::poppins_ttf));
+    const_buffer_stream otf_stream(test_fonts::inter_otf, sizeof(test_fonts::inter_otf));
+    tt_font ttf(ttf_stream, 16, font_size_units::em, true), otf(otf_stream, 16, font_size_units::em, true);
+    const font* const faces[] = {&fon, &vlw, &ttf, &otf};
+    const srect16 middle(110, 90, 209, 149);
+    for (const text_case& tc : cases) {
+        const font& f = *faces[int(tc.font_face)];
+        const rgba_pixel<32> ink(65, 105, 225, uint8_t(tc.alpha));
+        text_info info(tc.text, f);
+        const auto once = [&] {
+            const srect16* const clip = tc.clip ? &middle : nullptr;
+            if (tc.alpha == 255) draw::text(bmp, tc.bounds, info, k_ink, clip);
+            else draw::text(bmp, tc.bounds, info, ink, clip);
+        };
+        bmp.fill(bmp.bounds(), color<px_t>::white);
+        ctx.run(group, tc.name, "", once);
+        {
+            font_draw_cache glyphs;
+            font_measure_cache measures;
+            if (glyphs.initialize() == gfx_result::success && measures.initialize() == gfx_result::success) {
+                info.draw_cache = &glyphs;
+                info.measure_cache = &measures;
+                bmp.fill(bmp.bounds(), color<px_t>::white);
+                ctx.run(group, tc.name, "cached", once);
+                info.draw_cache = nullptr;
+                info.measure_cache = nullptr;
+            }
+        }
+        bmp.fill(bmp.bounds(), color<px_t>::white);
+        once();
+        on_image(tc.name, image_variant, bmp);
+    }
+}
+#endif  // BENCH_SRAM_ONLY
+
 // ---- aa: 2.x aa_ vs canvas --------------------------------------------------
 struct aa_case {
     const char* name;
@@ -331,6 +410,9 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             strip.fill(strip.bounds(), white);
             ctx.run("sram", "copy scroll 300x40 within", "", [&] { draw::bitmap(strip, srect16(spoint16(2, 1), ssize16(300, 40)), strip, rect16(0, 0, 299, 39)); });
         }
+#ifndef BENCH_SRAM_ONLY
+        run_text(k_sram_text_cases, "sram", "sram", strip, ctx, on_image);
+#endif
     }
 
     if (mem == nullptr) return true;  // no room for the 320x240 bitmap: the sram group only
@@ -393,6 +475,8 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         ctx.run("pixel", "bitmap fill 320x240", "", [&] { bmp.fill(bmp.bounds(), k_ink); });
         ctx.run("pixel", "bitmap clear 320x240", "", [&] { bmp.clear(bmp.bounds()); });
     }
+
+    run_text(k_text_cases, "text", "", bmp, ctx, on_image);
 
     // aa: aa_ vs canvas (2.x only)
     {
@@ -702,6 +786,12 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         b1.fill(b1.bounds(), gsc_pixel<1>(0));
         ctx.run("fmt", "1bpp filled rectangle 200x150", "", [&] { draw::filled_rectangle(b1, srect16(60, 45, 259, 194), on); });
         ctx.run("fmt", "1bpp filled ellipse 200x150", "", [&] { draw::filled_ellipse(b1, srect16(60, 45, 259, 194), on); });
+        {
+            const_buffer_stream fon_stream(test_fonts::fixed_fon, sizeof(test_fonts::fixed_fon));
+            const win_font fon(fon_stream, 0, true);
+            const text_info info(k_paragraph, fon);
+            ctx.run("fmt", "1bpp text fon paragraph", "", [&] { draw::text(b1, srect16(5, 5, 314, 234), info, on); });
+        }
         ctx.run("fmt", "1bpp line diagonal 290x190", "", [&] { draw::line(b1, srect16(10, 10, 300, 200), on); });
         bitmap<rgb_pixel<24>> b24(size16(240, 160), mem);
         const rgb_pixel<24> ink24 = color<rgb_pixel<24>>::royal_blue;

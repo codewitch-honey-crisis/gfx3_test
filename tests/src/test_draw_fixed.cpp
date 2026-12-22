@@ -325,3 +325,51 @@ TEST(matrix_fractional_angles) {
     CHECK_EQ(x.raw, (384 + 3200) * 256);
     CHECK_EQ(y.raw, (640 + 5120) * 256);
 }
+
+TEST(filled_rectangle_fractions) {
+    // whole numbers: fast_filled_rectangle's pixels, in any corner order
+    static uint8_t am[64 * 48], bm[64 * 48];
+    using gray = gsc_pixel<8>;
+    bitmap<gray> a(size16(64, 48), am), b(size16(64, 48), bm);
+    const gray on(uint8_t(255)), off(uint8_t(0));
+    const srect16 rects[] = {srect16(3, 4, 40, 30), srect16(40, 30, 3, 4), srect16(7, 7, 7, 7), srect16(-20, -5, 100, 90), srect16(70, 3, 90, 9)};
+    static uint8_t mem[2048];
+    draw_cache cache(mem, sizeof(mem));
+    for (const srect16& r : rects) {
+        a.fill(a.bounds(), off);
+        CHECK(draw::fast_filled_rectangle(a, r, on) == gfx_result::success);
+        for (int k = 0; k < 4; ++k) {
+            b.fill(b.bounds(), off);
+            const gfx_result res = k == 0   ? draw::filled_rectangle(b, r, on)
+                                   : k == 1 ? draw::filled_rectangle(b, r, on, cache)
+                                   : k == 2 ? draw::filled_rectangle(b, r.offset(-2, -3), on, matrix::create_translate(2, 3))
+                                            : draw::filled_rectangle(b, r.offset(-2, -3), on, matrix::create_translate(2, 3), cache);
+            CHECK(res == gfx_result::success);
+            CHECK(memcmp(am, bm, sizeof(am)) == 0);
+        }
+    }
+    // fractions: each pixel's coverage is the part of it inside, x times y
+    for (int k = 0; k < 200; ++k) {
+        const int32_t x1 = 5 * 256 + k * 37 % 700, y1 = 6 * 256 + k * 91 % 700, x2 = x1 + 300 + k * 53 % 9000, y2 = y1 + 260 + k * 29 % 7000;
+        b.fill(b.bounds(), off);
+        CHECK(draw::filled_rectangle(b, rectfx(fixed24_8::from_raw(x1), fixed24_8::from_raw(y1), fixed24_8::from_raw(x2), fixed24_8::from_raw(y2)), on) == gfx_result::success);
+        const auto part = [](int32_t lo, int32_t hi, int p) {
+            const int32_t l = p * 256 > lo ? p * 256 : lo, h = p * 256 + 256 < hi ? p * 256 + 256 : hi;
+            return h > l ? h - l : 0;
+        };
+        bool ok = true;
+        for (int y = 0; y < 48; ++y) {
+            for (int x = 0; x < 64; ++x) {
+                const int32_t want = (part(x1, x2 + 256, x) * part(y1, y2 + 256, y) * 255 + 32768) / 65536;
+                ok = ok && math::abs(want - int32_t(bm[y * 64 + x])) <= 1;
+            }
+        }
+        CHECK(ok);
+    }
+    // clipped, by a rectangle and by a shape
+    a.fill(a.bounds(), off);
+    b.fill(b.bounds(), off);
+    CHECK(draw::filled_rectangle(a, srect16(0, 0, 63, 47), on, srect16(9, 9, 20, 30)) == gfx_result::success);
+    CHECK(draw::filled_rectangle(b, srect16(0, 0, 63, 47), on, draw::clip_to(rounded_rectangle_edges(srect16(9, 9, 20, 30), corner_radii()))) == gfx_result::success);
+    CHECK(memcmp(am, bm, sizeof(am)) == 0 && am[9 * 64 + 9] == 255 && am[8 * 64 + 9] == 0);
+}

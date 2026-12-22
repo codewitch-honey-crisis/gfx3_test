@@ -38,6 +38,7 @@ on group + case + variant.
 | --- | --- | --- |
 | `sram` | The same kinds of draw into a 320x48 RGB565 strip (30 KiB, a uix back buffer's size), plus the per-pixel fallback: points and ellipses on a 4-bit EGA indexed strip (a palette search per point) and points on a 1-bit strip. On ESP32 the strip is always in internal RAM, so it shows draw speed where the big bitmap's results are capped by PSRAM bandwidth. Runs first. | both |
 | `draw` | 2.x's aliased draws against gfx3's `fast_*`: points, lines, rectangles, ellipses, rounded rectangles, quarter arcs and polygons, opaque, translucent and clipped. | both |
+| `text` | 2.x's `draw::text` against `fast_text`: a label and a paragraph in a 1-bit `.fon`, an 8-bit `.vlw`, and a `.ttf` and `.otf` at 16 pixels to the em, solid, translucent and clipped. The plain rows have no caches; `cached` has each library's two (2.x: `font_draw_cache` and `font_measure_cache`; gfx3: `font_glyph_cache` and `text_layout_cache`), warm. The strip's are in `sram`, one 1-bit bitmap case is in `fmt`, and what 2.x can't do (word wrap, centering, rotation, resizing, a gradient, outlines and `text_edges`) is in `gfx3`. The `.otf` kerns 216 different pairs in the paragraph, more than the 128-slot layout cache remembers: with 1024 slots its cached time drops by a third. | both |
 | `fmt` | The same draws into 1-bit and 24-bit bitmaps. | both |
 | `pixel` | Pixel conversion (plain, and composited over a background) and bitmap fill and clear. | both |
 | `gfx3` | gfx3 only: arbitrary-angle arcs, polyline, non-zero fill, drawing through a surface, an indexed EGA target, and `gfx::math` throughput. | gfx3 |
@@ -46,6 +47,13 @@ on group + case + variant.
 The `draw` pairs compare like with like (the same kind of shape at the same size), not pixel
 for pixel. 2.x rounded corners are a ratio of the size, which gfx3 gets as radii, and a 2.x arc
 is a quarter ellipse, which gfx3 draws as 90 degrees of the full ellipse.
+
+The text is `common/bench_text.hpp`, and the fonts are the files in `../test_fonts/test_fonts.hpp`. Its
+lines are broken by hand, because 2.x starts a wrapped line with the space it broke at. The `.fon`
+pictures match pixel for pixel, but for a step of blue in how each library rounds the ink to 565. 2.x
+draws the `.vlw` 4 pixels lower: it puts the baseline at the bottom of the cell, where gfx3 (and
+TFT_eSPI) use the file's ascent. The vector fonts' pictures aren't compared pixel for pixel: the rasterizers differ. The text cases aren't built for the ESP8266, which has no RAM for
+the fonts.
 
 Timing: one warm-up call, then five rounds, each repeating the call in doubling batches for a fifth
 of the time budget. The result is the best round's nanoseconds per call. Anything that interrupts a

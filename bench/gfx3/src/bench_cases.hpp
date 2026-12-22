@@ -12,7 +12,10 @@
 //           for pixel.
 //   fmt   : the same draws into 1-bit and 24-bit bitmaps
 //   pixel : pixel conversion and bitmap fill
-//   gfx3  : gfx3 only: arcs, polyline, an indexed target, a surface, gfx::math
+//   text  : fast_text with a .fon (1 bit), a .vlw (8 bits) and 16 pixel .ttf and
+//           .otf, with no caches and with a font_glyph_cache and text_layout_cache ("cached"), head
+//           to head with 2.x's draw::text; the strip's are in sram
+//   gfx3  : gfx3 only: text wrapped, turned, resized and painted, arcs, polyline, an indexed target, a surface, gfx::math
 #ifndef GFX_BENCH_CASES_HPP
 #define GFX_BENCH_CASES_HPP
 #include <gfx.hpp>
@@ -20,6 +23,9 @@
 #include <stdint.h>
 
 #include "bench_report.hpp"
+#ifndef BENCH_SRAM_ONLY  // (no RAM to spare for the fonts on an ESP8266)
+#include "bench_text.hpp"
+#endif
 
 namespace bench {
 using namespace gfx;
@@ -221,6 +227,164 @@ static const sram_aa_case k_sram_aa_cases[] = {
 };
 static uint8_t g_sram_cache_buf[BENCH_SRAM_CACHE_BYTES];
 
+#ifndef BENCH_SRAM_ONLY
+// ---- text -------------------------------------------------------------------
+enum struct face : uint8_t { fon, vlw, ttf, otf };
+struct text_case {
+    const char* name;
+    face font_face;
+    const char* text;
+    srect16 bounds;
+    int alpha;  // 255: solid
+    bool clip;  // to the middle of the bitmap
+};
+static const text_case k_text_cases[] = {
+    {"text fon label", face::fon, k_label, srect16(100, 100, 309, 114), 255, false},
+    {"text vlw label", face::vlw, k_label, srect16(100, 100, 309, 116), 255, false},
+    {"text fon paragraph", face::fon, k_paragraph, srect16(5, 5, 314, 234), 255, false},
+    {"text vlw paragraph", face::vlw, k_paragraph, srect16(5, 5, 314, 234), 255, false},
+    {"text fon paragraph alpha", face::fon, k_paragraph, srect16(5, 5, 314, 234), 128, false},
+    {"text vlw paragraph alpha", face::vlw, k_paragraph, srect16(5, 5, 314, 234), 128, false},
+    {"text vlw paragraph clipped 100x60", face::vlw, k_paragraph, srect16(5, 5, 314, 234), 255, true},
+    {"text ttf label", face::ttf, k_label, srect16(100, 100, 309, 125), 255, false},
+    {"text otf label", face::otf, k_label, srect16(100, 100, 309, 125), 255, false},
+    {"text ttf paragraph", face::ttf, k_paragraph, srect16(5, 5, 314, 234), 255, false},
+    {"text otf paragraph", face::otf, k_paragraph, srect16(5, 5, 314, 234), 255, false},
+};
+static const text_case k_sram_text_cases[] = {
+    {"text fon label", face::fon, k_label, srect16(100, 16, 309, 30), 255, false},
+    {"text vlw label", face::vlw, k_label, srect16(100, 16, 309, 32), 255, false},
+    {"text fon 3 lines", face::fon, k_lines, srect16(5, 1, 314, 47), 255, false},
+    {"text vlw 3 lines", face::vlw, k_lines, srect16(5, 1, 314, 47), 255, false},
+    {"text ttf label", face::ttf, k_label, srect16(100, 16, 309, 41), 255, false},
+};
+// the bench's fonts, over ordinary memory
+struct text_fonts {
+    const_buffer_stream fon_stream, vlw_stream;
+    win_font_decoder fon_decoder;
+    vlw_font_decoder vlw_decoder;
+    bool ok;
+    raster_font fon, vlw;
+    const_buffer_stream ttf_stream, otf_stream;
+    ttf_font_decoder ttf_decoder, otf_decoder;
+    vector_font ttf, otf;
+    text_fonts()
+        : fon_stream(test_fonts::fixed_fon, sizeof(test_fonts::fixed_fon)), vlw_stream(test_fonts::noto_sans_bold_15_vlw, sizeof(test_fonts::noto_sans_bold_15_vlw)),
+          fon_decoder(fon_stream), vlw_decoder(vlw_stream), ok(fon_decoder.initialize() == gfx_result::success && vlw_decoder.initialize() == gfx_result::success),
+          fon(fon_decoder), vlw(vlw_decoder), ttf_stream(test_fonts::poppins_ttf, sizeof(test_fonts::poppins_ttf)),
+          otf_stream(test_fonts::inter_otf, sizeof(test_fonts::inter_otf)), ttf_decoder(ttf_stream), otf_decoder(otf_stream), ttf(ttf_decoder), otf(otf_decoder) {
+        ok = ok && ttf_decoder.initialize() == gfx_result::success && otf_decoder.initialize() == gfx_result::success;
+    }
+    const font& get(face f) const { return f == face::fon ? static_cast<const font&>(fon) : f == face::vlw ? static_cast<const font&>(vlw) : f == face::ttf ? ttf : otf; }
+    // the size the file holds, or 16 pixels to the em
+    fixed24_8 size(face f) const { return f == face::fon ? fixed24_8(13) : f == face::vlw ? fixed24_8(16) : f == face::ttf ? ttf.em_size(16) : otf.em_size(16); }
+};
+template <size_t N, typename Ctx, typename OnImage>
+void run_text(const text_case (&cases)[N], const char* group, const char* image_variant, bmp_t& bmp, Ctx& ctx, OnImage& on_image) {
+    const text_fonts fonts;
+    if (!fonts.ok) return;
+    const srect16 middle(110, 90, 209, 149);
+    for (const text_case& tc : cases) {
+        const font& f = fonts.get(tc.font_face);
+        const rgba_pixel<32> ink(65, 105, 225, uint8_t(tc.alpha));
+        const text_info info(tc.text, f, fonts.size(tc.font_face));
+        // 2.x starts at the top left and breaks lines at characters
+        default_text_layout layout(text_justify::top_left, text_wrap::character);
+        const srect16 clip = tc.clip ? middle : (srect16)bmp.bounds();
+        bmp.fill(bmp.bounds(), color<px_t>::white);
+        ctx.run(group, tc.name, "", [&] {
+            if (tc.alpha == 255) draw::fast_text(bmp, tc.bounds, info, layout, k_ink, clip);
+            else draw::fast_text(bmp, tc.bounds, info, layout, ink, clip);
+        });
+        {
+            font_glyph_cache glyphs;
+            text_layout_cache measures(128);
+            layout.cache = &measures;
+            bmp.fill(bmp.bounds(), color<px_t>::white);
+            ctx.run(group, tc.name, "cached", [&] {
+                if (tc.alpha == 255) draw::fast_text(bmp, tc.bounds, info, layout, k_ink, glyphs, clip);
+                else draw::fast_text(bmp, tc.bounds, info, layout, ink, glyphs, clip);
+            });
+            layout.cache = nullptr;
+        }
+        bmp.fill(bmp.bounds(), color<px_t>::white);
+        if (tc.alpha == 255) draw::fast_text(bmp, tc.bounds, info, layout, k_ink, clip);
+        else draw::fast_text(bmp, tc.bounds, info, layout, ink, clip);
+        on_image(tc.name, image_variant, bmp);
+    }
+}
+// what 2.x can't do: its own wrapping, turned, resized and painted text
+template <typename Ctx, typename OnImage>
+void run_text_gfx3(bmp_t& bmp, Ctx& ctx, OnImage& on_image) {
+    const text_fonts fonts;
+    if (!fonts.ok) return;
+    const srect16 r(5, 5, 314, 234);
+    const struct {
+        const char* name;
+        bool vlw;
+        const char* text;
+        int size;
+        default_text_layout layout;
+        bool gradient;  // draw::text through a gradient, not fast_text
+    } cases[] = {
+        {"text fon paragraph no wrap", false, k_paragraph, 13, default_text_layout(text_justify::top_left, text_wrap::none), false},
+        {"text vlw wrapped at words", true, k_flowing, 16, default_text_layout(), false},
+        {"text vlw wrapped centered", true, k_flowing, 16, default_text_layout(text_justify::center), false},
+        {"text vlw wrapped r90", true, k_flowing, 16, default_text_layout(text_justify::top_left, text_wrap::word, rotation::r90), false},
+        {"text fon resized 13 to 18", false, k_flowing, 18, default_text_layout(), false},
+        {"text vlw resized 16 to 12", true, k_flowing, 12, default_text_layout(), false},
+        {"text vlw gradient", true, k_flowing, 16, default_text_layout(), true},
+    };
+    // draw::text rasterizing outlines, and their lines kept
+    {
+        const text_info info(k_flowing, fonts.ttf, fonts.size(face::ttf));
+        const default_text_layout layout;
+        draw_cache scratch(default_allocator());
+        const auto image = [&](const char* name) {
+            on_image(name, "", bmp);
+            bmp.fill(bmp.bounds(), color<px_t>::white);
+        };
+        bmp.fill(bmp.bounds(), color<px_t>::white);
+        ctx.run("gfx3", "text ttf outlines", "", [&] { draw::text(bmp, r, info, layout, k_ink); });
+        ctx.run("gfx3", "text ttf outlines", "cached", [&] { draw::text(bmp, r, info, layout, k_ink, scratch); });
+        image("text ttf outlines");
+        const matrix tilt = matrix::create_rotate(-10, spoint16(160, 120));
+        ctx.run("gfx3", "text ttf outlines rotated 10deg", "cached", [&] { draw::text(bmp, r, info, layout, k_ink, tilt, resample_mode::automatic, scratch); });
+        image("text ttf outlines rotated 10deg");
+        edge_list lines(default_allocator());
+        const auto kept = draw::flatten(text_edges(r, info, layout), lines);
+        ctx.run("gfx3", "text ttf text_edges", "cached", [&] { draw::rasterize(bmp, text_edges(r, info, layout), k_ink, fill_rule::non_zero, scratch); });
+        ctx.run("gfx3", "text ttf text_edges flattened", "cached", [&] { draw::rasterize(bmp, kept, k_ink, fill_rule::non_zero, scratch); });
+        image("text ttf text_edges flattened");
+    }
+    for (const auto& tc : cases) {
+        const text_info info(tc.text, tc.vlw ? fonts.vlw : fonts.fon, tc.size);
+        default_text_layout layout = tc.layout;
+        const linear_gradient ramp(spoint16(5, 5), spoint16(315, 235), g_lin_stops);
+        bmp.fill(bmp.bounds(), color<px_t>::white);
+        ctx.run("gfx3", tc.name, "", [&] {
+            if (tc.gradient) draw::text(bmp, r, info, layout, ramp);
+            else draw::fast_text(bmp, r, info, layout, k_ink);
+        });
+        {
+            font_glyph_cache glyphs;
+            text_layout_cache measures(128);
+            layout.cache = &measures;
+            draw_cache scratch(default_allocator());
+            bmp.fill(bmp.bounds(), color<px_t>::white);
+            ctx.run("gfx3", tc.name, "cached", [&] {
+                if (tc.gradient) draw::text(bmp, r, info, layout, ramp, glyphs, scratch);
+                else draw::fast_text(bmp, r, info, layout, k_ink, glyphs);
+            });
+            bmp.fill(bmp.bounds(), color<px_t>::white);
+            if (tc.gradient) draw::text(bmp, r, info, layout, ramp, glyphs, scratch);
+            else draw::fast_text(bmp, r, info, layout, k_ink, glyphs);
+        }
+        on_image(tc.name, "", bmp);
+    }
+}
+#endif  // BENCH_SRAM_ONLY
+
 // Runs every case. mem holds buffer_bytes() (null runs the sram group only);
 // sram_mem holds sram_buffer_bytes() (null skips the sram group). After each case drawn into
 // an rgb565 bitmap, on_image(name, variant, bmp) gets a fresh single draw of
@@ -287,6 +451,9 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             strip.fill(strip.bounds(), white);
             ctx.run("sram", "copy scroll 300x40 within", "", [&] { draw::copy(strip, spoint16(2, 1), strip, rect16(0, 0, 299, 39)); });
         }
+#ifndef BENCH_SRAM_ONLY
+        run_text(k_sram_text_cases, "sram", "sram", strip, ctx, on_image);
+#endif
     }
 
     if (mem == nullptr) return true;  // no room for the 320x240 bitmap: the sram group only
@@ -349,6 +516,9 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         ctx.run("pixel", "bitmap fill 320x240", "", [&] { bmp.fill(bmp.bounds(), k_ink); });
         ctx.run("pixel", "bitmap clear 320x240", "", [&] { bmp.clear(bmp.bounds()); });
     }
+
+    run_text(k_text_cases, "text", "", bmp, ctx, on_image);
+    run_text_gfx3(bmp, ctx, on_image);
 
     // gfx3 only: draws
     for (const draw_case& dc : k_gfx3_cases) {
@@ -624,6 +794,12 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         b1.fill(b1.bounds(), gsc_pixel<1>(0));
         ctx.run("fmt", "1bpp filled rectangle 200x150", "", [&] { draw::fast_filled_rectangle(b1, srect16(60, 45, 259, 194), on); });
         ctx.run("fmt", "1bpp filled ellipse 200x150", "", [&] { draw::fast_filled_ellipse(b1, srect16(60, 45, 259, 194), on); });
+        {
+            const text_fonts fonts;
+            const text_info info(k_paragraph, fonts.fon, 13);
+            const default_text_layout layout(text_justify::top_left, text_wrap::character);
+            ctx.run("fmt", "1bpp text fon paragraph", "", [&] { draw::fast_text(b1, srect16(5, 5, 314, 234), info, layout, on); });
+        }
         ctx.run("fmt", "1bpp line diagonal 290x190", "", [&] { draw::fast_line(b1, srect16(10, 10, 300, 200), on); });
         bitmap<rgb_pixel<24>> b24(size16(240, 160), mem);
         const rgb_pixel<24> ink24 = color<rgb_pixel<24>>::royal_blue;

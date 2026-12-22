@@ -29,5 +29,7 @@
 #include "gfx_win_font.hpp"
 #include "gfx_vlw_font.hpp"
 #include "gfx_text.hpp"
+#include "gfx_vector_font.hpp"
+#include "gfx_ttf_font.hpp"
 #include "gfx_draw_text.hpp"
 #endif

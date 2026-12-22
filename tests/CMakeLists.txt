@@ -35,6 +35,7 @@ add_executable(gfx3_test
     src/test_draw_fixed.cpp
     src/test_edges.cpp
     src/test_font.cpp
+    src/test_vector_font.cpp
     src/test_harness.hpp
     src/test_clip.hpp
     src/bmp_out.hpp
@@ -49,7 +50,10 @@ else()
     target_compile_options(gfx3_test PRIVATE -Wall -Wextra)
 endif()
 
-target_link_libraries(gfx3_test htcw_gfx)
+# (a test makes fonts on several threads)
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+target_link_libraries(gfx3_test htcw_gfx Threads::Threads)
 
 # -DGFX3_TEST_PROGMEM_EMULATE=ON builds everything with GFX_PROGMEM_EMULATE:
 # the PROGMEM code paths (memory_space::progmem as its own type, memcpy_P

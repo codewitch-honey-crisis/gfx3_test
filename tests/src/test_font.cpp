@@ -5,6 +5,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <algorithm>
+#include <thread>
+#include <vector>
+
+#include "../../test_fonts/test_fonts.hpp"
+#include "bmp_out.hpp"
 #include "test_harness.hpp"
 
 using namespace gfx;
@@ -368,6 +374,50 @@ TEST(font_glyph_cache_limits) {
     CHECK(none.get(f, g) == nullptr);
 }
 
+TEST(font_ids_across_threads) {
+    // fonts made on several threads at once all get ids of their own (run this
+    // under TSan too), and each thread draws with a font, stream and cache of
+    // its own as one thread would
+    make_fon(0);
+    constexpr int k_threads = 8, k_fonts = 20000;
+    clear(g_a);
+    const srect16 r(0, 0, W - 1, H - 1);
+    {
+        const_buffer_stream s(g_fon.data, g_fon.size);
+        win_font_decoder d(s);
+        CHECK(d.initialize() == gfx_result::success);
+        CHECK(draw::fast_text(g_a, r, text_info("Threads", raster_font(d), 20), white) == gfx_result::success);
+    }
+    std::vector<uint32_t> ids[k_threads];
+    std::vector<gbmp> drawn(k_threads);
+    bool drew[k_threads] = {};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < k_threads; ++t) {
+        threads.emplace_back([&, t] {
+            const_buffer_stream s(g_fon.data, g_fon.size);
+            win_font_decoder d(s);
+            if (d.initialize() != gfx_result::success) return;
+            ids[t].reserve(k_fonts + 1);
+            for (int i = 0; i < k_fonts; ++i) ids[t].push_back(raster_font(d).id());
+            raster_font f(d);
+            ids[t].push_back(f.id());
+            font_glyph_cache c;
+            clear(drawn[size_t(t)]);
+            drew[t] = draw::fast_text(drawn[size_t(t)], r, text_info("Threads", f, 20), white, c) == gfx_result::success;
+        });
+    }
+    for (std::thread& t : threads) t.join();
+    std::vector<uint32_t> all;
+    for (int t = 0; t < k_threads; ++t) {
+        CHECK(drew[t] && memcmp(drawn[size_t(t)].cbuffer().cdata, g_a.cbuffer().cdata, size_t(W * H)) == 0);
+        all.insert(all.end(), ids[t].begin(), ids[t].end());
+    }
+    std::sort(all.begin(), all.end());
+    CHECK_EQ(all.size(), size_t(k_threads) * (k_fonts + 1));
+    CHECK(std::adjacent_find(all.begin(), all.end()) == all.end());
+    CHECK(all.front() != 0);  // (caches take 0 for no font)
+}
+
 TEST(text_draws_agree) {
     // cached or not, turned before or after, fast_text or text: the same
     // pixels, and they're the font's
@@ -529,4 +579,131 @@ TEST(text_layout_lines) {
     place(l, text_info("a\xFF" "b", f, 8), r);
     CHECK(g_placed.count == 3 && g_placed.glyphs[1].codepoint == 0xFFFD);
     CHECK(l.layout(text_info(), r, &placed::add, &g_placed) == gfx_result::invalid_argument);
+}
+
+TEST(font_real_files) {
+    // every glyph of two real files, against a separate Python parser's hashes
+    // (of each glyph's width, height, and for the .vlw advance, offset; then its rows)
+    const auto hash = [](uint32_t h, const uint8_t* p, size_t n) {
+        while (n--) h = (h ^ *p++) * 16777619u;
+        return h;
+    };
+    const_buffer_stream s1(test_fonts::fixed_fon, sizeof(test_fonts::fixed_fon)), s2(test_fonts::noto_sans_bold_15_vlw, sizeof(test_fonts::noto_sans_bold_15_vlw));
+    win_font_decoder w(s1);
+    vlw_font_decoder v(s2);
+    CHECK(w.initialize() == gfx_result::success && v.initialize() == gfx_result::success);
+    CHECK(w.strikes() == 1 && w.strike(0).height == 13 && w.strike(0).ascent == 11 && w.strike(0).monospace);
+    CHECK(v.strike(0).height == 16 && v.strike(0).ascent == 12 && !v.strike(0).monospace);
+    uint8_t rows[24 * 24];
+    raster_glyph g;
+    uint32_t h = 2166136261u;
+    for (int cp = 32; cp < 127; ++cp) {
+        CHECK(w.glyph(0, cp, &g) == gfx_result::success);
+        const uint8_t head[] = {uint8_t(g.dimensions.width), uint8_t(g.dimensions.height)};
+        const size_t stride = size_t(g.dimensions.width + 7) / 8;
+        CHECK(w.read(0, g, g.dimensions.bounds(), rows, stride) == gfx_result::success);
+        h = hash(hash(h, head, 2), rows, stride * g.dimensions.height);
+    }
+    CHECK_EQ(h, uint32_t(0xd9a4682eu));
+    h = 2166136261u;
+    for (int cp = 33; cp < 177; ++cp) {
+        if (cp == 127) cp = 176;  // (its one glyph past ASCII, the degree sign)
+        CHECK(v.glyph(0, cp, &g) == gfx_result::success);
+        const uint8_t head[] = {uint8_t(g.dimensions.width), uint8_t(g.dimensions.height), uint8_t(g.advance), uint8_t(g.offset.y), uint8_t(g.offset.x)};
+        CHECK(v.read(0, g, g.dimensions.bounds(), rows, g.dimensions.width) == gfx_result::success);
+        h = hash(hash(h, head, 5), rows, size_t(g.dimensions.width) * g.dimensions.height);
+    }
+    CHECK_EQ(h, uint32_t(0xb68004c3u));
+}
+
+TEST(coverage_narrow_rows) {
+    // narrow 1-bit rows go straight to memory: every width, bit offset and way
+    // up, in 2, 3 and 4 byte pixels, writing nothing outside the row
+    const uint8_t bits[] = {0xA7, 0x00, 0xFF, 0x3C, 0x91, 0x6E};
+    const auto check = [&bits](auto ink) {
+        using P = decltype(ink);
+        uint8_t mem[48 * 3 * 4];
+        bool ok = true;
+        for (int inv = 0; inv < 2; ++inv) {
+            for (unsigned off = 0; off < 8; ++off) {
+                for (int n = 1; n <= 40; ++n) {
+                    bitmap<P> b(size16(48, 3), mem);
+                    b.fill(b.bounds(), P());
+                    ok = ok && helpers::blend_row_cov<1>(b, 3, 1, n, ink, bits, off, inv != 0, 255) == gfx_result::success;
+                    for (int y = 0; y < 3; ++y) {
+                        for (int x = 0; x < 48; ++x) {
+                            const unsigned k = unsigned(x - 3) + off;
+                            const bool on = y == 1 && x >= 3 && x < 3 + n && (((bits[k >> 3] >> (7 - (k & 7))) & 1) != 0) != (inv != 0);
+                            P p;
+                            (void)b.point(point16(uint16_t(x), uint16_t(y)), &p);
+                            ok = ok && p == (on ? ink : P());
+                        }
+                    }
+                }
+            }
+        }
+        return ok;
+    };
+    CHECK(check(rgb_pixel<16>(31, 9, 4)));
+    CHECK(check(rgb_pixel<24>(200, 90, 40)));
+    CHECK(check(rgba_pixel<32>(200, 90, 40, 255)));
+}
+
+TEST(text_output_images) {
+    // out/text_*.bmp, to look at: real fonts, laid out, turned, resized and painted
+    using rgb = rgb_pixel<24>;
+    static uint8_t mem[320 * 240 * 3];
+    bitmap<rgb> b(size16(320, 240), mem);
+    const rgb ink(20, 40, 90), frame(215, 215, 215), paper(255, 255, 255);
+    const auto save = [&](const char* name) {
+        CHECK(test::write_bmp(name, 320, 240, [&](int x, int y) {
+            rgb p;
+            (void)b.point(point16(uint16_t(x), uint16_t(y)), &p);
+            return 0xFF000000u | uint32_t(p.channel<0>()) << 16 | uint32_t(p.channel<1>()) << 8 | p.channel<2>();
+        }));
+        b.fill(b.bounds(), paper);
+    };
+    b.fill(b.bounds(), paper);
+    const_buffer_stream s1(test_fonts::fixed_fon, sizeof(test_fonts::fixed_fon)), s2(test_fonts::noto_sans_bold_15_vlw, sizeof(test_fonts::noto_sans_bold_15_vlw));
+    win_font_decoder w(s1);
+    vlw_font_decoder v(s2);
+    CHECK(w.initialize() == gfx_result::success && v.initialize() == gfx_result::success);
+    const raster_font fon(w), vlw(v);
+    font_glyph_cache glyphs;
+    const struct { const raster_font* f; int size; const char* a; const char* c; const char* d; } fonts[] = {
+        {&fon, 13, "out/text_fon_justify.bmp", "out/text_fon_rotations.bmp", "out/text_fon_sizes.bmp"},
+        {&vlw, 16, "out/text_vlw_justify.bmp", "out/text_vlw_rotations.bmp", "out/text_vlw_sizes.bmp"}};
+    for (const auto& k : fonts) {
+        // the nine justifications, wrapped at words
+        for (int i = 0; i < 9; ++i) {
+            const srect16 r(int16_t(4 + i % 3 * 106), int16_t(4 + i / 3 * 79), int16_t(103 + i % 3 * 106), int16_t(77 + i / 3 * 79));
+            CHECK(draw::fast_rectangle(b, r.inflate(1, 1), frame) == gfx_result::success);
+            CHECK(draw::fast_text(b, r, text_info("Words wrap in\ntheir rectangle", *k.f, k.size), default_text_layout(text_justify(i)), ink, glyphs) == gfx_result::success);
+        }
+        save(k.a);
+        // the eight rotations
+        for (int i = 0; i < 8; ++i) {
+            const srect16 r(int16_t(4 + i % 4 * 79), int16_t(20 + i / 4 * 110), int16_t(76 + i % 4 * 79), int16_t(92 + i / 4 * 110));
+            CHECK(draw::fast_rectangle(b, r.inflate(1, 1), frame) == gfx_result::success);
+            CHECK(draw::fast_text(b, r, text_info("Turned Rg7", *k.f, k.size), default_text_layout(text_justify::top_left, text_wrap::word, rotation(i)), ink, glyphs) ==
+                  gfx_result::success);
+        }
+        save(k.c);
+        // sizes the file doesn't have
+        int y = 4;
+        for (int size : {9, 11, 13, 16, 20, 26, 32, 48}) {
+            CHECK(draw::fast_text(b, srect16(4, int16_t(y), 319, int16_t(y + size)), text_info("Resized Rg 0123", *k.f, size),
+                                  default_text_layout(text_justify::top_left, text_wrap::none), ink) == gfx_result::success);
+            y += size + 5;
+        }
+        save(k.d);
+    }
+    // a gradient across a paragraph, and text through a rotation
+    const gradient_stop<rgb> stops[] = {{ufixed16_16(0), rgb(220, 30, 60)}, {ufixed16_16(1), rgb(30, 60, 220)}};
+    const linear_gradient ramp(spoint16(0, 0), spoint16(319, 0), stops);
+    CHECK(draw::text(b, srect16(10, 8, 309, 90), text_info("One gradient runs across all of the text, from its first glyph to its last.", vlw, 24),
+                     default_text_layout(), ramp) == gfx_result::success);
+    CHECK(draw::text(b, srect16(60, 140, 299, 199), text_info("Through a matrix", vlw, 28), default_text_layout(), ink,
+                     matrix::create_rotate(-12, spoint16(160, 160))) == gfx_result::success);
+    save("out/text_paint_matrix.bmp");
 }

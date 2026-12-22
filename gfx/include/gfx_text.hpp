@@ -97,6 +97,8 @@ struct text_glyph final {
     spoint16 location;
     /// @brief How it's turned.
     rotation turned;
+    /// @brief The pen on the baseline before it's rounded to whole pixels, on the destination.
+    pointfx pen;
 };
 /// @brief Receives a layout's glyphs, in order. Anything but success stops the layout, which returns it.
 using text_glyph_callback = gfx_result (*)(const text_glyph& glyph, void* state);
@@ -131,16 +133,24 @@ class text_layout {
 class text_layout_cache final {
     struct slot final {
         uint32_t font;
-        int32_t size, codepoint, next;
+        int32_t size, codepoint;
         font_glyph glyph;
+    };
+    struct pair final {
+        uint32_t font;
+        int32_t size, codepoint, next;
+        fixed24_8 kern;
     };
     allocator* m_alloc;
     slot* m_slots;
+    pair* m_pairs;  // twice as many, once there's a font that kerns
     size_t m_count;
+    fixed24_8 kern(const font& f, const font_glyph& glyph, int32_t codepoint, int32_t next_codepoint);
 
    public:
     /// @brief An empty cache. It takes its memory when it's first used.
-    /// @param slots how many glyphs to hold, rounded up to a power of two (about 60 bytes each)
+    /// @param slots how many glyphs to hold, rounded up to a power of two (about 60 bytes each,
+    /// and 40 more for the pairs of a font with kerning)
     /// @param alloc where its memory comes from (it must outlive the cache)
     explicit text_layout_cache(size_t slots = 64, allocator& alloc = default_allocator());
     /// @brief Not copyable.

@@ -458,6 +458,8 @@ Yes: stb\_truetype can be cut down to a TTF/OTF decoder. Both callers already us
 
 ### The TrueType plan
 
+(Done, session 20, and simpler than this: `ttf_font_decoder` was written fresh and allocates nothing per glyph. See the handoff.)
+
 1. Strip stb’s rasterizer, SDF and packing code from the local copy (`stbtt__rasterize`, `MakeGlyphBitmap*`, `GetGlyphSDF`, `PackFont*`), and drop `stb_rect_pack.h`. What remains is the table parser, cmap, glyph outlines (TrueType quads and CFF cubics), metrics and kerning.
 2. Wrap it in one internal `ttf_decoder` that both the font code and any later SVG `<text>` support go through, so there is a single copy. I don't want stb_truetype to exist anymore in this lib, since it collides with an existing offering which it won't be compatible with after this change. move everything into gfx, and rename/rafactor as appropriate
 3. Route its allocation through gfx3’s allocator. `GetGlyphShape` is the only allocating call, and stb already passes a user pointer to `STBTT_malloc(size, userdata)`. That pointer becomes an `allocator*`, normally an `arena_allocator` that is reset after each glyph. Today the macro ignores the pointer and calls `malloc`.

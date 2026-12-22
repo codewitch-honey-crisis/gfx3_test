@@ -568,12 +568,25 @@ struct coverage_reader final {
                 }
             }
         }
-        for (; k < n; ++k) {
-            const uint32_t v = get() ^ flip;
-            next();
-            a |= v;
-            l &= v;
-            out[k] = expand(v);
+        if (k < n) {
+            // the first few of a byte (or, at 8 bits, all of them)
+            if constexpr (Bits == 8) {
+                for (; k < n; ++k) {
+                    const uint32_t v = uint32_t(*p++) ^ flip;
+                    a |= v;
+                    l &= v;
+                    out[k] = uint8_t(v);
+                }
+            } else {
+                const uint32_t b = uint32_t(*p) ^ (flip ? 0xFFu : 0u);
+                for (; k < n; ++k) {
+                    const uint32_t v = (b >> shift) & max;
+                    shift = uint8_t(shift - Bits);
+                    a |= v;
+                    l &= v;
+                    out[k] = expand(v);
+                }
+            }
         }
         *any = a;
         *all = l;
@@ -605,6 +618,8 @@ struct coverage_reader final {
 //   store when alpha is 255), and any other goes to the per-pixel blender in
 //   one call. (Splitting rows into runs instead cost a span lookup per run,
 //   and glyph rows are mostly short runs: about 3x slower.)
+// - a narrow row of 1-bit coverage in a solid color (a bitmap font's glyphs)
+//   stores its set pixels straight into the row's memory.
 // The destination must be readable.
 template <unsigned Bits, typename Destination>
 gfx_result blend_row_cov(Destination& dst, int x, int y, int width, typename Destination::pixel_type px, const uint8_t* cov, unsigned bit_offset, bool invert,
@@ -615,6 +630,31 @@ gfx_result blend_row_cov(Destination& dst, int x, int y, int width, typename Des
     if (width <= 0 || alpha == 0) return gfx_result::success;
     if constexpr (Bits == 8) {
         if (!invert) return blend_row(dst, x, y, width, px, cov + (bit_offset >> 3), alpha);
+    }
+    using P = typename Destination::pixel_type;
+    if constexpr (Bits == 1 && P::byte_aligned && has_span_v<Destination>) {
+        if (alpha == 255 && width <= GFX_COVERAGE_CHUNK) {
+            const gfx_span s = dst.span(point16(uint16_t(x), uint16_t(y)));
+            if (s.data != nullptr && s.length >= size_t(width) * P::packed_size) {
+                const uint8_t* p = cov + (bit_offset >> 3);
+                const uint32_t fb = invert ? 0xFFu : 0u;
+                uint8_t* d = s.data;
+                // each byte's pixels, the next one in bit 7
+                uint32_t b = ((uint32_t(*p) ^ fb) << (bit_offset & 7u)) & 0xFFu;
+                int have = 8 - int(bit_offset & 7u);
+                for (;;) {
+                    if (width < have) b &= 0xFF00u >> width;
+                    for (uint8_t* q = d; b != 0; q += P::packed_size, b = (b << 1) & 0xFFu) {
+                        if (b & 0x80u) pixel_store<P>::store(q, px);
+                    }
+                    width -= have;
+                    if (width <= 0) return gfx_result::success;
+                    d += size_t(have) * P::packed_size;
+                    have = 8;
+                    b = uint32_t(*++p) ^ fb;
+                }
+            }
+        }
     }
     const uint32_t flip = invert ? reader::max : 0u;  // v ^ max is max - v
     reader rd(cov, bit_offset);

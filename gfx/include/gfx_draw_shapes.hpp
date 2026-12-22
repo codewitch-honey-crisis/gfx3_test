@@ -524,6 +524,57 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
                                                                                                         const Clip& clip = Clip()) {
     return helpers::raster_draw(destination, arc_edges(bounds, start_angle, end_angle), paint, fill_rule::non_zero, m, &cache, clip);
 }
+/// @brief Fills a rectangle, anti-aliased. Whole numbers cover the pixels
+/// fast_filled_rectangle() does. A fraction moves its edge by that much, so
+/// (10.5, 10, 20, 20) covers half of column 10, and (10, 10, 20.5, 20) half of
+/// column 21.
+/// @param destination the draw destination
+/// @param bounds the shape's rectangle (inclusive; corners in any order)
+/// @param paint a color in any pixel type, or a paint
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_rectangle(Destination& destination, const coord_rect& bounds, Paint paint,
+                                                                                 const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, corner_radii()), paint, fill_rule::non_zero, identity_matrix(), nullptr, clip);
+}
+/// @brief filled_rectangle() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param bounds the shape's rectangle (inclusive; corners in any order)
+/// @param paint a color in any pixel type, or a paint
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_rectangle(Destination& destination, const coord_rect& bounds, Paint paint,
+                                                                                 draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, corner_radii()), paint, fill_rule::non_zero, identity_matrix(), &cache, clip);
+}
+/// @brief filled_rectangle() through a transform.
+/// @param destination the draw destination
+/// @param bounds the shape's rectangle (inclusive; corners in any order)
+/// @param paint a color in any pixel type, or a paint
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_rectangle(
+    Destination& destination, const coord_rect& bounds, Paint paint, const Transform& m, const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, corner_radii()), paint, fill_rule::non_zero, m, nullptr, clip);
+}
+/// @brief filled_rectangle() with a draw cache: scratch memory so big shapes and gradients draw faster.
+/// @param destination the draw destination
+/// @param bounds the shape's rectangle (inclusive; corners in any order)
+/// @param paint a color in any pixel type, or a paint
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_rectangle(
+    Destination& destination, const coord_rect& bounds, Paint paint, const Transform& m, draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, corner_radii()), paint, fill_rule::non_zero, m, &cache, clip);
+}
 /// @brief Fills a rectangle with rounded corners, anti-aliased.
 /// @param destination the draw destination
 /// @param bounds the shape's rectangle (inclusive; corners in any order)

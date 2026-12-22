@@ -1,26 +1,21 @@
-# gfx 3.0 handoff (2026-12-21, sessions 2-18)
+# gfx 3.0 handoff (2026-12-21, sessions 2-20)
 
 ## NOTES from user after review. (remove what's no longer pertinent in successive handoffs)
 
-(Session 18 did the fixed-point sweep, flattened edges and raster fonts, all in the earlier notes here, which are gone now. TTF is next. See Session 18.)
+(Sessions 19 and 20 did the font ids, the text benches and images, and vector fonts, from the notes here. See Session 20.)
 
 Standing rules from the notes and from session 18:
 - First-class (anti-aliased) draws take fixed point wherever the rasterizer can use it, unless an int makes more sense. Ints go in where fixed does, not the reverse.
-- Nothing in this library is thread safe. A cache used on several threads is several caches.
+- Nothing in this library is thread safe. A cache used on several threads is several caches. (Fonts can be made on several threads at once, since session 19.)
 - Character sets are mapped through `text_encoder`s.
-- Test fonts: https://github.com/codewitch-honey-crisis/gfx_demo/ has a `fonts` folder full of .fon files and a few .ttf and .otf.
-
-New: I can't create fonts from multiple threads with this code because of font::next_id() i think. is it possible to use the address of the font instance? or something volatile? idk.
-
-I need output bmps (tests) and benches (w/ output bmps if you're already doing that for prior tests) comparing fast_text and gfx2's text features
-
-Then we can continue on to vector fonts once you've added those. I'm considering that getting edges for vector text (given a text_layout) etc may be useful, so something like text_edges(). if it *has* to be exposed for raster too, then i have questions.
+- Text stays clipped to its rectangle in `fast_text`, overhang at a line's ends included: an app that wants more room gives it a bigger rectangle, or wraps.
+- Test fonts: `test_fonts/` has one clean file of each kind, and https://github.com/codewitch-honey-crisis/gfx_demo/ has a `fonts` folder full of .fon files and a few .ttf and .otf.
 
 ## Repositories
 
 - **gfx3 (this harness, with the library under `gfx/`):** https://github.com/codewitch-honey-crisis/gfx3_test
 - **gfx 2.x (the reference, htcw_gfx 2.11.9):** https://github.com/codewitch-honey-crisis/gfx, and since session 17 a patched copy in `gfx2/` that the bench builds
-- Dependencies, fetched by CMake: https://github.com/codewitch-honey-crisis/htcw_io (2.0.0 for gfx3, 1.4.9 for gfx2; both bring htcw_bits 1.4.7). 2.x also needs htcw_data and htcw_ml from the same account.
+- Dependencies, fetched by CMake: https://github.com/codewitch-honey-crisis/htcw_io (2.0.1 for gfx3, 1.4.9 for gfx2; both bring htcw_bits 1.4.7). 2.x also needs htcw_data and htcw_ml from the same account.
 
 The user checks everything in before each clean session, so clone fresh. The plan doc (`gfx 3.0 plan.md`) is in gfx3_test: read it first, then this file. Comparisons and timings live in `bench/` (gfx_bench), never in the test program; see `bench/README.md`.
 
@@ -36,7 +31,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits)
 ```
 
-Expect 183 tests, 232,363 checks, 0 failures in the normal build (184 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 181 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.` and `6 passed, 0 failed.` from the AVR test (seven programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 194 tests, 234,142 checks, 0 failures in the normal build (195 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 192 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` and `5 passed, 0 failed.` from the AVR test (eight programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -61,7 +56,9 @@ What the cloud workspace allowed in session 5:
 
 | 8 Icons (session 15) | Done: `draw::fast_icon`, `draw::icon`, 1/2/4/8-bit coverage blends (`gfx_draw_icon.hpp`, `blend_row_cov`), `gfx::rotation`. |
 | 8+ Raster fonts and text (session 18) | Done: win and vlw decoders, `raster_font`, `font_glyph_cache`, `text_layout`, `draw::fast_text`, `draw::text`. |
-| 8+ TTF/OTF, images | Not started. |
+| 8+ Text benches, thread-safe font ids (session 19) | Done. Device runs pending. |
+| 8+ Vector fonts (session 20) | Done: `ttf_font_decoder` (.ttf, .otf, .ttc), `vector_font`, `glyph_edges`, `text_edges`, strokes of text. |
+| 8+ Images, WOFF, WOFF2 | Not started. WOFF2 has a plan: see "WOFF and WOFF2". |
 | Focal radial perf (session 16) | 6.1 ms to 0.53 ms on desktop (0.03x to 0.28x the canvas's hardware-float sqrt). Device runs pending. |
 
 | Rasterizer perf (session 11) | Thin strokes reach 2.x `aa_` with a cache (the polyline 1.3-1.5x, Espmon's graph 1.2-4.3x); no-cache wide strokes and tiny shapes still lose. See Session 11. |
@@ -887,11 +884,71 @@ Decided with the user at the start: a fraction means what the integer does (incl
 
 **Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `-m32`, ASan/UBSan (with 400 damaged font files), gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` (no warnings from gfx), seven AVR programs, both benches build. Not checked: MSVC, xtensa, hardware, PlatformIO. The AVR paint program has 356 bytes of flash left: put new paint checks in another program.
 
+## Session 19: font ids across threads, text benches and images, faster fast_text
+
+- **Font ids.** `font::next_id()` was a plain counter, so fonts made on several threads at once could share an id, and a cache would then draw one's glyphs for the other's. It's an atomic increment now where the compiler has one: `__atomic_add_fetch` where it's lock-free and on ESP-IDF (which supplies it for the S2 and C3), `_InterlockedIncrement` on MSVC, plain otherwise (AVR, ESP8266, Cortex-M0, where the call may not link). `GFX_ATOMIC_INCREMENT(p)` in `gfx_conf.h` overrides it: an RP2040 using both cores needs that. Not the font's address, as the notes asked about: a new font made where an old one was would match the old one's glyphs in a cache. The test fails on the old code every run, and TSan is clean.
+- **`test_fonts/test_fonts.hpp`:** two real files as arrays, for tests and benches: `fixed.fon` (public domain) and `NotoSansBold15.vlw` from TFT_eSPI (Noto Sans, OFL 1.1). First real `.vlw` tried: every glyph matches a separate Python parser.
+- **Benches:** the `text` group, and text in `sram`, `fmt` and `gfx3`, with images. See `bench/README.md`. `BENCH_MAX_RESULTS` went from 160 to 256: gfx3's list had outgrown it, and **the committed gfx3 device CSVs stop at 160 rows** (the last few `gfx3` and `fmt` cases are missing). The reporter now says when results don't fit.
+- **Test images:** `out/text_*.bmp` from `text_output_images`: justification, rotations, sizes, a gradient and a matrix.
+- **`fast_text` was slower than 2.x in nearly every cached case (0.44x to 0.99x) and for uncached `.fon` text (0.35x to 0.5x).** Glyph rows are about 6 pixels, and went through code meant for wide icons. Now a 1-bit row up to `GFX_COVERAGE_CHUNK` wide in a solid color stores its set pixels straight into memory (`blend_row_cov`, so icons get it too), and an uncached glyph that fits the stack buffer is rendered there whole and drawn as a cached one is, not fetched through `point()`. Same pixels.
+- **Now (desktop gcc, best of 5; no device runs yet):** uncached 1.25x to 1.6x for `.fon`, 10x to 21x for `.vlw`, 2.95x into a 1-bit bitmap. Cached: 0.87x to 0.99x, and 0.78x for the translucent `.fon` paragraph. What's left there is mostly the layout reading each line twice (to find where it breaks, then to place it); text that doesn't wrap skips that.
+- **htcw_io 2.0.1 is released and in use** (`gfx/CMakeLists.txt`).
+
+**Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, seven AVR programs; the font and icon tests with `-m32`, ASan/UBSan and TSan (ids); gcc and clang `-Wconversion -Wsign-conversion`, with and without `GFX_STRICT` (no warnings from gfx). Not checked: MSVC, xtensa, hardware, PlatformIO.
+
+## Session 20: vector fonts, filled_rectangle
+
+Decided with the user: `draw::text` uses cached glyphs when it has a glyph cache and no transform, and outlines otherwise; `text_edges` is for vector fonts only; whole pixels in `fast_text`, fractions along the line in `draw::text`'s outlines; text stays clipped to its rectangle.
+
+- **`ttf_font_decoder` (`gfx_ttf_font.hpp`):** .ttf, .otf (CFF, CID included) and .ttc, written fresh (nothing from stb_truetype). It streams: no allocation per glyph, 32-byte cursors on the stack. The only heap is a list of kerning subtables (8 bytes each). Kerning is GPOS "kern" (both formats, extensions), else the kern table. cmap 0, 4, 6 and 12, symbol fonts. Not done: hinting, shaping, variations (a variable font draws its default), `seac`, point-matched composites, kern subtables after the first.
+- **`vector_font` (`gfx_vector_font.hpp`):** over any `vector_font_decoder`, which sends outlines to an `outline_sink`. A size is the cell, as in every font; `em_size(16)` gives the size for 16 pixels to the em (2.x's default units). `depth()` picks 8, 4 or 1 bit pictures. `scratch(draw_cache&)` gives rendering memory, so each outline is read once.
+- **`glyph_edges`, `text_edges(bounds, info, layout)`:** edge sources that stream, reading only glyphs in the band. They work with `rasterize`, `transform`, `clip_to`, `flatten` and (new) `draw::stroke`. A raster font gives `status()` `not_supported`.
+- **Also new:** `font::outlines()` and `font::kern()`, `text_glyph::pen` (the unrounded pen), `draw::text` with a draw cache and no glyph cache. `text_layout_cache` keeps kerning pairs apart from glyphs. The curve cutters moved out of the geometry view (`helpers::curve_quad`, `curve_cubic`) and are shared.
+- **`draw::filled_rectangle`:** anti-aliased, four forms, fractions as the other shapes take them. (`draw::rectangle`, the outline, was there from session 9.) 3x to 11x `fast_filled_rectangle`'s time, so use that for whole pixels.
+- **Checked against others:** every glyph of 355 installed fonts (599,167) against FreeType's extents; outlines, cmap and kerning against fontTools and HarfBuzz. What differs from those two is theirs: fontTools' pen shifts components by their own bearings, HarfBuzz zeroes marks and halves old-style kerning. Rendered pixels are closer to a 16x supersampled reference than FreeType's (mean 0.6 to 1.2 of 255). stb_truetype, so 2.x, ignores the left side bearing: a few fonts sit to one side there.
+- **Speed (desktop gcc, best of 5; no device runs):** uncached .ttf 31x to 45x faster than 2.x, uncached .otf even with it. Cached 0.89x to 1.04x, but 0.57x for the .otf paragraph with a 128-slot `text_layout_cache` (216 kerning pairs); about 0.95x with 1024 slots.
+- **AVR:** Poppins drawn from flash on the ATmega1284, 112 KB of program with `--gc-sections`, same pixels as the desktop.
+- **`test_fonts/`** has one real file of each kind, with licenses.
+
+**Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, eight AVR programs; the font and geometry tests with `-m32` and ASan/UBSan; 6,000 damaged fonts under ASan/UBSan; gcc and clang `-Wconversion -Wsign-conversion`, with and without `GFX_STRICT` (no warnings from gfx). Not checked: MSVC, xtensa, hardware, PlatformIO.
+
+## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
+
+For SVG's `@font-face`, where fonts arrive as base64 in the file. Order: images, then WOFF with them (it shares PNG's zlib), then WOFF2 when the SVG renderer needs it.
+
+**Decided with the user:**
+- **A converter, not a font decoder.** `woff_unpack` (names open) turns a .woff or .woff2 into an ordinary TTF/OTF, in memory from an allocator or into a stream (a file on an SD card, say). `ttf_font_decoder` then reads that as it does any font. A WOFF2 can't be read in place: all its tables are one Brotli stream, so there's no jumping to a glyph.
+- **Memory comes from an `allocator&`, `default_allocator()` by default, as everywhere.** In practice it needs PSRAM or a desktop, and where the memory goes is the caller's choice. Without enough of it, it returns `out_of_memory`, cleanly.
+- **Google's Brotli decoder (C, MIT) is acceptable as a dependency here, unless there's a flash or performance reason against it.** There is one: memory, below.
+- **Opt-in:** nothing that doesn't unpack a WOFF2 may link Brotli's dictionary. Keep it in source files of its own.
+
+**Measured** (google/brotli at 717514a, decoder and common only):
+- **Flash (Cortex-M7, `-Os`):** 151 KB. The built-in dictionary is 123 KB of that, and the code and its tables 28 KB. The format lets any file refer to the dictionary, so it can't be left out. `BROTLI_EXTERNAL_DICTIONARY_DATA` with `BrotliSetDictionaryData()` lets it live elsewhere (a file loaded to PSRAM), if flash is tight.
+- **RAM:** it decodes through a ring buffer of its own, a power of two at least as big as the output for a font, then copies out. While that buffer grows, the old and new ones are both held. This is on top of the output:
+
+| font | .woff2 | as TTF/OTF | Brotli's output | decoder's own peak | its biggest block |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `Poppins-Regular.ttf` | 52 KB | 160 KB | 139 KB | 413 KB | 263 KB |
+| `Inter-Regular.otf` | 169 KB | 605 KB | 605 KB | 1.53 MB | 1.05 MB |
+
+So Inter takes about 2.1 MB at its peak to produce 605 KB: over half of a 4 MB PSRAM, in big contiguous blocks.
+
+**Recommendation, to confirm with the user first:** a decoder of gfx's own that writes straight into the output buffer and uses that as its window. A WOFF2 says how big its output is, so the whole buffer can be allocated up front, and the ring buffer and the copy go away. What's left is the Huffman tables and context maps (tens of KB: an estimate, not measured). Take the dictionary and its transform table from Google's source as they are, with the MIT notice, and check the decoder against Google's on the desktop. If that turns out not to be worth writing, use Google's as it is: its `brotli_alloc_func`/`brotli_free_func` hooks fit an `allocator`, but free gets no size, so each block needs a small header to hold it.
+
+**How it would go together:**
+1. **Base64 as a stream:** a forward-only stream that decodes the `data:` URI as it's read. Brotli and zlib only read forward, so the compressed font never needs a buffer.
+2. **Container:** the WOFF2 header and table directory (UIntBase128 lengths, known tags by number). A collection (`ttcf` flavor) can be `not_supported` at first.
+3. **Decompress** into one allocation.
+4. **Rebuild `glyf` and `loca`** from the transformed form (seven streams: contour counts, point counts, flags, coordinates, composites, boxes, instructions), and `hmtx` when its transform was used, which leaves out side bearings that equal xMin. CFF fonts skip this. Their tables only need padding to 4 bytes, so they can be spread out in place, from the last back, in a buffer of the final size.
+5. **Write the table directory,** and free the scratch. TrueType fonts hold both the transformed data and the result for a while: about 300 KB for Poppins, plus the tables in 3.
+
+**Checks to write:** fontTools makes .woff2 files (`flavor = "woff2"`, needs `pip install brotli`), so unpack every installed font and compare outlines, metrics and kerning with the original through `ttf_font_decoder`. Bytes won't match: WOFF2 doesn't keep them. Damaged files under ASan, with a limit on the size a file may claim. Test files: `test_fonts/` could take a .woff and a .woff2 of Poppins (OFL).
+
+**Not known:** how common embedded fonts are in the SVGs the user cares about; whether any device SDK already carries Brotli, which would change the flash cost.
+
 ## Next steps
 
-0. **TTF/OTF** (`vector_font`): the decoder as an edge source per glyph, flattened with `draw::flatten` into the draw cache or an `edge_list`; `render()` for `fast_text` and the glyph cache; kerning (the layout already passes pairs). Ask first: does `draw::text` with a vector font always rasterize outlines, or use cached glyphs when nothing is transformed?
-   - Bench cases for text (gfx2 `draw::text` against `fast_text`, cached and not) aren't written.
-   - If wanted: PE .fon files; a vertical (top to bottom) layout; clipping `draw::text` to its rectangle.
+0. **Text, if wanted:** PE .fon files; a vertical (top to bottom) layout; fractional glyph positions in the glyph cache; GSUB ligatures. Then images (phase 9), with WOFF, and later WOFF2 (see the section above).
 1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
 2. **Dithering and drop shadows** (designs in the plan; open questions there: AA versus threshold by default, how a dithered copy is spelled, whether the named draws take a `shadow_style`).
 3. **Paint perf:** device runs of the paint cases, the focal radial above all (session 16 made it about 12x faster on desktop; the Core2 and S3 numbers predate it), and the first Teensy 4.1 run (`gfx2-teensy41`, `gfx3-teensy41`). The plain radial is 0.98x the canvas on the Core2, 0.54x on desktop. If the focal radial still loses on devices: entry tracking (as the plain radial does, testing t against an entry's bound with A t^2 - 2 B t + C instead of taking a root) is the next step.
@@ -908,7 +965,7 @@ When convenient, not blocking:
 - **Perf leftovers:** the ellipse outline and the 100x75 quarter arc (0.85x on desktop: `solid_writer`'s per-run overhead and the row loop; a midpoint-style outline would be the next step), and the Core2's `aa+cache` being slower than `aa` for the star (5.18 vs 4.09 ms in session 7: the heap cache is probably in PSRAM there).
 - **AVR flash (session 17):** the first AVR program has 7.1 KB left (its shape-clip checks moved to the matrix program), the paint program 2.8 KB. New features go in new AVR programs, as sessions 7c-9 did.
 - **gfx 2.x:** the fixes in `gfx2/` (the EGA PROGMEM read, running out of memory) aren't in the published library; `gfx2/CHANGES.md` lists them if a 2.11.10 is wanted.
-- **htcw_io:** release 2.0.1 from the session 18 zip, then move gfx to it. `gfx_encoding.hpp` (the code pages) could move there too.
+- **htcw_io:** consider making `gfx::progmem_stream` an alias of 2.0.1's `io::progmem_stream`. `gfx_encoding.hpp` (the code pages) could move there too.
 - **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC. (htcw_io: see Session 18.) htcw_ml has been updated as well.
 
 ## draw::copy (session 3, round 5)

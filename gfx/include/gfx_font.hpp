@@ -8,13 +8,18 @@
 ///   glyphs at any size, and renders a glyph's coverage. It holds no glyphs.
 /// - A decoder reads one kind of file from a stream, as it's asked, keeping
 ///   only small lookup tables. raster_font takes raster_font_decoders
-///   (win_font_decoder, vlw_font_decoder).
+///   (win_font_decoder, vlw_font_decoder), and vector_font
+///   (gfx_vector_font.hpp) a vector_font_decoder (ttf_font_decoder).
 /// - A font_glyph_cache keeps rendered glyphs, for every font an app has.
 ///   It's optional: without one, glyphs are read from the stream through a
 ///   small stack buffer each time.
 ///
 /// A font's size is the height of its cell in pixels (ascent plus descent).
 /// Nothing here is thread safe: threads need a cache, a font and a stream each.
+/// They can all be making fonts at once, though: ids stay distinct wherever the
+/// compiler has atomic operations. On a chip without them that still runs
+/// threads (both cores of an RP2040, say), define GFX_ATOMIC_INCREMENT(p) in
+/// gfx_conf.h: it adds 1 to the uint32_t at p, atomically, and gives the result.
 #include "gfx_core.hpp"
 #include "gfx_encoding.hpp"
 #include "gfx_math.hpp"
@@ -148,6 +153,7 @@ struct font_glyph final {
     raster_glyph source;
 };
 
+class vector_font;
 /// @brief The base of every font: what draws, layouts and controls take.
 class font {
     uint32_t m_id;
@@ -198,9 +204,22 @@ class font {
         (void)index;
         return fixed24_8();
     }
+    /// @brief How much a glyph's advance changes for the one after it: what glyph()
+    /// adds when it's given both.
+    /// @param glyph the glyph, from glyph()
+    /// @param next_codepoint the codepoint after it
+    /// @return the change in pixels, usually negative
+    virtual fixed24_8 kern(const font_glyph& glyph, int32_t next_codepoint) const {
+        (void)glyph;
+        (void)next_codepoint;
+        return fixed24_8();
+    }
     /// @brief True if a glyph's advance depends on the one after it.
     /// @return true if a glyph's advance depends on the one after it
     virtual bool kerning() const { return false; }
+    /// @brief The font as a vector font, for its outlines.
+    /// @return the font, or null if its glyphs are pictures
+    virtual const vector_font* outlines() const { return nullptr; }
 };
 
 /// @brief A font whose glyphs are pictures, from one decoder or several (the

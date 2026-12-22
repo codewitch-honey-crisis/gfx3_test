@@ -101,6 +101,68 @@ GFX_FORCE_INLINE uint32_t geometry_dd(int32_t a, int32_t b, int32_t c) { return 
 GFX_FORCE_INLINE uint32_t geometry_cells(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
     return ((geometry_abs(x1 - x0) + geometry_abs(y1 - y0)) >> raster_shift) + 2u;
 }
+// Curves cut into lines for a pen with the current point in x and y, and
+//   bool to(int32_t x, int32_t y);           // a line to there; false to stop
+//   bool skip(int32_t x, int32_t y);         // moves there, drawing nothing
+//   bool outside(int32_t y1, int32_t y2);    // no row it wants is in y1..y2
+// Geometries and glyph outlines share them. tolerance is 24.8, scale 16.16.
+template <typename P>
+bool curve_quad(P& p, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t tolerance, uint32_t scale) {
+    const int32_t x0 = p.x, y0 = p.y;
+    // wholly above or below the band (the controls bound the curve): no lines
+    const int32_t lo01 = y0 < y1 ? y0 : y1, hi01 = y0 < y1 ? y1 : y0;
+    if (p.outside(lo01 < y2 ? lo01 : y2, hi01 > y2 ? hi01 : y2)) return p.skip(x2, y2);
+    const int n = geometry_steps(geometry_dd(x0, x1, x2) + geometry_dd(y0, y1, y2), 1u, tolerance, scale);
+    // the polynomial, for Horner's rule: (a t + b) t + p0
+    const int32_t ax = x0 - 2 * x1 + x2, ay = y0 - 2 * y1 + y2, bx = 2 * (x1 - x0), by = 2 * (y1 - y0);
+    // t steps by 65536 / n exactly: a quotient and a remainder
+    const int32_t tq = 65536 / n, tr = 65536 % n;
+    int32_t t = 0, acc = 0;
+    for (int i = 1; i < n; ++i) {
+        t += tq;
+        acc += tr;
+        if (acc >= n) {
+            acc -= n;
+            ++t;
+        }
+        if (!p.to(fx16_mul(fx16_mul(ax, t) + bx, t) + x0, fx16_mul(fx16_mul(ay, t) + by, t) + y0)) return false;
+    }
+    return p.to(x2, y2);
+}
+template <typename P>
+bool curve_cubic(P& p, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t x3, int32_t y3, int32_t tolerance, uint32_t scale) {
+    const int32_t x0 = p.x, y0 = p.y;
+    {
+        // wholly above or below the band (the controls bound the curve): no lines
+        int32_t lo = y0, hi = y0;
+        const int32_t ys[3] = {y1, y2, y3};
+        for (int i = 0; i < 3; ++i) {
+            if (ys[i] < lo) lo = ys[i];
+            if (ys[i] > hi) hi = ys[i];
+        }
+        if (p.outside(lo, hi)) return p.skip(x3, y3);
+    }
+    const uint32_t d1 = geometry_dd(x0, x1, x2) + geometry_dd(y0, y1, y2);
+    const uint32_t d2 = geometry_dd(x1, x2, x3) + geometry_dd(y1, y2, y3);
+    const int n = geometry_steps(d1 > d2 ? d1 : d2, 3u, tolerance, scale);
+    // the polynomial, for Horner's rule: ((a t + b) t + c) t + p0 (each
+    // term under 2^27, so every product is exact in 32 bits)
+    const int32_t ax = x3 - x0 + 3 * (x1 - x2), ay = y3 - y0 + 3 * (y1 - y2);
+    const int32_t bx = 3 * (x0 - 2 * x1 + x2), by = 3 * (y0 - 2 * y1 + y2);
+    const int32_t cx = 3 * (x1 - x0), cy = 3 * (y1 - y0);
+    const int32_t tq = 65536 / n, tr = 65536 % n;
+    int32_t t = 0, acc = 0;
+    for (int i = 1; i < n; ++i) {
+        t += tq;
+        acc += tr;
+        if (acc >= n) {
+            acc -= n;
+            ++t;
+        }
+        if (!p.to(fx16_mul(fx16_mul(fx16_mul(ax, t) + bx, t) + cx, t) + x0, fx16_mul(fx16_mul(fx16_mul(ay, t) + by, t) + cy, t) + y0)) return false;
+    }
+    return p.to(x3, y3);
+}
 
 // ---- arcs, fixed point ----
 
@@ -578,62 +640,11 @@ class basic_geometry_view final {
     };
     template <typename P>
     bool quad(P& p, int32_t x1, int32_t y1, int32_t x2, int32_t y2) const {
-        const int32_t x0 = p.x, y0 = p.y;
-        // wholly above or below the band (the controls bound the curve): no lines
-        const int32_t lo01 = y0 < y1 ? y0 : y1, hi01 = y0 < y1 ? y1 : y0;
-        if (p.outside(lo01 < y2 ? lo01 : y2, hi01 > y2 ? hi01 : y2)) return p.skip(x2, y2);
-        const int n = helpers::geometry_steps(helpers::geometry_dd(x0, x1, x2) + helpers::geometry_dd(y0, y1, y2), 1u, m_tolerance, m_scale);
-        // the polynomial, for Horner's rule: (a t + b) t + p0
-        const int32_t ax = x0 - 2 * x1 + x2, ay = y0 - 2 * y1 + y2, bx = 2 * (x1 - x0), by = 2 * (y1 - y0);
-        // t steps by 65536 / n exactly: a quotient and a remainder
-        const int32_t tq = 65536 / n, tr = 65536 % n;
-        int32_t t = 0, acc = 0;
-        for (int i = 1; i < n; ++i) {
-            t += tq;
-            acc += tr;
-            if (acc >= n) {
-                acc -= n;
-                ++t;
-            }
-            using helpers::fx16_mul;
-            if (!p.to(fx16_mul(fx16_mul(ax, t) + bx, t) + x0, fx16_mul(fx16_mul(ay, t) + by, t) + y0)) return false;
-        }
-        return p.to(x2, y2);
+        return helpers::curve_quad(p, x1, y1, x2, y2, m_tolerance, m_scale);
     }
     template <typename P>
     bool cubic(P& p, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t x3, int32_t y3) const {
-        const int32_t x0 = p.x, y0 = p.y;
-        {
-            // wholly above or below the band (the controls bound the curve): no lines
-            int32_t lo = y0, hi = y0;
-            const int32_t ys[3] = {y1, y2, y3};
-            for (int i = 0; i < 3; ++i) {
-                if (ys[i] < lo) lo = ys[i];
-                if (ys[i] > hi) hi = ys[i];
-            }
-            if (p.outside(lo, hi)) return p.skip(x3, y3);
-        }
-        const uint32_t d1 = helpers::geometry_dd(x0, x1, x2) + helpers::geometry_dd(y0, y1, y2);
-        const uint32_t d2 = helpers::geometry_dd(x1, x2, x3) + helpers::geometry_dd(y1, y2, y3);
-        const int n = helpers::geometry_steps(d1 > d2 ? d1 : d2, 3u, m_tolerance, m_scale);
-        // the polynomial, for Horner's rule: ((a t + b) t + c) t + p0 (each
-        // term under 2^27, so every product is exact in 32 bits)
-        const int32_t ax = x3 - x0 + 3 * (x1 - x2), ay = y3 - y0 + 3 * (y1 - y2);
-        const int32_t bx = 3 * (x0 - 2 * x1 + x2), by = 3 * (y0 - 2 * y1 + y2);
-        const int32_t cx = 3 * (x1 - x0), cy = 3 * (y1 - y0);
-        const int32_t tq = 65536 / n, tr = 65536 % n;
-        int32_t t = 0, acc = 0;
-        for (int i = 1; i < n; ++i) {
-            t += tq;
-            acc += tr;
-            if (acc >= n) {
-                acc -= n;
-                ++t;
-            }
-            using helpers::fx16_mul;
-            if (!p.to(fx16_mul(fx16_mul(fx16_mul(ax, t) + bx, t) + cx, t) + x0, fx16_mul(fx16_mul(fx16_mul(ay, t) + by, t) + cy, t) + y0)) return false;
-        }
-        return p.to(x3, y3);
+        return helpers::curve_cubic(p, x1, y1, x2, y2, x3, y3, m_tolerance, m_scale);
     }
 
    public:

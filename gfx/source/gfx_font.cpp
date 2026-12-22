@@ -1,9 +1,27 @@
 #include <gfx_draw_icon.hpp>
 #include <gfx_font.hpp>
+// GFX_ATOMIC_INCREMENT(p): adds 1 to the uint32_t at p in one step, and gives
+// the new value (see gfx_font.hpp).
+#ifndef GFX_ATOMIC_INCREMENT
+// where it's an instruction or two, and on ESP-IDF, which supplies it for the
+// chips that have no such instruction (S2, C3). Elsewhere the call could fail
+// to link (AVR, ESP8266, Cortex-M0), and there are rarely threads.
+#if (defined(__GCC_ATOMIC_INT_LOCK_FREE) && __GCC_ATOMIC_INT_LOCK_FREE == 2) || \
+    (defined(ESP_PLATFORM) && !defined(ESP8266) && !defined(CONFIG_IDF_TARGET_ESP8266))
+#define GFX_ATOMIC_INCREMENT(p) __atomic_add_fetch((p), 1u, __ATOMIC_RELAXED)
+#elif defined(_MSC_VER)
+#include <intrin.h>
+#define GFX_ATOMIC_INCREMENT(p) uint32_t(_InterlockedIncrement(reinterpret_cast<volatile long*>(p)))
+#else
+#define GFX_ATOMIC_INCREMENT(p) (++*(p))
+#endif
+#endif
 namespace gfx {
 uint32_t font::next_id() {
+    // (can't be the font's address: the next font made there would be taken for
+    // this one by any cache still holding its glyphs)
     static uint32_t last = 0;
-    return ++last;
+    return GFX_ATOMIC_INCREMENT(&last);
 }
 
 namespace helpers {

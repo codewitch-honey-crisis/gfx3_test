@@ -24,9 +24,10 @@
 
 namespace bench {
 // most results one run keeps (static storage, not stack). Small-RAM boards
-// lower it with -DBENCH_MAX_RESULTS=n; later results still print.
+// lower it with -DBENCH_MAX_RESULTS=n; later results still print, but the CSV
+// leaves them out, and says so.
 #ifndef BENCH_MAX_RESULTS
-#define BENCH_MAX_RESULTS 160
+#define BENCH_MAX_RESULTS 256
 #endif
 static constexpr size_t k_max_results = BENCH_MAX_RESULTS;
 
@@ -42,10 +43,10 @@ class reporter final {
     const char* m_lib;
     char m_target[64];
     result m_rows[k_max_results];
-    size_t m_count;
+    size_t m_count, m_lost;
 
    public:
-    reporter(const char* lib, const char* target) : m_lib(lib), m_target(), m_rows(), m_count(0) {
+    reporter(const char* lib, const char* target) : m_lib(lib), m_target(), m_rows(), m_count(0), m_lost(0) {
         snprintf(m_target, sizeof(m_target), "%s", target);
     }
     const char* lib() const { return m_lib; }
@@ -57,6 +58,7 @@ class reporter final {
     void add(const char* group, const char* name, const char* variant, double ns, long calls) {
         BENCH_PRINTF("%-6s %-38s %-9s %12.0f %9ld\n", group, name, variant, ns, calls);
         if (m_count < k_max_results) m_rows[m_count++] = result{group, name, variant, ns, calls};
+        else ++m_lost;
     }
     // calls line(text) once for the header and once per result. Each text
     // has no newline.
@@ -69,6 +71,7 @@ class reporter final {
             snprintf(buf, sizeof(buf), "bench,%s,%s,%s,%s,%s,%.1f,%ld", m_lib, m_target, r.group, r.name, r.variant, r.ns, r.calls);
             line(buf);
         }
+        if (m_lost != 0) BENCH_PRINTF("%u results didn't fit and aren't in the CSV: raise BENCH_MAX_RESULTS\n", (unsigned)m_lost);
     }
 };
 

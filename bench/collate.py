@@ -20,7 +20,7 @@ import csv
 import os
 import sys
 
-GROUP_ORDER = ["sram", "draw", "fmt", "pixel", "gfx3", "aa"]
+GROUP_ORDER = ["sram", "draw", "text", "fmt", "pixel", "gfx3", "aa"]
 
 
 def read_rows(path):

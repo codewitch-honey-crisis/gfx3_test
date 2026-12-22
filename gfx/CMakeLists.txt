@@ -19,6 +19,8 @@ add_library(htcw_gfx STATIC
     source/gfx_encoding.cpp
     source/gfx_font.cpp
     source/gfx_text.cpp
+    source/gfx_ttf_font.cpp
+    source/gfx_vector_font.cpp
     source/gfx_vlw_font.cpp
     source/gfx_win_font.cpp
     # The headers, for the editor: VS Code's CMake Tools only tells IntelliSense
@@ -51,6 +53,8 @@ add_library(htcw_gfx STATIC
     include/gfx_surface.hpp
     include/gfx_target.hpp
     include/gfx_text.hpp
+    include/gfx_ttf_font.hpp
+    include/gfx_vector_font.hpp
     include/gfx_vlw_font.hpp
     include/gfx_win_font.hpp
 )

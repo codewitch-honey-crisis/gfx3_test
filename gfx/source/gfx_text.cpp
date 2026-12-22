@@ -1,34 +1,53 @@
 #include <gfx_text.hpp>
 namespace gfx {
 // ---- text_layout_cache ----
-text_layout_cache::text_layout_cache(size_t slots, allocator& alloc) : m_alloc(&alloc), m_slots(nullptr), m_count(4) {
+text_layout_cache::text_layout_cache(size_t slots, allocator& alloc) : m_alloc(&alloc), m_slots(nullptr), m_pairs(nullptr), m_count(4) {
     while (m_count < slots && m_count < 16384) m_count *= 2;
 }
 gfx_result text_layout_cache::glyph(const font& f, fixed24_8 size, int32_t codepoint, int32_t next_codepoint, font_glyph* out_glyph) {
-    if (!f.kerning()) next_codepoint = 0;
     if (m_slots == nullptr) {
         m_slots = allocate_array<slot>(*m_alloc, m_count);
         if (m_slots == nullptr) return f.glyph(size, codepoint, next_codepoint, out_glyph);
         for (size_t i = 0; i < m_count; ++i) m_slots[i].font = 0;  // (no font's id)
     }
     // neighboring codepoints get neighboring slots
-    const uint32_t h = uint32_t(codepoint) + uint32_t(next_codepoint) * 31u + f.id() * 97u + uint32_t(size.raw) * 7u;
+    const uint32_t h = uint32_t(codepoint) + f.id() * 97u + uint32_t(size.raw) * 7u;
     slot& s = m_slots[h & (m_count - 1)];
-    if (s.font != f.id() || s.size != size.raw || s.codepoint != codepoint || s.next != next_codepoint) {
+    if (s.font != f.id() || s.size != size.raw || s.codepoint != codepoint) {
         s.font = 0;
-        const gfx_result r = f.glyph(size, codepoint, next_codepoint, &s.glyph);
+        const gfx_result r = f.glyph(size, codepoint, 0, &s.glyph);
         if (r != gfx_result::success) return r;
         s.font = f.id();
         s.size = size.raw;
         s.codepoint = codepoint;
-        s.next = next_codepoint;
     }
     *out_glyph = s.glyph;
+    // Pairs are kept apart: there are many more of them than of glyphs.
+    if (next_codepoint != 0 && f.kerning()) out_glyph->advance += kern(f, *out_glyph, codepoint, next_codepoint);
     return gfx_result::success;
+}
+fixed24_8 text_layout_cache::kern(const font& f, const font_glyph& glyph, int32_t codepoint, int32_t next_codepoint) {
+    if (m_pairs == nullptr) {
+        m_pairs = allocate_array<pair>(*m_alloc, m_count * 2);
+        if (m_pairs == nullptr) return f.kern(glyph, next_codepoint);
+        for (size_t i = 0; i < m_count * 2; ++i) m_pairs[i].font = 0;
+    }
+    uint32_t h = (uint32_t(codepoint) * 31u + uint32_t(next_codepoint) + f.id() * 97u + uint32_t(glyph.size.raw) * 7u) * 2654435769u;
+    h ^= h >> 15;
+    // either of two places: the newer one first
+    pair* const p = m_pairs + ((h & (m_count - 1)) * 2);
+    for (int i = 0; i < 2; ++i) {
+        if (p[i].font == f.id() && p[i].size == glyph.size.raw && p[i].codepoint == codepoint && p[i].next == next_codepoint) return p[i].kern;
+    }
+    p[1] = p[0];
+    p[0] = pair{f.id(), glyph.size.raw, codepoint, next_codepoint, f.kern(glyph, next_codepoint)};
+    return p[0].kern;
 }
 void text_layout_cache::release() {
     if (m_slots != nullptr) deallocate_array(*m_alloc, m_slots, m_count);
+    if (m_pairs != nullptr) deallocate_array(*m_alloc, m_pairs, m_count * 2);
     m_slots = nullptr;
+    m_pairs = nullptr;
 }
 
 // ---- default_text_layout ----
@@ -58,6 +77,19 @@ struct default_text_layout::frame final {
         size_t n;
         const int32_t cp = decode(at, &n);
         return n != 0 && cp >= 0x20 ? cp : 0;
+    }
+    // where a point in the frame (24.8) lands
+    pointfx map_point(int32_t x, int32_t y) const {
+        const int32_t fw = width & ~255, fh = height & ~255;
+        if (uint8_t(turned) & 4u) x = fw - x;
+        int32_t u = x, v = y;
+        switch (uint8_t(turned) & 3u) {
+            case 0: break;
+            case 1: u = fh - y; v = x; break;
+            case 2: u = fw - x; v = fh - y; break;
+            default: u = y; v = fw - x; break;
+        }
+        return pointfx(fixed24_8::from_raw(u + int32_t(inner.x1) * 256), fixed24_8::from_raw(v + int32_t(inner.y1) * 256));
     }
     // where a rectangle in the frame (whole pixels) lands
     srect16 map(int32_t x, int32_t y, int32_t w, int32_t h) const {
@@ -304,6 +336,7 @@ gfx_result default_text_layout::layout(const text_info& info, const srect16& bou
                     g.position = at;
                     g.turned = turned;
                     g.location = f.map(round_px(x) + g.glyph.offset.x, baseline + g.glyph.offset.y, d.width, d.height).point1();
+                    g.pen = f.map_point(x, baseline * 256);
                     r = callback(g, state);
                     if (r != gfx_result::success) return r;
                 }
