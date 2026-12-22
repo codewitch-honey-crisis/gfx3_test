@@ -117,6 +117,19 @@ class text_layout {
     /// @param state passed to callback
     /// @return the result
     virtual gfx_result layout(const text_info& info, const srect16& bounds, text_glyph_callback callback, void* state) const = 0;
+    /// @brief layout() for a draw that only shows part of the destination, as each strip of
+    /// a back buffer does. Glyphs wholly outside visible may be left out, so a layout can
+    /// skip the lines there. By default nothing is.
+    /// @param info the text (with a font)
+    /// @param bounds the rectangle to write in
+    /// @param visible the part of the destination that shows
+    /// @param callback receives each glyph
+    /// @param state passed to callback
+    /// @return the result
+    virtual gfx_result layout_visible(const text_info& info, const srect16& bounds, const srect16& visible, text_glyph_callback callback, void* state) const {
+        (void)visible;
+        return layout(info, bounds, callback, state);
+    }
     /// @brief Measures text: the smallest rectangle around its lines, where they'd be written.
     /// @param info the text (with a font)
     /// @param bounds the rectangle to write in
@@ -136,21 +149,23 @@ class text_layout_cache final {
         int32_t size, codepoint;
         font_glyph glyph;
     };
+    // two codepoints (21 bits each) with 22 bits of the font and size: 12 bytes, so more of
+    // them fit. Text has more pairs than letters
     struct pair final {
-        uint32_t font;
-        int32_t size, codepoint, next;
+        uint32_t a, b;
         fixed24_8 kern;
     };
+    static constexpr size_t ways = 3;  // places a pair can be
     allocator* m_alloc;
     slot* m_slots;
-    pair* m_pairs;  // twice as many, once there's a font that kerns
+    pair* m_pairs;  // ways times as many, once there's a font that kerns
     size_t m_count;
     fixed24_8 kern(const font& f, const font_glyph& glyph, int32_t codepoint, int32_t next_codepoint);
 
    public:
     /// @brief An empty cache. It takes its memory when it's first used.
     /// @param slots how many glyphs to hold, rounded up to a power of two (about 60 bytes each,
-    /// and 40 more for the pairs of a font with kerning)
+    /// and 36 more for the pairs of a font with kerning)
     /// @param alloc where its memory comes from (it must outlive the cache)
     explicit text_layout_cache(size_t slots = 64, allocator& alloc = default_allocator());
     /// @brief Not copyable.
@@ -189,6 +204,7 @@ class default_text_layout final : public text_layout {
     gfx_result next_line(const frame& f, size_t start, line* out) const;
     gfx_result extent(const frame& f, int32_t* out_width, uint32_t* out_lines, bool* out_split) const;
     gfx_result prepare(frame* f) const;
+    gfx_result place(const text_info& info, const srect16& bounds, const srect16* visible, text_glyph_callback callback, void* state) const;
 
    public:
     /// @brief Where the text sits.
@@ -212,6 +228,7 @@ class default_text_layout final : public text_layout {
                                  const smargins16& margins_ = smargins16())
         : justify(justify_), wrap(wrap_), turned(turned_), tab_width(4), margins(margins_), cache(nullptr) {}
     gfx_result layout(const text_info& info, const srect16& bounds, text_glyph_callback callback, void* state) const override;
+    gfx_result layout_visible(const text_info& info, const srect16& bounds, const srect16& visible, text_glyph_callback callback, void* state) const override;
     gfx_result measure(const text_info& info, const srect16& bounds, srect16* out_area, fixed24_8* out_size = nullptr) const override;
 };
 }  // namespace gfx

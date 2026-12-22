@@ -8,7 +8,7 @@ Test harness for gfx 3.0 development. The in-progress library lives in `gfx/`
 Open the root in VS Code: its CMake project includes everything that uses gfx3
 (gfx, tests, scratch and gfx3's bench), so IntelliSense works in all of it. Each
 folder is still a project of its own too. `bench/` has to be opened on its own (it
-builds gfx2 as well, and both libraries are named `htcw_gfx`), and so does `esp32/`
+builds gfx2 as well, and both libraries are named `htcw_gfx`), and so does `embedded_bench/`
 (PlatformIO). When you add a header to `gfx/include/`, add it to `gfx/CMakeLists.txt`:
 CMake Tools only knows how to parse files that a target lists.
 
@@ -24,7 +24,8 @@ test_avr/               gfx3 on an 8-bit AVR (ATmega1284) in simavr; run.sh (run
                         (needs gcc-avr, avr-libc, simavr, and a configured tests/build for htcw_io/htcw_bits)
 scratch/                a small program for trying gfx3 by hand
 bench/                  gfx 2.x against gfx3 on the desktop (see bench/README.md)
-esp32/                  the same bench on ESP32 and ESP8266 boards (PlatformIO)
+espmon_bench/           a whole screen (Espmon's), gfx 2.x against gfx3: desktop, Teensy 4.1 and ESP32 (see its README.md)
+embedded_bench/         the same bench on ESP32, ESP8266 and Teensy 4.1 boards (PlatformIO)
 ```
 
 ## Build and run
@@ -46,7 +47,7 @@ cmake -S tests -B tests/build -G Ninja && cmake --build tests/build && (cd tests
 Pass a substring to run a subset: `gfx3_test bitmap`. Images go to `out/` under the
 working directory. `ctest` in the build dir runs everything.
 
-Optional defines: `GFX_NO_FLOATING_POINT` (drop float APIs), `GFX_STRICT` (warn on every ignored gfx_result), `GFX_BIG_ENDIAN` /
+Optional defines: `GFX_NO_FLOATING_POINT` (drop float APIs), `GFX_NO_DIRECT_ROWS` (smaller and slower: see session 26 in the handoff), `GFX_STRICT` (warn on every ignored gfx_result), `GFX_BIG_ENDIAN` /
 `GFX_LITTLE_ENDIAN` (override the detected byte order), `GFX_NO_PROGMEM` / `GFX_HAS_PROGMEM` (override
 the PROGMEM detection; see gfx_core.hpp).
 

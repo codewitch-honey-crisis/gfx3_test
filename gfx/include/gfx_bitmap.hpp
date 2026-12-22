@@ -255,6 +255,27 @@ struct pixel_store final {
     }
 };
 
+// n words of v, for runs long enough to be worth a call: a byte that repeats
+// (black, white) is memset(), the fastest there is on most chips, and
+// anything else goes eight words a turn
+constexpr size_t fill_words_min = 8;
+GFX_NOINLINE inline void fill_words(alias_u32* p, size_t n, uint32_t v) {
+    if (v == (v & 0xFFu) * 0x01010101u) {
+        memset((void*)p, int(v & 0xFFu), n * 4u);
+        return;
+    }
+    for (; n >= 8; n -= 8, p += 8) {
+        p[0] = v;
+        p[1] = v;
+        p[2] = v;
+        p[3] = v;
+        p[4] = v;
+        p[5] = v;
+        p[6] = v;
+        p[7] = v;
+    }
+    for (; n; --n) *p++ = v;
+}
 // writes count copies of a byte-aligned pixel at p, with word stores from
 // registers (no reads of the destination). Shared by bitmap::fill and the
 // draw routines' run writer.
@@ -281,7 +302,13 @@ GFX_FORCE_INLINE void fill_packed(uint8_t* p, size_t count, PixelType pixel) {
         }
         const uint32_t v2 = uint32_t(v) | (uint32_t(v) << 16);
         alias_u32* pw = (alias_u32*)p;
-        for (size_t i = count >> 1; i; --i) *pw++ = v2;
+        size_t i = count >> 1;
+        if (i >= fill_words_min) {
+            fill_words(pw, i, v2);
+            pw += i;
+        } else {
+            for (; i; --i) *pw++ = v2;
+        }
         if (count & 1) *(alias_u16*)pw = v;
     } else if constexpr (ps == 3) {
         // four pixels are three words: write pixels up to a word boundary,
@@ -314,7 +341,11 @@ GFX_FORCE_INLINE void fill_packed(uint8_t* p, size_t count, PixelType pixel) {
             return;
         }
         alias_u32* pw = (alias_u32*)p;
-        for (; count; --count) *pw++ = v;
+        if (count >= fill_words_min) {
+            fill_words(pw, count, v);
+        } else {
+            for (; count; --count) *pw++ = v;
+        }
     } else {
         helpers::pixel_store<pixel_type>::store(p, pixel);
         size_t done = 1;

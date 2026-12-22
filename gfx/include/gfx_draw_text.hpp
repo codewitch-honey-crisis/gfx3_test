@@ -129,7 +129,13 @@ gfx_result fast_text_impl(Destination& destination, const srect16& bounds, const
     }
     using draw_type = fast_text_draw<Destination, PixelType>;
     text_run<draw_type> run{info.text_font, glyphs, nullptr, c, true, draw_type{destination, color, c}, scratch, nullptr};
-    return layout.layout(info, bounds, &text_run<draw_type>::glyph, &run);
+    return layout.layout_visible(info, bounds, c, &text_run<draw_type>::glyph, &run);
+}
+// the rectangle a clip has, if it has one
+template <typename Clip>
+const srect16* visible_rect(const Clip& clip) {
+    if constexpr (is_shape_clip<Clip>::value) return clip.rect_ptr();
+    else return clip_rect(clip);
 }
 template <typename Destination, typename Paint, typename Transform, typename Clip>
 gfx_result text_impl(Destination& destination, const srect16& bounds, const text_info& info, const text_layout& layout, const Paint& paint, const Transform& m,
@@ -140,6 +146,13 @@ gfx_result text_impl(Destination& destination, const srect16& bounds, const text
     const vector_font* const outlines = info.text_font == nullptr || (still && glyphs != nullptr) ? nullptr : info.text_font->outlines();
     text_run<draw_type> run{info.text_font, glyphs, outlines, (srect16)destination.bounds(), still,
                             draw_type{destination, paint, m, interpolation, cache, clip}, nullptr, nullptr};
+    if (still) {
+        const srect16* const rect = visible_rect(clip);
+        const srect16 k = rect == nullptr ? run.visible : rect->normalize();
+        if (!k.intersects(run.visible)) return gfx_result::success;
+        run.visible = k.crop(run.visible);
+        return layout.layout_visible(info, bounds, run.visible, &text_run<draw_type>::glyph, &run);
+    }
     return layout.layout(info, bounds, &text_run<draw_type>::glyph, &run);
 }
 }  // namespace helpers

@@ -1,18 +1,14 @@
-# gfx 3.0 handoff (2026-12-22, sessions 2-25)
+# gfx 3.0 handoff (2026-12-22, sessions 2-26)
 
 
 ## New user notes (remove as necessary in successive handoffs)
 
-espmon zip test - create a separate bench project for it. For PC, Teensy41s and ESP32(x)
-profile it if you have to. it needs to beat gfx2 for both an empty and full screen and a scroll of a full screen graph so we need to find hot spots
-check to make sure rgb565 rgb565_be and rgb565_le are fast paths, as well as other common formats (all the way through)
-change the esp32 folder to embedded_bench
-take a look at all the performance metrics for the devices. Teensies and ESP32(x)s are particularly important but use them as a guide to decide what needs optimization.
-if small shapes are still a bottleneck maybe separate rasterizer handling for small shapes idk. last resort.
+(Session 26 took up the performance notes: the Espmon bench, the 565 orders and other formats, the folder's new name, small shapes. What's left of them:)
 
-Lower priority
-Remember that the PC may lag a bit compared to 2 because it's not using floating point. I'm wondering if we shouldn't have an option to enable floating point internally, as it might benefit on something like an Arm Cortex-M7? we can test on the teensy.
-
+- **Run the devices** (see Next steps): the Teensy 4.1 and the ESP32s, `embedded_bench` and `espmon_bench`.
+- Lower priority: the PC may lag 2 a bit because gfx3 doesn't use floating point. An option to use it internally might help something like a Cortex-M7 too: test it on the Teensy.
+- Things needn't work the same as in 2, or look *exactly* the same: close enough and legible is fine.
+- uix draws things several times to fill a screen from a back buffer, so clips that save work help, and so do caches. But not always (direct mode), so don't add setup cost to save time with clipping.
 
 
 ## Notes (remove what's no longer pertinent in successive handoffs)
@@ -50,7 +46,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # (Windows: powershell -ExecutionPolicy Bypass -File test_avr\run.ps1) after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits/htcw_ml)
 ```
 
-Expect 259 tests, 268,266 checks, 0 failures in the normal build (260 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 257 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 263 tests, 268,581 checks, 0 failures in the normal build (264 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 261 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -318,7 +314,7 @@ non-copyable, and returns null on failure.
   - Not built with xtensa-lx106 (the toolchain download was blocked in this workspace) or MSVC.
 - **AVR assets over 32 KB:** one C object can't be that big there (`size_t`), so link them from assembly (`.incbin` into a `.progmem` section, as `test_avr/img.S` does), declare them `extern`, and pass `GFX_PROGMEM_ADDRESS(name)`.
 
-**Bench: ESP-01 (ESP8266, 1 MB).** `gfx2-esp01_1m` and `gfx3-esp01_1m` envs at 160 MHz. The runner (`esp32/src/main.cpp`) now has an ESP8266 branch: `malloc`, `micros64()`, `yield()`. `BENCH_SRAM_ONLY` compiles out everything but the sram group (an ESP8266 never holds the 320x240 bitmap), and `BENCH_MAX_RESULTS` sizes the results table. The three copy sprites now share one 10 KiB buffer, filled before each case (case names unchanged, on every board). Both case lists compile and run as 32-bit ESP8266-flavored host builds; the PIO envs themselves weren't built (the PIO registry is blocked here). Not known yet: whether gfx 2.11.9 builds for ESP8266 under PIO, and the free heap at boot (the 30 KiB strip plus about 12 KiB static should fit in about 50 KiB).
+**Bench: ESP-01 (ESP8266, 1 MB).** `gfx2-esp01_1m` and `gfx3-esp01_1m` envs at 160 MHz. The runner (`embedded_bench/src/main.cpp`) now has an ESP8266 branch: `malloc`, `micros64()`, `yield()`. `BENCH_SRAM_ONLY` compiles out everything but the sram group (an ESP8266 never holds the 320x240 bitmap), and `BENCH_MAX_RESULTS` sizes the results table. The three copy sprites now share one 10 KiB buffer, filled before each case (case names unchanged, on every board). Both case lists compile and run as 32-bit ESP8266-flavored host builds; the PIO envs themselves weren't built (the PIO registry is blocked here). Not known yet: whether gfx 2.11.9 builds for ESP8266 under PIO, and the free heap at boot (the 30 KiB strip plus about 12 KiB static should fit in about 50 KiB).
 
 **ESP-01, first gfx2 run (user):** it crashed with Exception 3 (LoadStoreError, `excvaddr` in flash) in `ega_palette::nearest`, on `ega 4bpp point x1000` (right after the last printed case, so it looked like the CSV dump). The cause is a gfx 2.11.9 bug: `ega_color_table` is `PROGMEM`, but `index_to_mapped` reads it with `helpers::ega_color_table[idx]`. The gfx2 runner now skips the EGA cases on ESP8266/AVR. `gfx2_ega_progmem_fix.patch` (for the gfx 2.x repo) reads it with `pgm_read_byte(&table[idx])`, drops `constexpr` from that function (AVR's read is inline asm), and parenthesizes 2.x's off-Arduino `#define pgm_read_byte(x) (*x)`. Without that, `pgm_read_byte(table + idx)` read `table[0] + idx`. The patch was checked on desktop: all 16 EGA entries and `nearest` match the unpatched results. 2.x's other PROGMEM tables (`dither_color::threshold_map`, `dither::bayer_16`) aren't read inside the library, but are public pointers into flash.
 
@@ -848,7 +844,7 @@ The user's review notes, last paragraph. The user, mid-session: the PC will lag 
 - `GFX_PAINT_SMALL` (AVR's default) leaves the fast form out: it cost 2.7 KB on AVR and the paint program had 340 bytes left. With it out the paint program has 3,048 bytes left (was 3,104) and the AVR hashes are unchanged (the AVR focal case has fr 2, the general path anyway).
 - Test: `paint_radial_focal_fast_path` (fast against general at every pixel for ten focal positions, padding past the circle, and the cases that must stay general: fr above 0, focal near the edge, focal outside).
 
-**Teensy 4.1 in the device bench** (`esp32/platformio.ini`, `esp32/src/main.cpp`). Envs `gfx2-teensy41` and `gfx3-teensy41` (platform `teensy`, default uploader, `monitor_filters = default` since `[env]` sets the ESP32 decoder; `-std=gnu++14` added to the unflags). The runner's Teensy branch: the sram strip is a static 48 KB buffer in RAM1 (DTCM, uncached, the fastest RAM), the 320x240 bitmap is `malloc()` in RAM2 (OCRAM, behind the 32 KB data cache, where frame buffers usually live), so the target reads `teensy41@600MHz-ram2`; `micros()` is carried into 64 bits; `F_CPU_ACTUAL` for the clock. EXTMEM (the optional PSRAM chips) isn't used. Checked here without PlatformIO (registry blocked): both runners and gfx 2.11.9's sources compile for the M7 against Teensy's real core headers, and the gfx3 firmware links with the T4.1 linker script (RAM1: 228 KB ITCM code, 88 KB data and bss). Not run on hardware. Teensy's `Arduino.h` defines `min()` and `max()` as function-like macros; gfx3, htcw_io and htcw_bits have no calls by those names (keep it that way: the Gotchas' Windows note now covers Teensy too).
+**Teensy 4.1 in the device bench** (`embedded_bench/platformio.ini`, `embedded_bench/src/main.cpp`). Envs `gfx2-teensy41` and `gfx3-teensy41` (platform `teensy`, default uploader, `monitor_filters = default` since `[env]` sets the ESP32 decoder; `-std=gnu++14` added to the unflags). The runner's Teensy branch: the sram strip is a static 48 KB buffer in RAM1 (DTCM, uncached, the fastest RAM), the 320x240 bitmap is `malloc()` in RAM2 (OCRAM, behind the 32 KB data cache, where frame buffers usually live), so the target reads `teensy41@600MHz-ram2`; `micros()` is carried into 64 bits; `F_CPU_ACTUAL` for the clock. EXTMEM (the optional PSRAM chips) isn't used. Checked here without PlatformIO (registry blocked): both runners and gfx 2.11.9's sources compile for the M7 against Teensy's real core headers, and the gfx3 firmware links with the T4.1 linker script (RAM1: 228 KB ITCM code, 88 KB data and bss). Not run on hardware. Teensy's `Arduino.h` defines `min()` and `max()` as function-like macros; gfx3, htcw_io and htcw_bits have no calls by those names (keep it that way: the Gotchas' Windows note now covers Teensy too).
 
 **Checked:** release (158 tests, 215,029 checks), PROGMEM emulate (159), `GFX_NO_FLOATING_POINT` (156), ASan/UBSan, gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` with `GFX_STRICT` (no warnings from gfx headers), the six AVR programs (25/10/5/12/14/6). Not checked: MSVC, xtensa, `-m32`.
 
@@ -1108,7 +1104,7 @@ Decided with the user: `fast_image` draws them, anti-aliased, by the rules it ha
 **Checked against Chrome** (headless, screenshots) on twelve files: only edges' anti-aliasing differs, mean under 0.9 of 255. **Against 2.x, desktop:** `harbor.svg` about 1.4x as fast, `dial.svg` at 8x about even or a little better, and at 24x24 somewhat slower (small strokes, the known weak spot). Heap 8 to 23 KB (2.x: 16 to 44), stack 2.6 KB (2.x: 3.3). Parsing is about 65 of harbor's 400 us.
 **Flash:** 39 KB at -Os for a Cortex-M4, some of it shared with whatever else draws geometries.
 
-**Benches:** `BENCH_CSV_LIVE` (on in `esp32/src/main.cpp`) prints each result as its CSV line and keeps none, so nothing's dumped at the end.
+**Benches:** `BENCH_CSV_LIVE` (on in `embedded_bench/src/main.cpp`) prints each result as its CSV line and keeps none, so nothing's dumped at the end.
 
 **Tests:** `test_svg.cpp`; 4,000 damaged files and every allocation failing in turn, under ASan and UBSan. `out/font_shadow.bmp` is the drop shadow on a vector font that was asked for; `out/svg.bmp` the svg one.
 
@@ -1124,6 +1120,46 @@ Decided with the user: `fast_image` draws them, anti-aliased, by the rules it ha
 - Older sections of this file use the old names.
 
 **Next: Espmon** in both benches (the note at the top; the user means to do it in session 26), then the performance slip in lines, then WOFF. The session 25 notes are all done. Build on MSVC and PlatformIO first if that hasn't happened: nothing since session 24 has been, and session 25 touched nearly every header.
+
+## Session 26: faster
+
+**Measuring.** `bench/qemu/run.sh` runs either bench as Cortex-M7 code (-O2) in QEMU and counts instructions: no board, no noise. Against the Teensy 4.1's own table its gfx2/gfx3 ratios correlate at 0.96, the S3's at 0.90. All the figures below are from it unless they say otherwise. **No device has run this session's code yet.**
+
+**gfx 2.x stores 565 big endian** (the user confirmed it), and the benches gave gfx3 native order. `espmon_bench` joins 2.x with gfx3's big endian. It turns out not to matter: the blenders key on stored values, so the swap is within a few percent.
+
+**Espmon** (`espmon_bench/`, see its README), 2.x's instructions over gfx3's:
+
+| | before | now | heap before | now |
+| --- | --- | --- | --- | --- |
+| screen empty | 1.05x | 1.39x | 12.4 KB | 11.6 KB |
+| screen full | 2.71x | 3.17x | 109 KB | 22 KB |
+| screen scroll | 1.56x | 2.08x | 7.3 KB | 7.9 KB |
+| full screen graph, empty | 0.91x | 1.42x | 0 | 0 |
+| full screen graph, full | 3.42x | 4.18x | 137 KB | 12 KB |
+| full screen graph, scroll | 1.50x | 1.89x | 11 KB | 1 KB |
+
+**All head to head cases:** 150 of 156 at least level with 2.x (136 before), median 2.0x (1.59x).
+
+**What changed:**
+- **`mem_blender`** (`gfx_draw_common.hpp`): one color blended into pixels in memory, the same values as `blend_row()`. Three things are built on it. `GFX_NO_DIRECT_ROWS` leaves them out, for flash (AVR's default).
+  - `solid_span_renderer::row()`: a dense row straight into the destination, with no span buffer and no calls between. Areas up to 32 columns take a plain loop over their pixels: for small shapes it was the work per row, not the setup, that cost (setup is 16% of the r8 circle).
+  - `blend_cov_rect()`: a whole glyph or icon at once. Cached text is 1.4x to 1.8x what 2.x does.
+  - `paint_span_renderer::easy_run()`: a gradient straight down is a fill a row, and one straight across copies the row above.
+- **The edge list says how much memory it wants** (it goes on counting past what fits), so a growable cache is asked for that and not for a band of cells. On a Core2 the old request went to PSRAM.
+- **Edge bands** (`raster_run_edge_bands`): a shape whose edges don't fit is swept a few rows at a time, not re-walked for every dense band. It gives up early when long edges make that pointless.
+- **Inner joins** take one edge, not two through the vertex, where both segments are at least half a width long and the turn is 90 degrees or less. The one change to pixels: a few along the insides of curves and corners (38 in Espmon's graph), by a tenth or less mostly and a fifth at most. One AVR hash changed with it.
+- **`text_layout::layout_visible()`** (new, virtual, `layout()` by default): lines that don't show aren't placed. Drawing a paragraph in strips costs 26% over drawing it whole (2.x: 42%).
+- **Layouts** read ASCII without asking the encoder (utf8 and latin1 only), and the kerning cache holds 3 pairs a slot in less memory.
+- **`fill_words()`**: fills are `memset()` where a byte repeats and eight words a turn where not.
+- **Formats:** fast paths take channels in any order. New: argb and bgra 8888, xrgb, bgr888, rgb666, bgr565, and gray and mono of 1, 2 and 4 bits (`blend_bits`). Per format, 2x to 5x on what had been going through `point()`.
+
+**Tried and dropped:** gradient tables filled as entries are needed (the test per pixel cost big gradients 8%, and saved small ones 6%); a `linear_gradient` for Espmon's gradient bar (the scrolling frame took 20% more than with a few dozen small fills).
+
+**Costs:** about 5.7 KB of flash for a small UI's draws at -Os (32.1 to 37.9 KB on an M7), 3.5 KB of it `GFX_NO_DIRECT_ROWS`'s. The Teensy bench takes the same number of RAM1 blocks. A 24x24 tvg icon is 6% slower (in 3.7 KB, not 6). `rasterize(text_edges(...))` of a whole paragraph in a 32 KB cache is 7% slower.
+
+**Still behind 2.x:** a 32 point polyline with no cache and no heap (0.20x), a small arc the same way (0.85x), the 200x150 ellipse outline (0.82x), the quarter arc outline (0.66x: 2.x does it in float), the 24x24 svg (0.95x), and reading a png's size. On the PC, the short line and the r8 circle too (about 0.8x).
+
+**Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `GFX_NO_DIRECT_ROWS`, `-m32`, gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` (nothing from gfx), the eleven AVR programs, and the Espmon bench and both of gfx3's linked for a Teensy 4.1. ASan/UBSan over all the tests. Not checked: MSVC, xtensa, PlatformIO, hardware.
 
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 
@@ -1162,7 +1198,8 @@ So Inter takes about 2.1 MB at its peak to produce 605 KB: over half of a 4 MB P
 ## Next steps
 
 0. **Text, if wanted:** PE .fon files; a vertical (top to bottom) layout; fractional glyph positions in the glyph cache; GSUB ligatures.
-0. **Rerun the devices** (`test_avr/run.sh` passed in session 25; `run.ps1` hasn't been run).
+0. **Rerun the devices, for session 26:** `embedded_bench` (the Teensy 4.1 and the S3 first) and `espmon_bench`. (`test_avr/run.sh` passed in session 26; `run.ps1` hasn't been run.)
+0. **Decide:** whether the ellipse and quarter arc outlines are worth the flash of a tracer of their own (a few hundred bytes a destination type), and whether draws with no cache and no heap matter.
 0. **Images (phase 9):** WOFF (`helpers::inflate_reader` is ready for it, and `gfx_svg_fonts.cpp` is where it goes), and later WOFF2 (see the section above). Rerun the devices for the `image` group and the stack column.
 1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
 2. **Drop shadows:** done (session 22). Rerun the devices for the `shadow` group and the new ram column.

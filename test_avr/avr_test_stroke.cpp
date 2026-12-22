@@ -76,8 +76,8 @@ int main() {
     fdev_setup_stream(&out, uart_putc, nullptr, _FDEV_SETUP_WRITE);
     stdout = &out;
 #endif
-    static const uint32_t want_h[6] = {0xEB029D5Aul, 0xD5DF6FC5ul, 0xEBC732D1ul, 0x20926805ul, 0x7F2923B6ul, 0x9BCC3397ul};
-    static const uint32_t want_s[6] = {175391ul, 73512ul, 187276ul, 173980ul, 133333ul, 35394ul};
+    static const uint32_t want_h[6] = {0xEB029D5Aul, 0xD5DF6FC5ul, 0xEBC732D1ul, 0x20926805ul, 0xB0657F51ul, 0x9BCC3397ul};
+    static const uint32_t want_s[6] = {175391ul, 73512ul, 187276ul, 173980ul, 132856ul, 35394ul};
     static const char* const names[6] = {"polyline", "dashed polygon", "ellipse", "arc", "geometry", "transformed line"};
     for (int k = 0; k < 6; ++k) {
         for (int pass_no = 0; pass_no < 2; ++pass_no) {

@@ -2,7 +2,7 @@
 
 This is https://github.com/codewitch-honey-crisis/gfx at tag 2.11.9 (its `src/`, build files and
 license; no examples, docs or tests), kept here as the bench's gfx 2.x. Both routes build it:
-`bench/CMakeLists.txt` with `add_subdirectory`, `esp32/platformio.ini` with `symlink://../gfx2`.
+`bench/CMakeLists.txt` with `add_subdirectory`, `embedded_bench/platformio.ini` with `symlink://../gfx2`.
 
 The changes are to what happens when an allocation fails, plus the EGA palette on ESP8266 and AVR.
 Each is marked `FIX (gfx3_test)`. With enough memory it draws exactly what 2.11.9 draws (all 91 of the bench's images are identical).

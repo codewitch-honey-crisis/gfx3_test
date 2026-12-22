@@ -1,5 +1,5 @@
 // gfx 2.x bench cases, shared by the desktop runner (src/main.cpp) and the
-// ESP32 runner (esp32/src/main.cpp, gfx2-* envs).
+// ESP32 runner (embedded_bench/src/main.cpp, gfx2-* envs).
 //
 // Groups (the collate key is group + case + variant):
 //   sram  : the same kinds of draw into a 320x48 rgb565 strip (30 KiB): the
@@ -34,7 +34,7 @@
 #include "../../test_images/test_images.hpp"
 #endif
 
-#ifdef BENCH_WRAP_MALLOC  // on a device: esp32/src/heap_count.cpp
+#ifdef BENCH_WRAP_MALLOC  // on a device: embedded_bench/src/heap_count.cpp
 extern "C" {
 size_t bench_heap_live(void);
 size_t bench_heap_peak(void);
@@ -279,6 +279,37 @@ void run_text(const text_case (&cases)[N], const char* group, const char* image_
         on_image(tc.name, image_variant, bmp);
     }
 }
+// ---- strips: the same draws, whole and as 5 clipped strips ----
+// How uix paints with a back buffer: everything a strip touches is drawn again,
+// clipped to it, with the caches kept. "whole" is the same draw with no clip (a
+// direct mode frame), so the pair says what drawing in strips adds.
+template <typename Ctx>
+void run_strips(bmp_t& bmp, Ctx& ctx) {
+    mask_draw_cache cache;
+    font_draw_cache glyphs;
+    font_measure_cache measures;
+    if (glyphs.initialize() != gfx_result::success || measures.initialize() != gfx_result::success) return;
+    const ram_kept kept([&] { cache = mask_draw_cache(); glyphs.clear(); measures.clear(); });
+    const_buffer_stream stream(test_fonts::poppins_ttf, sizeof(test_fonts::poppins_ttf));
+    tt_font ttf(stream, 16, font_size_units::em, true);
+    text_info info(k_paragraph, ttf);
+    info.draw_cache = &glyphs;
+    info.measure_cache = &measures;
+    const auto pair = [&](const char* name, auto fn) {
+        bmp.fill(bmp.bounds(), color<px_t>::white);
+        ctx.run("strips", name, "whole", [&] { fn(srect16(0, 0, 319, 239)); });
+        ctx.run("strips", name, "strips", [&] {
+            for (int i = 0; i < 5; ++i) fn(srect16(0, int16_t(i * 48), 319, int16_t(i * 48 + 47)));
+        });
+    };
+    pair("text ttf paragraph", [&](const srect16& c) { draw::text(bmp, srect16(5, 5, 314, 234), info, k_ink, &c); });
+    pair("filled rrect 200x150 r24", [&](const srect16& c) { draw::aa_filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, 24, &cache, &c); });
+    pair("rrect stroke 200x150 r24 w3", [&](const srect16& c) { draw::aa_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, 24, 3, &cache, &c); });
+    pair("graph 101pt w4 bevel alpha", [&](const srect16& c) {
+        draw::aa_polyline(bmp, spath16(101, g_graph), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, &cache, &c);
+    });
+    pair("filled rectangle 200x150", [&](const srect16& c) { draw::filled_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, &c); });
+}
 #endif  // BENCH_SRAM_ONLY
 
 // ---- aa: 2.x aa_ vs canvas --------------------------------------------------
@@ -496,6 +527,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
     }
 
     run_text(k_text_cases, "text", "", bmp, ctx, on_image);
+    run_strips(bmp, ctx);
 
     // aa: aa_ vs canvas (2.x only)
     {

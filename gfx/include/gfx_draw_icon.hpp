@@ -145,6 +145,26 @@ gfx_result fast_icon_impl(Destination& dst, spoint16 loc, const Source& src, con
     const auto px = wr.color();
     const uint8_t alpha = wr.alpha();
     if constexpr (is_draw_source_v<Destination>) {
+        if constexpr (icon_packed<Source>::value && has_cov_rect<Destination>::value) {
+            // straight from the packed bits to the destination's memory, the whole
+            // picture at once
+            const uint8_t* const bits = icon_bits(src);
+            if (bits != nullptr && !invert) {
+                const int32_t w = int32_t(sr.width()), h = int32_t(sr.height());
+                const icon_walk a = icon_locate(rot, w, h, int32_t(x1) - loc.x, int32_t(y1) - loc.y);
+                if (a.dx == 1) {
+                    const index_t p0 = src.bit_offset(point16(uint16_t(a.sx + sr.x1), uint16_t(a.sy + sr.y1)));
+                    index_t p1 = p0;
+                    if (y2 > y1) {
+                        const icon_walk b = icon_locate(rot, w, h, int32_t(x1) - loc.x, int32_t(y1) + 1 - loc.y);
+                        p1 = src.bit_offset(point16(uint16_t(b.sx + sr.x1), uint16_t(b.sy + sr.y1)));
+                    }
+                    if ((p0 & 7u) == (p1 & 7u) && blend_cov_rect<icon_packed<Source>::bits>(dst, x1, y1, x2 - x1 + 1, y2 - y1 + 1, px, bits + (p0 >> 3), unsigned(p0 & 7u),
+                                                                                           ptrdiff_t(p1 >> 3) - ptrdiff_t(p0 >> 3), alpha))
+                        return gfx_result::success;
+                }
+            }
+        }
         if constexpr (icon_packed<Source>::value && icon_packed<Source>::bits < 8) {
             // rows read forward (none, mirror_rotate180) blend straight from the
             // packed bits: runs of clear and solid pixels never expand

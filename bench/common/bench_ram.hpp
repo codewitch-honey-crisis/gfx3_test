@@ -7,7 +7,7 @@
 //
 // It counts what goes through ram_source(): a stats_allocator for gfx3, a
 // counting malloc() for gfx 2.x (bench_malloc.h on the desktop, and
-// esp32/src/heap_count.cpp on devices). Stack is a figure of its own
+// embedded_bench/src/heap_count.cpp on devices). Stack is a figure of its own
 // (bench_stack.hpp), so 0 means "stack only".
 #ifndef GFX_BENCH_RAM_HPP
 #define GFX_BENCH_RAM_HPP

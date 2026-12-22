@@ -48,21 +48,6 @@ template <typename T>
 inline constexpr bool is_dithered_v = is_dithered<T>::value;
 }  // namespace helpers
 namespace helpers {
-// a target whose memory can be addressed to the bit: bit_offset() and its
-// buffer (bitmaps; draw::copy's sub-byte row copies)
-template <typename T, typename = void>
-struct has_bits_r_impl { static constexpr bool value = false; };
-template <typename T>
-struct has_bits_r_impl<T, void_t<decltype(declval_helper<const T&>().bit_offset(point16())), decltype(declval_helper<const T&>().cbuffer())>> {
-    static constexpr bool value = is_same_v<decltype(declval_helper<const T&>().cbuffer()), gfx_cspan>;
-};
-template <typename T, typename = void>
-struct has_bits_w_impl { static constexpr bool value = false; };
-template <typename T>
-struct has_bits_w_impl<T, void_t<decltype(declval_helper<const T&>().bit_offset(point16())), decltype(declval_helper<const T&>().buffer())>> {
-    static constexpr bool value = is_same_v<decltype(declval_helper<const T&>().buffer()), gfx_span>;
-};
-
 // a target that can be partly unreachable (a surface hanging off its
 // target's edges) says which part is real
 template <typename T, typename = void>
@@ -186,15 +171,19 @@ GFX_FORCE_INLINE P blend_px(blend_rgb565, P fg, P bg, uint32_t a) {
 }
 template <typename P>
 GFX_FORCE_INLINE P blend_px(blend_rgb888, P fg, P bg, uint32_t a) {
-    return P::from_logical(typename P::int_type(blend_rgb888_px(uint32_t(fg.logical_value()), uint32_t(bg.logical_value()), a)));
+    return blend_to<P>(blend_rgb888_px(blend_from(fg), blend_from(bg), a));
 }
 template <typename P>
 GFX_FORCE_INLINE P blend_px(blend_rgba8888, P fg, P bg, uint32_t a) {
-    return P::from_logical(typename P::int_type(blend_rgba8888_px(uint32_t(fg.logical_value()), uint32_t(bg.logical_value()), a)));
+    return blend_to<P>(blend_rgba8888_px(blend_from(fg), blend_from(bg), a));
 }
 template <typename P>
 GFX_FORCE_INLINE P blend_px(blend_gray8, P fg, P bg, uint32_t a) {
     return P::from_logical(typename P::int_type(blend_gray8_px(uint32_t(fg.logical_value()), uint32_t(bg.logical_value()), a)));
+}
+template <typename P>
+GFX_FORCE_INLINE P blend_px(blend_bits, P fg, P bg, uint32_t a) {
+    return P::from_logical(typename P::int_type(div255(uint32_t(fg.logical_value()) * a + uint32_t(bg.logical_value()) * (255u - a))));
 }
 template <typename P>
 GFX_FORCE_INLINE P blend_px(blend_generic, P fg, P bg, uint32_t a) {

@@ -633,7 +633,12 @@ TEST(fast_blend_row_formats) {
     static_assert(std::is_same<helpers::blend_tag<bitmap<rgb_pixel<24>>>::type, helpers::blend_rgb888>::value);
     static_assert(std::is_same<helpers::blend_tag<bitmap<rgba_pixel<32>>>::type, helpers::blend_rgba8888>::value);
     static_assert(std::is_same<helpers::blend_tag<bitmap<gsc_pixel<8>>>::type, helpers::blend_gray8>::value);
-    static_assert(std::is_same<helpers::blend_tag<bitmap<gsc_pixel<4>>>::type, helpers::blend_generic>::value);
+#ifndef GFX_NO_DIRECT_ROWS
+    static_assert(std::is_same<helpers::blend_tag<bitmap<gsc_pixel<4>>>::type, helpers::blend_bits>::value);
+    static_assert(std::is_same<helpers::blend_tag<bitmap<gsc_pixel<1>>>::type, helpers::blend_bits>::value);
+#endif
+    static_assert(std::is_same<helpers::blend_tag<bitmap<argb_pixel<32>>>::type, helpers::blend_rgba8888>::value);
+    static_assert(std::is_same<helpers::blend_tag<bitmap<rgb666_pixel<>>>::type, helpers::blend_rgb888>::value);
     static_assert(std::is_same<helpers::blend_tag<surface<bitmap<rgb_pixel<16>>>>::type, helpers::blend_rgb565>::value);
     // 565 blends with 5-bit alpha (as 2.x): within about one 565 step per channel
     static_bitmap<rgb_pixel<16>, 40, 3> b565;
@@ -648,8 +653,31 @@ TEST(fast_blend_row_formats) {
     CHECK(blend_row_matches<rgba_pixel<32>>(b8888, 2));
     static_bitmap<gsc_pixel<8>, 40, 3> bg8;
     CHECK(blend_row_matches<gsc_pixel<8>>(bg8, 1));
-    static_bitmap<gsc_pixel<4>, 40, 3> bg4;  // generic path
+    // the orders panels and desktops use
+    using argb_be = argb_pixel<32, endian::big>;
+    using bgr888 = pixel<endian::native, channel_traits<channel_name::B, 8>, channel_traits<channel_name::G, 8>, channel_traits<channel_name::R, 8>>;
+    using bgr565 = pixel<endian::big, channel_traits<channel_name::B, 5>, channel_traits<channel_name::G, 6>, channel_traits<channel_name::R, 5>>;
+    using xrgb = pixel<endian::native, channel_traits<channel_name::nop, 8>, channel_traits<channel_name::R, 8>, channel_traits<channel_name::G, 8>, channel_traits<channel_name::B, 8>>;
+    static_assert(std::is_same<helpers::blend_tag<bitmap<bgr888>>::type, helpers::blend_rgb888>::value);
+    static_assert(std::is_same<helpers::blend_tag<bitmap<bgr565>>::type, helpers::blend_rgb565>::value);
+    static_assert(std::is_same<helpers::blend_tag<bitmap<xrgb>>::type, helpers::blend_rgb888>::value);
+    static_bitmap<argb_pixel<32>, 40, 3> bargb;
+    CHECK(blend_row_matches<argb_pixel<32>>(bargb, 2));
+    static_bitmap<argb_be, 40, 3> bargb_be;
+    CHECK(blend_row_matches<argb_be>(bargb_be, 2));
+    static_bitmap<bgr888, 40, 3> bbgr;
+    CHECK(blend_row_matches<bgr888>(bbgr, 1));
+    static_bitmap<bgr565, 40, 3> bbgr565;
+    CHECK(blend_row_matches<bgr565>(bbgr565, 12));
+    static_bitmap<xrgb, 40, 3> bxrgb;
+    CHECK(blend_row_matches<xrgb>(bxrgb, 1));
+    // (a step of 6 bits is 4)
+    static_bitmap<rgb666_pixel<>, 40, 3> b666;
+    CHECK(blend_row_matches<rgb666_pixel<>>(b666, 5));
+    static_bitmap<gsc_pixel<4>, 40, 3> bg4;
     CHECK(blend_row_matches<gsc_pixel<4>>(bg4, 17));  // one 4-bit step
+    static_bitmap<gsc_pixel<1>, 40, 3> bg1;
+    CHECK(blend_row_matches<gsc_pixel<1>>(bg1, 0));
     // through a surface: spans end at the surface edge
     static_bitmap<rgb_pixel<16>, 50, 5> big;
     surface<decltype(big)> sv(big, srect16(5, 1, 44, 3));

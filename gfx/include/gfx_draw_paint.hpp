@@ -1329,6 +1329,22 @@ class gradient_walker final {
         if constexpr (is_same_v<eval_t, linear_eval>) return !m_empty && m_affine && m_e.tx == 0;
         else return false;
     }
+    bool any_hard() const {
+        uint32_t any = 0;
+        for (const uint32_t h : m_hard) any |= h;
+        return any != 0;
+    }
+    // true if every pixel has a position (given a spread): a focal radial gradient
+    // whose focal point is on or outside its circle leaves some out
+    bool everywhere() const {
+        if constexpr (is_same_v<eval_t, radial_eval>) return !m_empty && (m_e.degenerate || m_e.simple || m_e.fast);
+        else return !m_empty;
+    }
+    // true if every row is the same: a linear gradient straight across
+    bool upright() const {
+        if constexpr (is_same_v<eval_t, linear_eval>) return !m_empty && m_affine && m_e.ty == 0;
+        else return false;
+    }
     // positions along the gradient (Q16, 0 to 65536, spread applied), -1
     // where nothing is painted, or an entry_code() for n pixels from (x, y)
     void run_t(int x, int y, int n, int32_t* out) {
@@ -1539,22 +1555,25 @@ class gradient_context final {
     draw_cache* m_cache;  // holding the table, or null
     size_t m_at;          // where, in what the cache holds
     bool m_tab_alpha;     // the table has alphas after its colors
+    bool m_opaque;
     using walker_t = gradient_walker<Gradient>;
     void* table() const { return static_cast<uint8_t*>(m_cache->front()) + m_at; }
 
     void build(const Gradient& g, draw_cache* cache) {
         using stop = typename Gradient::stop_type;
-        if (!m_valid || g.stops_count == 0 || cache == nullptr) return;
+        if (!m_valid || g.stops_count == 0) return;
         bool translucent = false;
         for (size_t i = 0; i < g.stops_count; ++i) {
             if ((paint_to_rgba(g, helpers::memory_at<stop>(g.stops, index_t(i)).color) & 0xFFu) != 0xFFu) translucent = true;
         }
-        if (!cache->hold_more(size_t(table_size) * sizeof(W) + (translucent ? size_t(table_size) : 0u), &m_at)) return;
+#ifndef GFX_NO_DIRECT_ROWS
+        m_opaque = !translucent && m_opacity == 255 && g.spread != spread_method::none && m_walk.everywhere();
+#endif
+        if (cache == nullptr || !cache->hold_more(size_t(table_size) * sizeof(W) + (translucent ? size_t(table_size) : 0u), &m_at)) return;
         m_cache = cache;
-        void* const mem = table();
         m_tab_alpha = translucent;
-        W* const tab = static_cast<W*>(mem);
-        uint8_t* const tab_a = translucent ? static_cast<uint8_t*>(mem) + size_t(table_size) * sizeof(W) : nullptr;
+        W* const tab = static_cast<W*>(table());
+        uint8_t* const tab_a = translucent ? reinterpret_cast<uint8_t*>(tab + table_size) : nullptr;
         for (uint32_t i = 0; i < uint32_t(table_size); ++i) {
             const uint32_t c = m_walk.color(walker_t::t_of(i));
             tab[i] = paint_from_rgba<W>(c);
@@ -1572,7 +1591,8 @@ class gradient_context final {
           m_last_w(paint_from_rgba<W>(0)),
           m_cache(nullptr),
           m_at(0),
-          m_tab_alpha(false) {
+          m_tab_alpha(false),
+          m_opaque(false) {
         if (m_opacity == 0) m_valid = false;
         build(g, cache);
     }
@@ -1594,6 +1614,8 @@ class gradient_context final {
     }
     bool valid() const { return m_valid; }
     bool level() const { return m_walk.level(); }
+    bool alike() const { return m_opaque && m_walk.upright(); }
+    bool opaque() const { return m_opaque; }
     void fill(int x, int y, int n, W* px, uint8_t* al) {
         int32_t ts[GFX_PAINT_CHUNK];
         m_walk.run_t(x, y, n, ts);
@@ -1615,6 +1637,17 @@ class gradient_context final {
             m_last_w = last_w;
             return;
         }
+#ifndef GFX_NO_DIRECT_ROWS
+        if (m_opaque && !m_walk.any_hard()) {
+            // (a spread that paints everywhere, so no position is -1)
+            for (int i = 0; i < n; ++i) {
+                const int32_t t = ts[i];
+                px[i] = tab[walker_t::is_entry(t) ? walker_t::entry_of(t) : walker_t::index_of(t)];
+            }
+            memset(al, 255, size_t(n));
+            return;
+        }
+#endif
         for (int i = 0; i < n; ++i) {
             const int32_t t = ts[i];
             uint32_t k;
@@ -1719,6 +1752,9 @@ class texture_context final {
         m_last_w = paint_from_rgba<W>(0);
     }
     bool valid() const { return m_valid; }
+    bool level() const { return false; }
+    bool alike() const { return false; }
+    bool opaque() const { return false; }
     void fill(int x, int y, int n, W* px, uint8_t* al) {
         if (m_shift) {
             const int32_t sy = paint_spread_index(y + m_dy, m_h, m_spread);
@@ -1796,6 +1832,9 @@ class solid_paint_context final {
         m_a = uint8_t(div255((c & 0xFFu) * p.opacity));
     }
     bool valid() const { return m_a != 0; }
+    bool level() const { return true; }
+    bool alike() const { return false; }
+    bool opaque() const { return m_a == 255; }
     void fill(int, int, int n, W* px, uint8_t* al) {
         for (int i = 0; i < n; ++i) {
             px[i] = m_c;
@@ -1852,6 +1891,17 @@ struct paint_context_select<W, Source, enable_if_t<!is_paint_v<Source> && is_dra
     }
 };
 
+// true for a context with level() (a row is one color), alike() (every row is the
+// same, and opaque) and opaque() (every pixel is painted, at an alpha of 255)
+template <typename T, typename = void>
+struct paint_knows_rows {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct paint_knows_rows<T, void_t<decltype(declval_helper<const T&>().alike())>> {
+    static constexpr bool value = true;
+};
+
 // Draws coverage runs in a paint. Each run is rendered GFX_PAINT_CHUNK pixels
 // at a time into stack buffers, then composited: blended by coverage times
 // the paint's alpha where the destination can be read (indexed destinations
@@ -1869,8 +1919,50 @@ class paint_span_renderer final {
     context m_ctx;
     srect16 m_clip;
     bool m_visible;
+    // what the context said of its rows, and the last solid run it filled
+    bool m_level, m_alike, m_opaque;
+    int m_last_x, m_last_y, m_last_n;
 
+    // A solid run without working out each pixel, where the paint allows it: one
+    // color along the row, or the row above over again. False when it doesn't
+    bool easy_run(int x, int y, int len, uint8_t uni) {
+        if constexpr (readable && mem_blender_t<Destination>::available) {
+            using blender = mem_blender_t<Destination>;
+            constexpr size_t ps = D::packed_size;
+            if (!m_level && !(m_alike && uni == 255 && len > 4)) return false;
+            const gfx_span s = m_dst.span(point16(uint16_t(x), uint16_t(y)));
+            if (s.data == nullptr || s.length < size_t(len) * ps || !blender::ok(s.data)) return false;
+            if (m_level) {
+                W px;
+                uint8_t al;
+                m_ctx.fill(x, y, 1, &px, &al);
+                const uint32_t a = uni == 255 ? al : div255(uint32_t(al) * uni);
+                if (a >= 255) {
+                    fill_packed(s.data, size_t(len), px);
+                } else if (a != 0) {
+                    blender b(px);
+                    b.put_run(s.data, len, a);
+                }
+                return true;
+            }
+            const bool again = x == m_last_x && len == m_last_n && y == m_last_y + 1;
+            m_last_x = x;
+            m_last_y = y;
+            m_last_n = len;
+            if (!again) return false;
+            const gfx_span up = m_dst.span(point16(uint16_t(x), uint16_t(y - 1)));
+            if (up.data == nullptr) return false;
+            memcpy(s.data, up.data, size_t(len) * ps);
+            return true;
+        } else {
+            (void)x, (void)y, (void)len, (void)uni;
+            return false;
+        }
+    }
     gfx_result run(int x, int y, int len, const uint8_t* cov, uint8_t uni) {
+        if constexpr (mem_blender_t<Destination>::available) {
+            if (cov == nullptr && (m_level || m_alike) && easy_run(x, y, len, uni)) return gfx_result::success;
+        }
         W px[GFX_PAINT_CHUNK];
         uint8_t al[GFX_PAINT_CHUNK];
         while (len > 0) {
@@ -1885,6 +1977,17 @@ class paint_span_renderer final {
         return gfx_result::success;
     }
     gfx_result composite(int x, int y, int n, const W* px, const uint8_t* al, const uint8_t* cov, uint8_t uni) {
+        if constexpr (readable && mem_blender_t<Destination>::available) {
+            if (m_opaque && cov == nullptr && uni == 255) {
+                using blender = mem_blender_t<Destination>;
+                const gfx_span s = m_dst.span(point16(uint16_t(x), uint16_t(y)));
+                if (s.data != nullptr && s.length >= size_t(n) * D::packed_size && blender::ok(s.data)) {
+                    uint8_t* p = s.data;
+                    for (int i = 0; i < n; ++i, p += D::packed_size) blender::store(p, px[i].value);
+                    return gfx_result::success;
+                }
+            }
+        }
         row_writer<Destination, mem> wr{m_dst, nullptr};
         if (!wr.begin(x, y)) return gfx_result::invalid_state;
         for (int i = 0; i < n; ++i) {
@@ -1928,8 +2031,13 @@ class paint_span_renderer final {
    public:
     template <typename Transform>
     paint_span_renderer(Destination& dst, const Paint& paint, const srect16* clip, const Transform& m, draw_cache* cache)
-        : m_dst(dst), m_ctx(select::make(paint, m, cache)), m_clip(), m_visible(false) {
+        : m_dst(dst), m_ctx(select::make(paint, m, cache)), m_clip(), m_visible(false), m_level(false), m_alike(false), m_opaque(false), m_last_x(0), m_last_y(-2), m_last_n(0) {
         m_visible = m_ctx.valid() && draw_clip(dst, clip, &m_clip);
+        if constexpr (paint_knows_rows<context>::value && mem_blender_t<Destination>::available) {
+            m_level = m_visible && m_ctx.level();
+            m_alike = m_visible && m_ctx.alike();
+            m_opaque = m_visible && m_ctx.opaque();
+        }
     }
     bool visible() const { return m_visible; }
     const srect16& clip() const { return m_clip; }
@@ -2165,6 +2273,16 @@ class any_paint_context final {
             case kind::radial: return m_c.radial.valid();
             case kind::conic: return m_c.conic.valid();
             case kind::texture: return m_c.tex.valid();
+            default: return false;
+        }
+    }
+    bool level() const { return m_kind == kind::solid || (m_kind == kind::linear && m_c.linear.level()); }
+    bool alike() const { return m_kind == kind::linear && m_c.linear.alike(); }
+    bool opaque() const {
+        switch (m_kind) {
+            case kind::solid: return m_c.solid.opaque();
+            case kind::linear: return m_c.linear.opaque();
+            case kind::radial: return m_c.radial.opaque();
             default: return false;
         }
     }

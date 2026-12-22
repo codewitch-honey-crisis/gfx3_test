@@ -28,24 +28,26 @@ gfx_result text_layout_cache::glyph(const font& f, fixed24_8 size, int32_t codep
 }
 fixed24_8 text_layout_cache::kern(const font& f, const font_glyph& glyph, int32_t codepoint, int32_t next_codepoint) {
     if (m_pairs == nullptr) {
-        m_pairs = allocate_array<pair>(*m_alloc, m_count * 2);
+        m_pairs = allocate_array<pair>(*m_alloc, m_count * ways);
         if (m_pairs == nullptr) return f.kern(glyph, next_codepoint);
-        for (size_t i = 0; i < m_count * 2; ++i) m_pairs[i].font = 0;
+        for (size_t i = 0; i < m_count * ways; ++i) m_pairs[i].a = 0;  // (no pair: a codepoint is never 0)
     }
-    uint32_t h = (uint32_t(codepoint) * 31u + uint32_t(next_codepoint) + f.id() * 97u + uint32_t(glyph.size.raw) * 7u) * 2654435769u;
+    const uint32_t face = (f.id() * 97u + uint32_t(glyph.size.raw)) * 2654435769u;
+    const uint32_t a = (uint32_t(codepoint) << 11) | (face >> 21), b = (uint32_t(next_codepoint) << 11) | ((face >> 10) & 0x7FFu);
+    uint32_t h = (a ^ (b >> 11)) * 2654435769u;
     h ^= h >> 15;
-    // either of two places: the newer one first
-    pair* const p = m_pairs + ((h & (m_count - 1)) * 2);
-    for (int i = 0; i < 2; ++i) {
-        if (p[i].font == f.id() && p[i].size == glyph.size.raw && p[i].codepoint == codepoint && p[i].next == next_codepoint) return p[i].kern;
+    // any of a few places, the newest first
+    pair* const p = m_pairs + ((h & (m_count - 1)) * ways);
+    for (size_t i = 0; i < ways; ++i) {
+        if (p[i].a == a && p[i].b == b) return p[i].kern;
     }
-    p[1] = p[0];
-    p[0] = pair{f.id(), glyph.size.raw, codepoint, next_codepoint, f.kern(glyph, next_codepoint)};
+    for (size_t i = ways - 1; i > 0; --i) p[i] = p[i - 1];
+    p[0] = pair{a, b, f.kern(glyph, next_codepoint)};
     return p[0].kern;
 }
 void text_layout_cache::release() {
     if (m_slots != nullptr) deallocate_array(*m_alloc, m_slots, m_count);
-    if (m_pairs != nullptr) deallocate_array(*m_alloc, m_pairs, m_count * 2);
+    if (m_pairs != nullptr) deallocate_array(*m_alloc, m_pairs, m_count * ways);
     m_slots = nullptr;
     m_pairs = nullptr;
 }
@@ -66,9 +68,14 @@ struct default_text_layout::frame final {
     int32_t width, height;
     int32_t tab;
     rotation turned;
+    bool ascii;  // a byte under 128 is its own codepoint
 
     // the codepoint at a position, and its length
     int32_t decode(size_t at, size_t* out_length) const {
+        if (ascii && at < size && text[at] < 0x80) {
+            *out_length = 1;
+            return text[at];
+        }
         int32_t cp = 0;
         *out_length = at < size ? encoding->next(text + at, size - at, &cp) : 0;
         return cp;
@@ -132,6 +139,8 @@ default_text_layout::frame default_text_layout::make_frame(const text_info& info
     f.size = info.text == nullptr ? 0 : info.text_byte_count;
     f.f = info.text_font;
     f.encoding = info.encoding;
+    // (an encoder of an app's own is always asked)
+    f.ascii = info.encoding == &text_encoding::utf8 || info.encoding == &text_encoding::latin1;
     f.font_size = info.font_size;
     f.turned = turned;
     const int32_t w = int32_t(b.x2) - b.x1 + 1 - margins.x1 - margins.x2, h = int32_t(b.y2) - b.y1 + 1 - margins.y1 - margins.y2;
@@ -284,6 +293,12 @@ namespace {
 int32_t justified(int32_t space, int which) { return which == 0 ? 0 : which == 1 ? space / 2 : space; }
 }  // namespace
 gfx_result default_text_layout::layout(const text_info& info, const srect16& bounds, text_glyph_callback callback, void* state) const {
+    return place(info, bounds, nullptr, callback, state);
+}
+gfx_result default_text_layout::layout_visible(const text_info& info, const srect16& bounds, const srect16& visible, text_glyph_callback callback, void* state) const {
+    return place(info, bounds, &visible, callback, state);
+}
+gfx_result default_text_layout::place(const text_info& info, const srect16& bounds, const srect16* visible, text_glyph_callback callback, void* state) const {
     if (info.text_font == nullptr || info.encoding == nullptr || callback == nullptr) return gfx_result::invalid_argument;
     frame f = make_frame(info, bounds);
     if (f.size == 0 || f.width <= 0 || f.height <= 0) return gfx_result::success;
@@ -300,15 +315,32 @@ gfx_result default_text_layout::layout(const text_info& info, const srect16& bou
         if (r != gfx_result::success) return r;
         top = justified(f.height - int32_t(lines) * advance, down);
     }
+    // the part of the frame, top to bottom, whose lines are wanted. A line's glyphs can
+    // stick out of it (an accent, a swash), so any within half a line are too.
+    int32_t from = 0, to = f.height;
+    if (visible != nullptr) {
+        const srect16 all = f.map(0, 0, f.width >> 8, f.height >> 8);
+        int32_t a, b;  // from the frame's top edge, down
+        switch (uint8_t(turned) & 3u) {
+            case 0: a = visible->y1 - int32_t(all.y1); b = visible->y2 - int32_t(all.y1); break;
+            case 1: a = all.x2 - int32_t(visible->x2); b = all.x2 - int32_t(visible->x1); break;
+            case 2: a = all.y2 - int32_t(visible->y2); b = all.y2 - int32_t(visible->y1); break;
+            default: a = visible->x1 - int32_t(all.x1); b = visible->x2 - int32_t(all.x1); break;
+        }
+        a = a * 256 - advance / 2;
+        b = (b + 1) * 256 + advance / 2;
+        if (a > from) from = a;
+        if (b < to) to = b;
+    }
     line l{0, 0, 0, true, false};
-    for (; l.more && top < f.height; top += advance) {
+    for (; l.more && top < to; top += advance) {
         size_t at = l.next;
         // a line of plain left-justified text needs no looking ahead
-        const bool ahead = across != 0 || wrap != text_wrap::none || top + advance <= 0;
+        const bool ahead = across != 0 || wrap != text_wrap::none || top + advance <= from;
         if (ahead) {
             r = next_line(f, at, &l);
             if (r != gfx_result::success) return r;
-            if (top + advance <= 0) continue;  // above the rectangle
+            if (top + advance <= from) continue;  // above the rectangle, or what shows of it
         }
         int32_t x = across == 0 ? 0 : justified(f.width - l.width, across);
         const int32_t start = x, baseline = round_px(top + f.metrics.ascent.raw);

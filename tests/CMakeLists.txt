@@ -19,6 +19,7 @@ add_executable(gfx3_test
     src/test_positioning.cpp
     src/test_pixel.cpp
     src/test_bitmap.cpp
+    src/test_direct_rows.cpp
     src/test_draw_fast.cpp
     src/test_math.cpp
     src/test_draw_copy.cpp

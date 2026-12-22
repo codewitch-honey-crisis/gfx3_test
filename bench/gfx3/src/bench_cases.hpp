@@ -1,5 +1,5 @@
 // gfx3 bench cases, shared by the desktop runner (gfx3/src/main.cpp) and the
-// ESP32 runner (esp32/src/main.cpp, gfx3-* envs). gfx3 comes from this
+// ESP32 runner (embedded_bench/src/main.cpp, gfx3-* envs). gfx3 comes from this
 // repository's gfx/ folder.
 //
 // Groups (the collate key is group + case + variant):
@@ -423,6 +423,38 @@ void run_text_gfx3(bmp_t& bmp, Ctx& ctx, OnImage& on_image) {
         on_image(tc.name, "", bmp);
     }
 }
+// ---- strips: the same draws, whole and as 5 clipped strips ----
+// How uix paints with a back buffer: everything a strip touches is drawn again,
+// clipped to it, with the caches kept. "whole" is the same draw with no clip (a
+// direct mode frame), so the pair says what drawing in strips adds.
+template <typename Ctx>
+void run_strips(bmp_t& bmp, Ctx& ctx) {
+    draw_cache cache(heap());
+    font_glyph_cache glyphs(heap());
+    text_layout_cache measures(128, heap());
+    const ram_kept kept([&] { cache.release(); glyphs.clear(); measures.release(); });
+    const_buffer_stream stream(test_fonts::poppins_ttf, sizeof(test_fonts::poppins_ttf));
+    ttf_font_decoder decoder(stream);
+    if (decoder.initialize() != gfx_result::success) return;
+    vector_font ttf(decoder);
+    default_text_layout layout;
+    layout.cache = &measures;
+    const text_info info(k_paragraph, ttf, ttf.em_size(16));
+    const auto pair = [&](const char* name, auto fn) {
+        bmp.fill(bmp.bounds(), color<px_t>::white);
+        ctx.run("strips", name, "whole", [&] { fn(srect16(0, 0, 319, 239)); });
+        ctx.run("strips", name, "strips", [&] {
+            for (int i = 0; i < 5; ++i) fn(srect16(0, int16_t(i * 48), 319, int16_t(i * 48 + 47)));
+        });
+    };
+    pair("text ttf paragraph", [&](const srect16& c) { draw::fast_text(bmp, srect16(5, 5, 314, 234), info, layout, k_ink, glyphs, c); });
+    pair("filled rrect 200x150 r24", [&](const srect16& c) { draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), cache, c); });
+    pair("rrect stroke 200x150 r24 w3", [&](const srect16& c) { draw::rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), 3, cache, c); });
+    pair("graph 101pt w4 bevel alpha", [&](const srect16& c) {
+        draw::polyline(bmp, const_spath16(101, g_graph), rgba_pixel<32>(0, 255, 128, 192), 4, line_cap::butt, line_join::bevel, 4, cache, c);
+    });
+    pair("filled rectangle 200x150", [&](const srect16& c) { draw::fast_filled_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, c); });
+}
 #endif  // BENCH_SRAM_ONLY
 
 // Runs every case. mem holds buffer_bytes() (null runs the sram group only);
@@ -573,6 +605,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
     }
 
     run_text(k_text_cases, "text", "", bmp, ctx, on_image);
+    run_strips(bmp, ctx);
     run_text_gfx3(bmp, ctx, on_image);
 
     // gfx3 only: draws

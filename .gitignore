@@ -4,4 +4,4 @@ build-*/
 build_*/
 out/
 .vscode/
-!esp32/.vscode/
+!embedded_bench/.vscode/

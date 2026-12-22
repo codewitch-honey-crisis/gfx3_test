@@ -39,6 +39,7 @@ on group + case + variant.
 | `sram` | The same kinds of draw into a 320x48 RGB565 strip (30 KiB, a uix back buffer's size), plus the per-pixel fallback: points and ellipses on a 4-bit EGA indexed strip (a palette search per point) and points on a 1-bit strip. On ESP32 the strip is always in internal RAM, so it shows draw speed where the big bitmap's results are capped by PSRAM bandwidth. Runs first. | both |
 | `draw` | 2.x's aliased draws against gfx3's `fast_*`: points, lines, rectangles, ellipses, rounded rectangles, quarter arcs and polygons, opaque, translucent and clipped. | both |
 | `text` | 2.x's `draw::text` against `fast_text`: a label and a paragraph in a 1-bit `.fon`, an 8-bit `.vlw`, and a `.ttf` and `.otf` at 16 pixels to the em, solid, translucent and clipped. The plain rows have no caches; `cached` has each library's two (2.x: `font_draw_cache` and `font_measure_cache`; gfx3: `font_glyph_cache` and `text_layout_cache`), warm. The strip's are in `sram`, one 1-bit bitmap case is in `fmt`, and what 2.x can't do (word wrap, centering, rotation, resizing, a gradient, outlines and `text_edges`) is in `gfx3`. The `.otf` kerns 216 different pairs in the paragraph, more than the 128-slot layout cache remembers: with 1024 slots its cached time drops by a third. | both |
+| `strips` | Five draws `whole` and again as five clipped `strips`, as uix paints with a back buffer (everything a strip touches is drawn again, the caches kept). `whole` is a direct mode frame. | both |
 | `image` | 2.x's `draw::image` against `fast_image`: a 320x240 photo as a jpg (whole, at 1/2 and 1/8, clipped, a 48 line strip at a time) and a png, and a png sprite with alpha; and three TinyVG draws, against 2.x's canvas. Then what only gfx3 does: any scale, quarter turns, a fit through a matrix, rotation, a clip shape, dithering. Each call opens the file as well, so its memory is counted. The files are in `../test_images/`. | both |
 | `dither` | A 160x120 rgb888 picture (worked out in `common/bench_photo.hpp`) onto EGA, 1-bit and rgb565: 2.x's `draw::dithered` (Floyd-Steinberg) against `draw::copy` with `dither()`, and gfx3's Bayer, with gradients and a color for comparison. It needs 58 KB of heap besides the bitmap. The tests save pictures of all of it (`out/dither_*.bmp`). | both |
 | `fmt` | The same draws into 1-bit and 24-bit bitmaps. | both |
@@ -66,7 +67,7 @@ RAM: before a case is timed, every cache is released and the case runs once. The
 most heap it had at any moment, so a cached case counts its cache, at the size that case needs. `0 B`
 is a draw that needs no heap. gfx3 counts with its `stats_allocator`, on devices too. gfx 2.x is counted
 on the desktop by compiling it with a counting `malloc()` (`common/bench_malloc.h`), and on devices by
-having the linker wrap `malloc()` (`../esp32/src/heap_count.cpp`), which sees the sizes the heap gave
+having the linker wrap `malloc()` (`../embedded_bench/src/heap_count.cpp`), which sees the sizes the heap gave
 rather than those asked for, so a little more. The bitmaps drawn into, the fonts and static buffers
 (2.x's jpg decoder has 1.5 KB) aren't included.
 
@@ -93,12 +94,20 @@ Either program also runs alone, with the same optional arguments: `gfx3_bench [m
 The programs are in `build/` and `build/gfx3/`, or `build/Release/` and `build/gfx3/Release/` with
 Visual Studio. Each writes into `out/` under the folder you run it from.
 
+## Instruction counts, without a board
+
+`qemu/run.sh [bench|espmon] [filter]` builds either bench as Cortex-M7 code (gcc -O2, as on a Teensy 4.1), runs it in
+QEMU and counts instructions: about a minute and a half, and the same numbers every time. Its header has the packages it needs.
+It has no caches, wait states or dual issue, so it says what code costs and not how long a board takes, but it's a
+good guide: over the 156 cases both libraries have, its ratios and the Teensy 4.1's correlate at 0.96 (the ESP32-S3's at 0.90).
+The last results are `qemu/bench.md` and `qemu/espmon.md`.
+
 ## ESP32 and ESP8266 (PlatformIO, Arduino)
 
-The device project is the repository's `esp32/` folder (next to `bench/`, not inside it). From the repository:
+The device project is the repository's `embedded_bench/` folder (next to `bench/`, not inside it). From the repository:
 
 ```
-cd esp32
+cd embedded_bench
 pio run -e gfx2-esp32-s3-devkitc-1 -t upload -t monitor     (save the log)
 pio run -e gfx3-esp32-s3-devkitc-1 -t upload -t monitor     (save the log)
 python ../bench/collate.py gfx2-s3.log gfx3-s3.log
@@ -114,7 +123,7 @@ python ../bench/collate.py gfx2-esp01.log gfx3-esp01.log
 
 - **Envs:** gfx2 and gfx3 for each of `esp-wrover-kit`, `m5stack-core2` (classic with PSRAM), `esp32-s3-devkitc-1`, `esp32-c3-devkitm-1`, `esp32-c6-devkitc-1` (pioarduino) and `esp01_1m` (ESP8266, ESP-01 with 1 MB flash, at 160 MHz). There's also a commented P4 template (pioarduino; set your board id).
 - **ESP8266:** about 50 KB of free RAM, so only the `sram` group runs. The env defines `BENCH_SRAM_ONLY`, which leaves the other groups out of the build, and `BENCH_MAX_RESULTS=48`. ESP-01 adapters vary: if uploads fail, set `upload_speed = 115200` in `[esp01_1m]`. This is also the chip where gfx3 reads PROGMEM through `pgm_read_*` / `memcpy_P`. (Stock gfx 2.11.9 crashed there on the three EGA cases; the copy in `gfx2/` is fixed, so both runners run them.)
-- **One runner:** both libraries use `esp32/src/main.cpp` (repository root). The env's include path picks the case list from `bench/src` or `bench/gfx3/src`, and `bench/common`.
+- **One runner:** both libraries use `embedded_bench/src/main.cpp` (repository root). The env's include path picks the case list from `bench/src` or `bench/gfx3/src`, and `bench/common`.
 - **gfx3 from the working tree:** gfx3 is linked in with `symlink://../gfx`, using `gfx/library.json`.
 - **Output:** a CSV row for each result, as it's measured (`BENCH_CSV_LIVE`): there's no table, and nothing to print at the end. `collate.py` reads the `bench,` lines straight out of a saved monitor log.
 - **Target names:** the target name includes the chip, the clock, and `-psram` when the bitmap had to go in PSRAM, so only runs measured the same way are joined.

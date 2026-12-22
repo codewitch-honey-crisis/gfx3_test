@@ -458,6 +458,7 @@ class stroke_emitter final {
     int32_t m_fx, m_fy, m_fux, m_fuy;  // first point and direction
     int32_t m_px, m_py, m_pux, m_puy;  // current point and last direction
     bool m_fvalid, m_pvalid, m_seg, m_any, m_defer;
+    bool m_flong, m_plong;  // whether the first and last segments are at least h long
     int32_t m_hux, m_huy;  // a direction for a zero-length contour's caps
     // a contour's start cap held back (dashes on closed contours)
     int32_t m_dx, m_dy, m_dux, m_duy;
@@ -526,20 +527,33 @@ class stroke_emitter final {
         edge(mx, my, px + tx, py + ty);
     }
     // the join at P from direction u0 to u1
-    void joint(int32_t px, int32_t py, int32_t u0x, int32_t u0y, int32_t u1x, int32_t u1y, bool smooth) {
+    // direct: both segments are at least h long. The inside of a turn of up to 90
+    // degrees is then one edge, from one segment's side to the other's: the sliver it
+    // cuts off is inside both segments. Otherwise it goes through P, which is
+    // right for any lengths and angle.
+    void joint(int32_t px, int32_t py, int32_t u0x, int32_t u0y, int32_t u1x, int32_t u1y, bool smooth, bool direct) {
         if (out(py)) return;
         const int32_t h = m_p.h;
         const int32_t o0x = stroke_mul14(h, -u0y), o0y = stroke_mul14(h, u0x), o1x = stroke_mul14(h, -u1y), o1y = stroke_mul14(h, u1x);
         const int32_t dot = (u0x * u1x + u0y * u1y) / 16384;
         const int32_t cross = u0x * u1y - u0y * u1x;
+        direct = direct && dot >= 0;
         if (cross > 0 || (cross == 0 && dot < 0)) {
             // turning clockwise: the inside is the left (+n) side, the outside the right
-            edge(px + o0x, py + o0y, px, py);
-            edge(px, py, px + o1x, py + o1y);
+            if (direct) {
+                edge(px + o0x, py + o0y, px + o1x, py + o1y);
+            } else {
+                edge(px + o0x, py + o0y, px, py);
+                edge(px, py, px + o1x, py + o1y);
+            }
             outer(px, py, -o1x, -o1y, u1y, -u1x, -o0x, -o0y, u0y, -u0x, dot, smooth);
         } else {
-            edge(px - o1x, py - o1y, px, py);
-            edge(px, py, px - o0x, py - o0y);
+            if (direct) {
+                edge(px - o1x, py - o1y, px - o0x, py - o0y);
+            } else {
+                edge(px - o1x, py - o1y, px, py);
+                edge(px, py, px - o0x, py - o0y);
+            }
             outer(px, py, o0x, o0y, -u0y, u0x, o1x, o1y, -u1y, u1x, dot, smooth);
         }
     }
@@ -580,7 +594,7 @@ class stroke_emitter final {
         end_cap(x, y, ux, uy);
     }
     void reset() {
-        m_seg = m_any = m_defer = m_fvalid = m_pvalid = false;
+        m_seg = m_any = m_defer = m_fvalid = m_pvalid = m_flong = m_plong = false;
         m_hux = 16384;
         m_huy = 0;
     }
@@ -662,15 +676,18 @@ class stroke_emitter final {
         m_any = true;
         if (x == m_px && y == m_py) return m_ok;
         int32_t ux = 0, uy = 0;
-        bool valid;
+        bool valid, far = false;
         if ((m_py < m_top && y < m_top) || (m_py > m_bottom && y > m_bottom)) {
             valid = false;  // wholly outside the band, and so are its joins
         } else {
             valid = stroke_unit(x - m_px, y - m_py, &ux, &uy, nullptr);
+            // (at least h long along one axis: near enough, and no root)
+            const int32_t dx = x - m_px, dy = y - m_py;
+            far = (dx < 0 ? -dx : dx) >= m_p.h || (dy < 0 ? -dy : dy) >= m_p.h;
         }
         // the join, then the segment: the rows insert fastest left to right
         if (m_seg) {
-            if (valid && m_pvalid) joint(m_px, m_py, m_pux, m_puy, ux, uy, smooth);
+            if (valid && m_pvalid) joint(m_px, m_py, m_pux, m_puy, ux, uy, smooth, far && m_plong);
         }
         if (valid) segment(m_px, m_py, x, y, ux, uy);
         if (!m_seg) {
@@ -678,12 +695,14 @@ class stroke_emitter final {
             m_fux = ux;
             m_fuy = uy;
             m_fvalid = valid;
+            m_flong = far;
         }
         m_px = x;
         m_py = y;
         m_pux = ux;
         m_puy = uy;
         m_pvalid = valid;
+        m_plong = far;
         return m_ok;
     }
     /// @brief Ends the contour: closed joins its ends (smooth_close: smoothly),
@@ -694,7 +713,7 @@ class stroke_emitter final {
     bool end(bool closed, bool smooth_close = false) {
         if (closed && m_seg) {
             if (m_px != m_fx || m_py != m_fy) to(m_fx, m_fy, false);
-            if (m_pvalid && m_fvalid) joint(m_fx, m_fy, m_pux, m_puy, m_fux, m_fuy, smooth_close);
+            if (m_pvalid && m_fvalid) joint(m_fx, m_fy, m_pux, m_puy, m_fux, m_fuy, smooth_close, m_plong && m_flong);
         } else if (m_seg) {
             if (m_defer) {
                 m_dpending = true;
@@ -748,7 +767,7 @@ class stroke_emitter final {
         m_dpending = false;
         // this contour's own start is capped; its end joins the held-back start
         if (m_fvalid && !m_defer) start_cap(m_fx, m_fy, m_fux, m_fuy);
-        if (m_pvalid && m_dvalid) joint(m_px, m_py, m_pux, m_puy, m_dux, m_duy, smooth);
+        if (m_pvalid && m_dvalid) joint(m_px, m_py, m_pux, m_puy, m_dux, m_duy, smooth, false);
         reset();
         return m_ok;
     }
