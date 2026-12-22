@@ -15,6 +15,8 @@
 //   text  : fast_text with a .fon (1 bit), a .vlw (8 bits) and 16 pixel .ttf and
 //           .otf, with no caches and with a font_glyph_cache and text_layout_cache ("cached"), head
 //           to head with 2.x's draw::text; the strip's are in sram
+//   shadow: gfx3 only: draw::shadow() of boxes, an ellipse and a path, with no
+//           cache ("aa") and with one ("aa+cache"); the strip's are in sram
 //   gfx3  : gfx3 only: text wrapped, turned, resized and painted, arcs, polyline, an indexed target, a surface, gfx::math
 #ifndef GFX_BENCH_CASES_HPP
 #define GFX_BENCH_CASES_HPP
@@ -35,6 +37,11 @@ using px_t = rgb_pixel<16>;
 using bmp_t = bitmap<px_t>;
 static constexpr const char* k_lib = "gfx3";
 static constexpr const char* k_description = "gfx 3.0 (in development), 320x240 rgb565";
+// every cache in the cases takes its memory here, so each case's can be counted
+inline stats_allocator& heap() {
+    static stats_allocator h(default_allocator());
+    return h;
+}
 static constexpr float k_pi = 3.14159265358979f;
 static const size16 k_dim(320, 240);
 // one block serves every bitmap in the run: the 320x240 rgb565 one is the largest
@@ -212,6 +219,7 @@ static const draw_case k_gfx3_cases[] = {
 #define BENCH_SRAM_CACHE_BYTES 8192
 #endif
 #endif
+static const rgba_pixel<32> k_shade(0, 0, 0, 96);  // what the shadows are drawn in
 struct sram_aa_case {
     const char* name;
     gfx_result (*fn)(bmp_t& b, draw_cache& c);
@@ -226,8 +234,11 @@ static const sram_aa_case k_sram_aa_cases[] = {
     {"aa arc 270deg r20 w4", [](bmp_t& b, draw_cache& c) { return draw::arc(b, srect16(140, 4, 179, 43), k_ink, 0, 270, 4, line_cap::butt, c); }},
     {"aa filled circle r8", [](bmp_t& b, draw_cache& c) { return draw::filled_ellipse(b, srect16(50, 16, 65, 31), k_ink, c); }},
     {"aa filled rrect 200x40 r12", [](bmp_t& b, draw_cache& c) { return draw::filled_rounded_rectangle(b, srect16(60, 4, 259, 43), k_ink, int16_t(12), c); }},
+    // gfx3 only: a button's shadow, and one pressed in
+    {"aa shadow rrect 120x24 r6 b8", [](bmp_t& b, draw_cache& c) { return draw::shadow(b, srect16(100, 10, 219, 33), k_shade, 6, shadow_style({0, 2}, 8), c); }},
+    {"aa shadow inset rrect 120x40 r6 b8", [](bmp_t& b, draw_cache& c) { return draw::shadow(b, srect16(100, 4, 219, 43), k_shade, 6, shadow_style({0, 2}, 8).as_inset(), c); }},
 };
-static uint8_t g_sram_cache_buf[BENCH_SRAM_CACHE_BYTES];
+alignas(max_align) static uint8_t g_sram_cache_buf[BENCH_SRAM_CACHE_BYTES];
 
 #ifndef BENCH_SRAM_ONLY
 // ---- text -------------------------------------------------------------------
@@ -299,8 +310,9 @@ void run_text(const text_case (&cases)[N], const char* group, const char* image_
             else draw::fast_text(bmp, tc.bounds, info, layout, ink, clip);
         });
         {
-            font_glyph_cache glyphs;
-            text_layout_cache measures(128);
+            font_glyph_cache glyphs(heap());
+            text_layout_cache measures(128, heap());
+            const ram_kept kept([&] { glyphs.release(); measures.release(); });
             layout.cache = &measures;
             bmp.fill(bmp.bounds(), color<px_t>::white);
             ctx.run(group, tc.name, "cached", [&] {
@@ -342,7 +354,8 @@ void run_text_gfx3(bmp_t& bmp, Ctx& ctx, OnImage& on_image) {
         const text_info info(k_flowing, fonts.ttf, fonts.size(face::ttf));
         const default_text_layout layout;
         // (a paragraph as one shape would take over 400 KB: too much for a Teensy)
-        draw_cache scratch(default_allocator(), 0, 32768);
+        draw_cache scratch(heap(), 0, 32768);
+        const ram_kept keep_scratch([&] { scratch.release(); });
         const auto image = [&](const char* name) {
             on_image(name, "", bmp);
             bmp.fill(bmp.bounds(), color<px_t>::white);
@@ -370,10 +383,12 @@ void run_text_gfx3(bmp_t& bmp, Ctx& ctx, OnImage& on_image) {
             else draw::fast_text(bmp, r, info, layout, k_ink);
         });
         {
-            font_glyph_cache glyphs;
-            text_layout_cache measures(128);
+            font_glyph_cache glyphs(heap());
+            text_layout_cache measures(128, heap());
+            const ram_kept kept([&] { glyphs.release(); measures.release(); });
             layout.cache = &measures;
-            draw_cache scratch(default_allocator());
+            draw_cache scratch(heap());
+            const ram_kept kept_scratch([&] { scratch.release(); });
             bmp.fill(bmp.bounds(), color<px_t>::white);
             ctx.run("gfx3", tc.name, "cached", [&] {
                 if (tc.gradient) draw::text(bmp, r, info, layout, ramp, glyphs, scratch);
@@ -396,6 +411,8 @@ void run_text_gfx3(bmp_t& bmp, Ctx& ctx, OnImage& on_image) {
 template <typename Ctx, typename OnImage>
 bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
     init_geometry();
+    const ram_counter heap_counter = {[] { return heap().live(); }, [] { return heap().peak(); }, [] { heap().reset_stats(); }};
+    ram_source() = heap_counter;
     const px_t white = color<px_t>::white;
 
     // sram: the strip, first
@@ -410,7 +427,13 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         }
         // anti-aliased draws in the strip (gfx 2.x has the same cases)
         {
-            static draw_cache sram_cache(g_sram_cache_buf, sizeof(g_sram_cache_buf));
+            // over the static buffer through an arena, so that what each draw takes of it counts
+            static arena_allocator sram_arena(g_sram_cache_buf, sizeof(g_sram_cache_buf));
+            static stats_allocator sram_stats(sram_arena);
+            static draw_cache sram_cache(sram_stats, 0, BENCH_SRAM_CACHE_BYTES);
+            const ram_kept kept([&] { sram_cache.release(); });
+            // (the strip's draws use no other heap)
+            ram_source() = ram_counter{[] { return sram_stats.live(); }, [] { return sram_stats.peak(); }, [] { sram_stats.reset_stats(); }};
             for (const sram_aa_case& ac : k_sram_aa_cases) {
                 strip.fill(strip.bounds(), white);
                 ctx.run("sram", ac.name, "aa", [&] { (void)ac.fn(strip, draw_cache_none); });
@@ -421,6 +444,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                 on_image(ac.name, "sram", strip);
             }
         }
+        ram_source() = heap_counter;
         // the per-pixel fallback: indexed (4-bit EGA, a nearest-color search per
         // call) and 1-bit strips, in the same internal memory
         using pal_t = ega_palette<rgb_pixel<24>>;
@@ -689,7 +713,8 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                  return draw::rasterize(b, g, k_ink, fill_rule::non_zero, c);
              }},
         };
-        static draw_cache cache(default_allocator());
+        static draw_cache cache(heap());
+        const ram_kept kept([&] { cache.release(); });
         for (const aa3_case& c : cases) {
             bmp.fill(bmp.bounds(), white);
             ctx.run("aa", c.name, "aa", [&] { (void)c.fn(bmp, draw_cache_none); });
@@ -748,6 +773,50 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled polygon star 10pt clipped to circle", "aa+cache",
                 [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_ink, fill_rule::non_zero, cache, disc); });
+    }
+    // shadows (gfx3 only). The card in strips is drawn as a UI does it on a
+    // panel with a 48 line buffer: the whole shadow, a clip at a time
+    {
+        static const srect16 button(100, 100, 219, 139), card(40, 40, 279, 199);
+        const struct {
+            const char* name;
+            gfx_result (*fn)(bmp_t& b, draw_cache& c);
+        } cases[] = {
+            {"button 120x40 r8 b16", [](bmp_t& b, draw_cache& c) { return draw::shadow(b, button, k_shade, 8, shadow_style({0, 4}, 16), c); }},
+            {"button 120x40 r8 b16 cutout", [](bmp_t& b, draw_cache& c) { return draw::shadow(b, button, k_shade, 8, shadow_style({0, 4}, 16, 0, shadow_edge::cutout), c); }},
+            {"button 120x40 r8 b8 inset", [](bmp_t& b, draw_cache& c) { return draw::shadow(b, button, k_shade, 8, shadow_style({0, 2}, 8).as_inset(), c); }},
+            {"button 120x40 r8 b0 (hard)", [](bmp_t& b, draw_cache& c) { return draw::shadow(b, button, k_shade, 8, shadow_style({4, 4}, 0), c); }},
+            {"card 240x160 r12 b8", [](bmp_t& b, draw_cache& c) { return draw::shadow(b, card, k_shade, 12, shadow_style({0, 2}, 8), c); }},
+            {"card 240x160 r12 b24", [](bmp_t& b, draw_cache& c) { return draw::shadow(b, card, k_shade, 12, shadow_style({0, 8}, 24), c); }},
+            {"card 240x160 r12 b24 in 5 strips",
+             [](bmp_t& b, draw_cache& c) {
+                 for (int16_t y = 0; y < 240; y = int16_t(y + 48)) {
+                     const gfx_result r = draw::shadow(b, card, k_shade, 12, shadow_style({0, 8}, 24), c, srect16(0, y, 319, int16_t(y + 47)));
+                     if (r != gfx_result::success) return r;
+                 }
+                 return gfx_result::success;
+             }},
+            {"ellipse 120x120 b16", [](bmp_t& b, draw_cache& c) { return draw::shadow(b, ellipse_edges(srect16(100, 60, 219, 179)), k_shade, shadow_style({0, 4}, 16), c); }},
+            {"path heart 2 cubics b16",
+             [](bmp_t& b, draw_cache& c) {
+                 uint8_t buf[256];
+                 geometry g(buf, sizeof(buf));
+                 (void)g.move_to(160, 215);
+                 (void)g.cubic_to(40, 140, 60, 30, 160, 85);
+                 (void)g.cubic_to(260, 30, 280, 140, 160, 215);
+                 (void)g.close();
+                 return draw::shadow(b, g, k_shade, shadow_style({0, 4}, 16), c);
+             }},
+        };
+        static draw_cache cache(heap());
+        const ram_kept kept([&] { cache.release(); });
+        for (const auto& c : cases) {
+            bmp.fill(bmp.bounds(), white);
+            ctx.run("shadow", c.name, "aa", [&] { (void)c.fn(bmp, draw_cache_none); });
+            bmp.fill(bmp.bounds(), white);
+            ctx.run("shadow", c.name, "aa+cache", [&] { (void)c.fn(bmp, cache); });
+            image(c.name, "shadow", [&] { (void)c.fn(bmp, cache); });
+        }
     }
     {
         // through a surface: offset and clipped to a 200x150 window
@@ -834,7 +903,8 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         bitmap<dither_pal::pixel_type, dither_pal> ega(k_dim, mem, &pal);
         bitmap<gsc_pixel<1>> mono(k_dim, mem);
         bitmap<px_t> hi(k_dim, mem);
-        draw_cache scratch(default_allocator(), 0, 32768);
+        draw_cache scratch(heap(), 0, 32768);
+        const ram_kept kept([&] { scratch.release(); });
         const spoint16 o(0, 0);
         ctx.run("dither", "photo 160x120 to ega floyd-steinberg", "", [&] { draw::copy(ega, o, dither<dither_mode::floyd_steinberg>(photo), scratch); });
         ctx.run("dither", "photo 160x120 to ega nearest", "", [&] { draw::copy(ega, o, photo); });

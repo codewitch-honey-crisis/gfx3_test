@@ -37,6 +37,7 @@ add_executable(gfx3_test
     src/test_font.cpp
     src/test_vector_font.cpp
     src/test_dither.cpp
+    src/test_shadow.cpp
     src/test_harness.hpp
     src/test_clip.hpp
     src/bmp_out.hpp

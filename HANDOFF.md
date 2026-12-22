@@ -1,10 +1,35 @@
-# gfx 3.0 handoff (2026-12-21, sessions 2-21)
+# gfx 3.0 handoff (2026-12-21, sessions 2-22)
 
 ## NOTES from user after review. (remove what's no longer pertinent in successive handoffs)
 
+I definitely want the benchmarks to report the amount of memory used for each bench. use stats_allocators where necessary to get me RAM perf info basically.
+
+In tests i got this C:\Users\gazto\Documents\gfx3_test\gfx\include\gfx_dither.hpp(159,1): warning C4702: unreachable code [C:\Users\gazto\Documents\gfx3_test\tests\build\gfx3_test.vcxproj]
+
+As far as images, i want a decoder framework like fonts have. I want decoders for png jpg tvg and svg - you can use gfx 2 as a reference, but remember use allocators and no dynamic allocation
+
+fast_image should be more or less like draw::image is in gfx 2, taking a destination, an image* and a clip rectangle, although with gfx 3 it looks like we're not doing that in the API anymore (not using rects to resize, and making ot more explicit? that's fine but keep it consistent. if so even fast_image should take some kind of scaling. maybe a fixed 16_16?
+
+*I'm not sure if i want an image class or to just take a stream and a format indicator or encoder off draw::image and the like. 
+
+I would perhaps like it to autodetect which kind of image it is like an automatic setting if you don't choose jpg, png or whatever explicitly. not sure it's worth it.
+
+i would definitely like to get the `dimensions` without loading the entire image, which sort of leans towards having an image class.
+
+I want image decoding to early out when the clipping allows for it.
+
+rotation would be nice. TFT_eSPI style rotation on fast_image would be nice. matrix on draw::image if possible. clip region support as well on that, and dithering hopefully. basically i want it to support everything a standard rich draw would, within reason.
+
+The bitch with scaling is jpgs mostly. they would need some kind of row cache to even consider doing it inline on embedded for sizeable jpgs. you can scale by certain fixed increments, but i'd like it to work similarly to how raster fonts resize: choose a close scale and size from there. still, it would need to be able to do it as it's loading, chunking. I'm not sure how possible that is, and what it would require so let me know. I think pngs? can be scaled more readily and of course vector images can.
+
+Now, with vector images, gfx 2 has code for it, and the latest ml_reader is a peephole parser that can handle XML. Pay close attention to the fact that that SVG parser chunks literally everything. It's a peephole parser, it remembers as little as possible, and fires and forgets when rendering shapes. This is what i want. fast and lean. TVG is similer. the geometry class can handle the shapes, although you may be able to do things like draw::rectangle for example? but the coordinates systems are slightly different.
+
+
+Older notes:
+
 It's unfortunate that the fast_text is slower than gfx 2 as it's a hot item in these libs, esp when caching is used. I wonder why it's slower even with the cache?
 
-(Sessions 19 and 20 did the font ids, the text benches and images, and vector fonts, from the notes here; 21 did dithering. Shadows are next.)
+(Sessions 19 and 20 did the font ids, the text benches and images, and vector fonts, from the notes here; 21 did dithering, 22 shadows and the benches' RAM column.)
 
 Standing rules from the notes and from session 18:
 - First-class (anti-aliased) draws take fixed point wherever the rasterizer can use it, unless an int makes more sense. Ints go in where fixed does, not the reverse.
@@ -33,7 +58,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits)
 ```
 
-Expect 201 tests, 234,823 checks, 0 failures in the normal build (202 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 199 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.` and `4 passed, 0 failed.` from the AVR test (nine programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 211 tests, 235,736 checks, 0 failures in the normal build (212 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 209 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.` and `10 passed, 0 failed.` from the AVR test (ten programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -61,6 +86,7 @@ What the cloud workspace allowed in session 5:
 | 8+ Text benches, thread-safe font ids (session 19) | Done. Device runs pending. |
 | 8+ Vector fonts (session 20) | Done: `ttf_font_decoder` (.ttf, .otf, .ttc), `vector_font`, `glyph_edges`, `text_edges`, strokes of text. |
 | Dithering (session 21) | Done: `dither()` over any paint, Bayer and Floyd-Steinberg (`gfx_dither.hpp`). |
+| Shadows (session 22) | Done: `draw::shadow()` for every anti-aliased shape, outset and inset (`gfx_draw_shadow.hpp`). Device runs pending. |
 | 8+ Images, WOFF, WOFF2 | Not started. WOFF2 has a plan: see "WOFF and WOFF2". |
 | Focal radial perf (session 16) | 6.1 ms to 0.53 ms on desktop (0.03x to 0.28x the canvas's hardware-float sqrt). Device runs pending. |
 
@@ -933,6 +959,34 @@ Decided with the user: `dither(paint)` wraps any paint, and copies are `draw::co
 
 **Checked:** everything in the list under Session 20, with the whole suite under ASan/UBSan. Not checked: MSVC, xtensa, hardware.
 
+## Session 22: shadows, RAM in the benches
+
+Decided with the user: shadows are for the first-class draws only, no `fast_` ones; a style option for where the shadow stops at the shape, the fast way by default, with CSS's cut-out as the other; nothing kept between draws; inset shadows too. The RAM column was asked for mid-session.
+
+**API (`gfx_draw_shadow.hpp`, `source/gfx_draw_shadow.cpp`).** `draw::shadow(dst, shape, paint, style, [cache], [clip])`, with `shape` any edge source, a rectangle, or a rectangle and radii (after the paint, as in `filled_rounded_rectangle`). `shadow_style(offset, blur, spread = 0, edge = shadow_edge::under)`, `.as_inset()`, and a `rule` field. The paint is an argument, as in every other draw, not a field of the style as the plan's sketch had it. No matrix overloads: pass `draw::transform(shape, m)`. `draw::shadow_bounds(shape, style, &rect)` gives the pixels to redraw. Outset: draw it before the shape. Inset: after.
+- **`shadow_edge::under`** (default) runs the shadow under the edge pixels and skips the covered ones. This is LVGL's idea (it masks to the background shrunk by a pixel, or not at all under an opaque one). **`cutout`** is CSS: the complement of the shape's coverage. Under an opaque shape a cut-out lets a little background into the edge pixels, which is why it isn't the default.
+- **`spread`** is for rectangles, rounded rectangles and ellipses; other shapes return `not_supported` unless it's 0 (it would take offsetting the outline).
+
+**The look:** three box filters each as wide as the blur, which is what browsers use for CSS's Gaussian (deviation = blur / 2). It reaches 1.5 blurs. Both paths approximate that same kernel.
+
+**Boxes and ellipses: a closed form (`shadow_box_field`).** Corners are cut into slices (at most an eighth of the reach along the arc); a slice's row is flat, so its blur is an exact vertical weight times a ramp, and a row is the sum. It is worked out at nodes 2^k pixels apart (at most blur / 8, never under a pixel) and interpolated, for one quarter by symmetry, two rows of nodes at a time.
+- A first version worked at every pixel: slower than the mask on a button and 1.5 ms on a 240x160 ellipse. Nodes, one blend of the two node rows per row, a mirrored right side, and keeping each slice's ramp brought a button from about 800,000 instructions to 500,000 (callgrind), about a third of that the 565 blend.
+- Error against an exact blur: 1 to 2 of 255 for a blur of 4 or more, under 4 at 1.5.
+- Memory: 8 bytes a node, then the finished row and the slices' ramps if there's room. A typical button is under 1 KB; without a cache it uses `GFX_SHADOW_STACK_SIZE` (512) of stack.
+- Known cost: more than 12 slices a corner (a radius over about twice the blur) works slices out as it goes, so big ellipses are the slow closed-form case.
+
+**Everything else: a small mask (`shadow_mask_field`).** The shape is rasterized through a matrix into cells a quarter of the blur across, box-filtered there (4 cells a pass), and interpolated. The cell's own coverage and the interpolation add up to exactly the variance the narrower discrete filters lack. A blur under 4 uses fewer, pixel-sized cells; under 1 is a hard edge, pixel-identical to the fill, and boxes use this path for it.
+- Error: 2 to 4 of 255 in general, up to about 8 where the blur is 3 or less on a big curve.
+- It draws in tiles that fit the memory (`GFX_SHADOW_MASK_SIZE`, 8 KB, at most of a cache) on one grid, so the pixels are the same with any cache (tested). Each tile walks the shape twice: with only the stack a big path is over 10x slower. Give it a cache.
+
+**In the rasterizer:** `raster_clip_side` (inside, outside, not_covered) on the clip cursor, and `raster_rasterize_clipped_core`. A clip shape works with every kind of shadow. Existing draws are unchanged (all the AVR hashes hold).
+
+**RAM in the benches.** `context::run` calls each case once before timing it, with every cache released first, and reports the most heap it had (`bench/common/bench_ram.hpp`). gfx3's caches take their memory from a `stats_allocator` (on devices too); in the `sram` group that's an arena over the static buffer, so its cache now grows to what a draw asks for rather than starting at the full 8 KB. gfx 2.x calls `malloc()` directly in places, so on the desktop its whole build is compiled with `bench_malloc.h` included first; on devices its column is empty. Stack isn't counted. The CSV has a ninth field, `ram`; `collate.py` reads old files too.
+
+**Tests:** `tests/src/test_shadow.cpp` (10): both paths against an exact blur, a hard edge against the fill, any cache, strips and tiles, both edges and inset, spread, bounds, clip shapes, paints and destinations, images (`shadow.bmp`). A tenth AVR program, `test_avr/avr_test_shadow.cpp`. The font AVR program is built without unused sections now: it links all of gfx's sources, and the new one put it over.
+
+**Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `-m32`, ASan/UBSan, gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` with `GFX_STRICT` (no warnings from gfx), the ten AVR programs, both benches on the desktop, and the gfx3 device case list compiled as 32-bit with `BENCH_SRAM_ONLY` and for the Cortex-M7. On a Cortex-M0 at `-Os` the source is 6.4 KB, with 64-bit math only twice a mask tile. Not checked: MSVC (the `/FI` in `bench/CMakeLists.txt` included), xtensa, PlatformIO, hardware.
+
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 
 For SVG's `@font-face`, where fonts arrive as base64 in the file. Order: images, then WOFF with them (it shares PNG's zlib), then WOFF2 when the SVG renderer needs it.
@@ -971,7 +1025,7 @@ So Inter takes about 2.1 MB at its peak to produce 605 KB: over half of a 4 MB P
 
 0. **Text, if wanted:** PE .fon files; a vertical (top to bottom) layout; fractional glyph positions in the glyph cache; GSUB ligatures. Then images (phase 9), with WOFF, and later WOFF2 (see the section above).
 1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
-2. **Drop shadows** (design in the plan): `draw::shadow(dst, shape, style, cache, clip)` as a call of its own, drawn before the shape. Settled with the user in session 21; nothing built.
+2. **Drop shadows:** done (session 22). Rerun the devices for the `shadow` group and the new ram column.
 3. **Paint perf:** device runs of the paint cases, the focal radial above all (session 16 made it about 12x faster on desktop; the Core2 and S3 numbers predate it), and the first Teensy 4.1 run (`gfx2-teensy41`, `gfx3-teensy41`). The plain radial is 0.98x the canvas on the Core2, 0.54x on desktop. If the focal radial still loses on devices: entry tracking (as the plain radial does, testing t against an entry's bound with A t^2 - 2 B t + C instead of taking a root) is the next step.
 4. **Icons and text:**
    - Icon follow-ups if wanted: bench cases in `bench/` (gfx2 `draw::icon` vs `fast_icon` at 8/4/1 bits); a mono/gray4 destination fast path (the `blend_tag` TODO); `draw::icon` taking a rotation without a matrix.

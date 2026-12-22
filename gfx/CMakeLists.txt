@@ -16,6 +16,7 @@ FetchContent_MakeAvailable(htcw_io)
 add_library(htcw_gfx STATIC
     source/gfx_core.cpp
     source/gfx_draw_cache.cpp
+    source/gfx_draw_shadow.cpp
     source/gfx_encoding.cpp
     source/gfx_font.cpp
     source/gfx_text.cpp
@@ -38,6 +39,7 @@ add_library(htcw_gfx STATIC
     include/gfx_draw_icon.hpp
     include/gfx_draw_paint.hpp
     include/gfx_draw_raster.hpp
+    include/gfx_draw_shadow.hpp
     include/gfx_draw_shapes.hpp
     include/gfx_draw_stroke.hpp
     include/gfx_draw_text.hpp

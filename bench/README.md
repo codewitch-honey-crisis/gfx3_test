@@ -43,6 +43,7 @@ on group + case + variant.
 | `fmt` | The same draws into 1-bit and 24-bit bitmaps. | both |
 | `pixel` | Pixel conversion (plain, and composited over a background) and bitmap fill and clear. | both |
 | `gfx3` | gfx3 only: arbitrary-angle arcs, polyline, non-zero fill, drawing through a surface, an indexed EGA target, and `gfx::math` throughput. | gfx3 |
+| `shadow` | gfx3 only: `draw::shadow` of a button (soft, cut out, inset, hard), a card (whole, and a 48 line strip at a time), an ellipse and a path, with no cache (`aa`) and with one (`aa+cache`). Two more are in `sram`. | gfx3 |
 | `aa` | 2.x's `aa_` distance-field routines, with and without a `mask_draw_cache`, against its canvas (plutovg's FreeType-derived rasterizer), and gfx3's cell rasterizer under the same case names where it has the shape. gfx3's `aa` variant passes no cache (a 512-byte stack buffer) and `aa+cache` a heap-backed `draw_cache`. Its circles, rounded rectangles and the 270 degree pie are the shape generators (`filled_ellipse`, `filled_rounded_rectangle`, `filled_arc`); its stroke cases (lines, the polyline, the star outline, the rounded-rectangle stroke and the 270 degree arc) are `gfx_draw_stroke.hpp`'s draws on 2.x's boxes, with the center line through the edge pixels' centers where 2.x's `aa_` shapes stroke inward from their bounds (the same size within half the width), plus gfx3-only strokes (a circle, a dashed polyline, a geometry); 2.x has no `aa_` filled polygon, so the star's 2.x number is the canvas. The main table joins rows on the variant, so the canvas never shares a row with gfx3; `collate.py` adds a second table after each target's, **"aa: gfx3 against each 2.x rasterizer"**, with one row per shape and gfx3 timed against 2.x's `aa_`, `aa_` with a cache, and the canvas. | both |
 
 The `draw` pairs compare like with like (the same kind of shape at the same size), not pixel
@@ -59,6 +60,13 @@ the fonts.
 Timing: one warm-up call, then five rounds, each repeating the call in doubling batches for a fifth
 of the time budget. The result is the best round's nanoseconds per call. Anything that interrupts a
 round (other load, the OS, an ISR) only adds time, so the fastest round is the steadiest figure.
+
+RAM: before a case is timed, every cache is released and the case runs once. The `ram` column is the
+most heap it had at any moment, so a cached case counts its cache, at the size that case needs. `0 B`
+is a draw that needs no heap (stack isn't counted: gfx3's draws without a cache use a 512-byte stack
+buffer, shadows up to two). gfx3 counts with its `stats_allocator`, on devices too. gfx 2.x is counted
+on the desktop only, by compiling it with a counting `malloc()` (`common/bench_malloc.h`), and on
+devices its cells are empty. The bitmaps drawn into and the fonts aren't included.
 
 ## Desktop
 
@@ -120,4 +128,5 @@ python collate.py [-o out.md] [--order gfx2,gfx3] INPUT...
 - **Ratio column:** with exactly two columns there is a ratio (first / second; above 1 means the second is faster).
 - **Before and after:** two runs of the same library on the same target become separate columns named `lib:file`. So `collate.py before.csv after.csv` shows a regression or an improvement directly.
 
-The CSV row format is `bench,lib,target,group,case,variant,ns_per_call,calls`.
+The CSV row format is `bench,lib,target,group,case,variant,ns_per_call,calls,ram` (bytes; empty when it wasn't
+counted). Files from before the `ram` field still work.

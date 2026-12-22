@@ -1467,6 +1467,11 @@ gfx_result rasterize(const Source& source, fill_rule rule, const srect16& clip, 
 
 // ---- shape clips ----
 
+// which side of a clip shape is drawn: inside it, outside it (the complement
+// of its coverage), or everything it doesn't wholly cover (draw::shadow()'s
+// two ways to stop at the shape)
+enum struct raster_clip_side : uint8_t { inside, outside, not_covered };
+
 // Walks one band's clip cells along a row, left to right: the clip's
 // coverage as uniform runs between cells and single partial pixels at them.
 // Queries must not go back within a row (the sweep emits left to right).
@@ -1474,14 +1479,20 @@ class raster_clip_cursor final {
     const raster_cells* m_cells = nullptr;
     int m_x2 = 0, m_y0 = 0;
     bool m_eo = false;
+    raster_clip_side m_side = raster_clip_side::inside;
     int m_row = -1;
     uint16_t m_i = raster_none;
     int32_t m_c = 0;   // running cover left of the next cell
     int m_next = 0;    // the next cell's x (x2 + 1 when there are none)
 
     void set_next() { m_next = m_i == raster_none ? m_x2 + 1 : m_cells->cell(m_i).x; }
+    uint8_t side(uint8_t a) const {
+        if (m_side == raster_clip_side::inside) return a;
+        return m_side == raster_clip_side::outside ? uint8_t(255 - a) : (a == 255 ? uint8_t(0) : uint8_t(255));
+    }
 
    public:
+    void set_side(raster_clip_side s) { m_side = s; }
     void band(const raster_cells& cells, int x2, int y0, bool even_odd) {
         m_cells = &cells;
         m_x2 = x2;
@@ -1502,13 +1513,13 @@ class raster_clip_cursor final {
         for (;;) {
             if (x < m_next) {
                 *end = m_next - 1;
-                return m_c == 0 ? uint8_t(0) : raster_alpha(m_c, m_eo);
+                return side(m_c == 0 ? uint8_t(0) : raster_alpha(m_c, m_eo));
             }
             const raster_cell& cl = m_cells->cell(m_i);
             if (x == cl.x) {
                 *end = x;
                 const int32_t v = (m_c + cl.cover) * (2 * raster_one) - cl.area;
-                return raster_alpha(v / (2 * raster_one), m_eo);
+                return side(raster_alpha(v / (2 * raster_one), m_eo));
             }
             m_c += cl.cover;
             m_i = cl.next;
@@ -1618,7 +1629,7 @@ inline size_t raster_clip_split(size_t bytes, uint32_t est_d, uint32_t est_c) {
 // parts of mem; the sweep's runs pass through raster_clip_renderer.
 inline gfx_result raster_run_clipped_core(const raster_source_ref& source, fill_rule rule, uint32_t est_d, const raster_source_ref& clip_shape,
                                           fill_rule clip_rule, uint32_t est_c, const srect16& area, void* mem, size_t bytes,
-                                          const raster_renderer_ref& renderer_in) {
+                                          const raster_renderer_ref& renderer_in, raster_clip_side side = raster_clip_side::inside) {
     raster_renderer_ref renderer = renderer_in;
     const bool even_odd = rule == fill_rule::even_odd, clip_eo = clip_rule == fill_rule::even_odd;
     const size_t dbytes = raster_clip_split(bytes, est_d, est_c);
@@ -1628,6 +1639,7 @@ inline gfx_result raster_run_clipped_core(const raster_source_ref& source, fill_
     const int full_w = area.x2 - area.x1 + 1;
     raster_cells cells, clip;
     raster_clip_renderer<raster_renderer_ref> rn(renderer);
+    rn.cursor().set_side(side);
     // the first band's height, planned as in raster_run, on the tighter part
     int h = total_h;
     {
@@ -1711,6 +1723,29 @@ uint32_t raster_estimate(const Source& source) {
     }
 }
 
+// a shape through one side of a clip shape, over an area cropped already
+inline gfx_result raster_rasterize_clipped_core(const raster_source_ref& sr, fill_rule rule, const raster_source_ref& cr, fill_rule clip_rule, const srect16& area,
+                                                draw_cache* cache, const raster_renderer_ref& rr, raster_clip_side side) {
+    const uint32_t est_d = sr.estimate(sr.src), est_c = cr.estimate(cr.src);
+    if (est_d == 0 || (est_c == 0 && side == raster_clip_side::inside)) return gfx_result::success;
+    const int total_h = area.y2 - area.y1 + 1;
+    const uint32_t want_d = raster_cells::bytes_for(total_h, est_d > 0xFFFEu ? 0xFFFEu : est_d);
+    const uint32_t want_c = raster_cells::bytes_for(total_h, est_c > 0xFFFEu ? 0xFFFEu : est_c);
+    const uint32_t want = want_d > 0xFFFFFFFFu - want_c - 8u ? 0xFFFFFFFFu : want_d + want_c + 8u;
+    const size_t min_bytes = 2u * ((raster_cells::bytes_for(1, 1) + 3u) & ~size_t(3));
+    if (cache != nullptr) {
+        size_t w = size_t(want);
+        if constexpr (sizeof(size_t) < sizeof(uint32_t)) {
+            if (want > 0xFFFFu) w = size_t(0xFFFFu);  // 16-bit size_t (AVR)
+        }
+        (void)cache->reserve(w);
+        if (cache->size() >= min_bytes) {
+            return raster_run_clipped_core(sr, rule, est_d, cr, clip_rule, est_c, area, cache->data(), cache->size(), rr, side);
+        }
+    }
+    alignas(max_align) uint8_t stack[GFX_DRAW_CACHE_STACK_SIZE];
+    return raster_run_clipped_core(sr, rule, est_d, cr, clip_rule, est_c, area, stack, sizeof(stack), rr, side);
+}
 // rasterize() with a clip shape: the area is also cropped to the clip
 // shape's bounds, and the cache is asked for both shapes' cells
 template <typename Source, typename Clip, typename Renderer>
@@ -1724,27 +1759,8 @@ gfx_result rasterize_clipped(const Source& source, fill_rule rule, const Clip& c
     area = area.crop(clip);
     if (!area.intersects(cb)) return gfx_result::success;
     area = area.crop(cb);
-    const raster_source_ref sr = make_raster_source(source), cr = make_raster_source(clip_shape);
-    const raster_renderer_ref rr = make_raster_renderer(renderer);
-    const uint32_t est_d = sr.estimate(sr.src), est_c = cr.estimate(cr.src);
-    if (est_d == 0 || est_c == 0) return gfx_result::success;
-    const int total_h = area.y2 - area.y1 + 1;
-    const uint32_t want_d = raster_cells::bytes_for(total_h, est_d > 0xFFFEu ? 0xFFFEu : est_d);
-    const uint32_t want_c = raster_cells::bytes_for(total_h, est_c > 0xFFFEu ? 0xFFFEu : est_c);
-    const uint32_t want = want_d > 0xFFFFFFFFu - want_c - 8u ? 0xFFFFFFFFu : want_d + want_c + 8u;
-    const size_t min_bytes = 2u * ((raster_cells::bytes_for(1, 1) + 3u) & ~size_t(3));
-    if (cache != nullptr) {
-        size_t w = size_t(want);
-        if constexpr (sizeof(size_t) < sizeof(uint32_t)) {
-            if (want > 0xFFFFu) w = size_t(0xFFFFu);  // 16-bit size_t (AVR)
-        }
-        (void)cache->reserve(w);
-        if (cache->size() >= min_bytes) {
-            return raster_run_clipped_core(sr, rule, est_d, cr, clip_rule, est_c, area, cache->data(), cache->size(), rr);
-        }
-    }
-    alignas(max_align) uint8_t stack[GFX_DRAW_CACHE_STACK_SIZE];
-    return raster_run_clipped_core(sr, rule, est_d, cr, clip_rule, est_c, area, stack, sizeof(stack), rr);
+    return raster_rasterize_clipped_core(make_raster_source(source), rule, make_raster_source(clip_shape), clip_rule, area, cache, make_raster_renderer(renderer),
+                                         raster_clip_side::inside);
 }
 
 // The edges of a polygon through a path's points, which are pixel corners:

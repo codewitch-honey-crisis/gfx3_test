@@ -54,8 +54,9 @@ avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS 
 avr-size "$out/avr_test_icon.elf"
 simavr -m atmega1284 -f 16000000 "$out/avr_test_icon.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log_icon.txt"
 grep -q ' 0 failed' "$out/log_icon.txt"
-# the font checks: a program of their own too
-avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS \
+# the font checks: a program of their own too (without the code it doesn't use,
+# as Arduino builds: it links all of gfx's sources)
+avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -I"$root/gfx/include" -I"$deps/htcw_io-src/src" -I"$deps/htcw_bits-src" \
     "$here/avr_test_font.cpp" "$root/gfx/source/"*.cpp "$deps/htcw_io-src/src/source/io_text_encoding.cpp" -o "$out/avr_test_font.elf"
 avr-size "$out/avr_test_font.elf"
@@ -77,3 +78,11 @@ avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS 
 avr-size "$out/avr_test_dither.elf"
 simavr -m atmega1284 -f 16000000 "$out/avr_test_dither.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log_dither.txt"
 grep -q ' 0 failed' "$out/log_dither.txt"
+# the shadow checks: a program of their own too (without the code it doesn't
+# use, as Arduino builds)
+avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -I"$root/gfx/include" -I"$deps/htcw_io-src/src" -I"$deps/htcw_bits-src" \
+    "$here/avr_test_shadow.cpp" "$root/gfx/source/"*.cpp "$deps/htcw_io-src/src/source/io_text_encoding.cpp" -o "$out/avr_test_shadow.elf"
+avr-size "$out/avr_test_shadow.elf"
+simavr -m atmega1284 -f 16000000 "$out/avr_test_shadow.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log_shadow.txt"
+grep -q ' 0 failed' "$out/log_shadow.txt"

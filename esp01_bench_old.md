@@ -22,7 +22,7 @@ Time per call, lower is better. The last column is gfx2 time over gfx3 time: abo
 | sram | filled polygon star 10pt small evenodd |  | 816.5 us | 280.2 us | 2.91x |
 | sram | aa line w1 300x40 | aa | 5.71 ms | 2.09 ms | 2.73x |
 | sram | aa line w1 300x40 | aa+cache | 5.70 ms | 997.0 us | 5.72x |
-| sram | aa line w3 short 20x6 | aa | 258.8 us | 331.3 us | 0.78x |
+| sram | aa line w3 short 20x6 | aa | 258.8 us | 331.2 us | 0.78x |
 | sram | aa line w3 short 20x6 | aa+cache | 256.1 us | 335.8 us | 0.76x |
 | sram | aa polyline 32pt w3 round | aa | 13.79 ms | 66.85 ms | 0.21x |
 | sram | aa polyline 32pt w3 round | aa+cache | 13.79 ms | 21.69 ms | 0.64x |

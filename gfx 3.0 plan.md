@@ -472,6 +472,8 @@ draw::rasterize(bmp, g, color<rgb_pixel<16>>::purple, fill_rule::non_zero, cache
 
 ### Drop shadows (planned; the user chose CSS's look and both paths)
 
+(Done, session 22. The default stops the shadow under the shape's edge pixels, as LVGL does, with the cut-out below as an option; the closed form is a sum of ramps at interpolated nodes, not a corner patch; the mask is a quarter of the blur a cell. The paint is an argument, not part of the style. See the handoff.)
+
 - **The look is CSS `box-shadow`:** the shadow stops at the shape's edge and isn't drawn under it, so a translucent shape doesn't show its own shadow through itself. That needs no second rasterization of the shape: the shadow is drawn through the shape's complement as a clip shape (`clip_to` of the shape plus its bounds rectangle under even-odd is the outside of the shape), with the existing clip machinery.
 - **Why the edge-direction idea alone doesn't give a soft shadow:** an edge's facing says which side the shadow is on, but the shadow's intensity at a pixel depends on how much of the shape lies within the blur radius, which can be several edges away (corners, thin parts). So the fade needs either a closed form for the shape or a blurred coverage mask.
 - **Closed-form path (rectangles, rounded rectangles, ellipses):** the LVGL approach. Intensity is a function of the distance to the offset, spread-grown shape: straight sides are one 1D ramp, and the four corners share one blurred corner patch, computed once per draw into the cache (or per pixel without one). No mask, no blur pass. The named shape draws pick it from the edge source's type.

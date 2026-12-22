@@ -109,6 +109,11 @@ struct raster_box final {
     // the pixels it touches
     srect16 pixels() const { return srect16(coord_pixel(x1), coord_pixel(y1), coord_pixel(x2 - 1), coord_pixel(y2 - 1)); }
 };
+// a rectangle's outer corners and its corner radii (square: 0; half the size:
+// an ellipse), 24.8: all a shadow needs to know of the shapes that have one
+struct raster_round_box final {
+    int32_t x1, y1, x2, y2, rx, ry;
+};
 // where an arc from start to end runs: a0 in [0, 360) degrees and a1 = a0 +
 // the sweep, both Q16. Sweeps of 0 or less are empty, 360 or more are full.
 struct arc_sweep final {
@@ -250,6 +255,10 @@ class ellipse_edges final {
         const int32_t r = (m_rx > m_ry ? m_rx : m_ry) >> helpers::raster_shift;
         m_n = helpers::raster_quarter_steps(helpers::raster_scaled_radius(r, scale));
     }
+    /// @cond
+    // the shape as a box with round corners (draw::shadow() blurs it in closed form)
+    helpers::raster_round_box round_box() const { return helpers::raster_round_box{m_cx - m_rx, m_cy - m_ry, m_cx + m_rx, m_cy + m_ry, m_rx, m_ry}; }
+    /// @endcond
     /// @brief An upper bound on the cells the edges touch (saves the rasterizer a
     /// walk): the Manhattan perimeter plus two per chord.
     /// @return an upper bound on the cells the edges touch (saves the rasterizer a walk): the Manhattan perimeter plus two per chord
@@ -394,6 +403,10 @@ class rounded_rectangle_edges final {
         const int32_t r = (m_rx > m_ry ? m_rx : m_ry) >> helpers::raster_shift;
         m_n = helpers::raster_quarter_steps(helpers::raster_scaled_radius(r, scale));
     }
+    /// @cond
+    // the shape as a box with round corners (draw::shadow() blurs it in closed form)
+    helpers::raster_round_box round_box() const { return helpers::raster_round_box{m_x1, m_y1, m_x2, m_y2, m_rx, m_ry}; }
+    /// @endcond
     /// @brief An upper bound on the cells the edges touch: the Manhattan perimeter
     /// plus two per edge.
     /// @return an upper bound on the cells the edges touch: the Manhattan perimeter plus two per edge

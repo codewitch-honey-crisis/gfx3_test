@@ -11,6 +11,10 @@ after a change, say), each input gets its own column, named lib:file. With
 exactly two columns a ratio column is added: first / second, so above 1 means
 the second column is faster.
 
+Runs that counted memory have a ram column per library too: the most heap one
+call takes, its caches included. 0 is a draw that needs no heap; an empty cell
+wasn't counted (older files, and gfx 2.x on a device).
+
 usage: collate.py [-o out.md] [--order a,b] INPUT...
   --order  column order by name or prefix, e.g. --order gfx2,gfx3 (default:
            the order the inputs are given)
@@ -20,7 +24,7 @@ import csv
 import os
 import sys
 
-GROUP_ORDER = ["sram", "draw", "text", "dither", "fmt", "pixel", "gfx3", "aa"]
+GROUP_ORDER = ["sram", "draw", "text", "dither", "fmt", "pixel", "gfx3", "shadow", "aa"]
 
 
 def read_rows(path):
@@ -32,11 +36,12 @@ def read_rows(path):
             if at < 0:
                 continue
             fields = next(csv.reader([line[at:]]))
-            if len(fields) != 8 or fields[1] == "lib":
+            if len(fields) not in (8, 9) or fields[1] == "lib":  # 8: before there was a ram field
                 continue
-            _, lib, target, group, case, variant, ns, calls = fields
+            _, lib, target, group, case, variant, ns, calls = fields[:8]
+            ram = fields[8] if len(fields) > 8 else ""
             try:
-                yield lib, target, group, case, variant, float(ns), int(calls)
+                yield lib, target, group, case, variant, float(ns), int(ram) if ram else None
             except ValueError:
                 continue
 
@@ -49,6 +54,12 @@ def fmt_ns(ns):
     if ns >= 1e4:
         return f"{ns / 1e3:.1f} us"
     return f"{ns:.0f} ns"
+
+
+def fmt_ram(n):
+    if n is None:
+        return ""
+    return f"{n / 1024:.1f} KB" if n >= 10240 else f"{n} B"
 
 
 def aa_table(cols_data, cols):
@@ -104,6 +115,8 @@ def main():
 
     # (target) -> column -> (group, case, variant) -> ns
     data = {}
+    # (target, column) -> (group, case, variant) -> bytes
+    rams = {}
     # (target, lib) -> files that hold it, to name columns
     files_for = {}
     rows_by_file = []
@@ -119,13 +132,15 @@ def main():
     col_order = {}
     for path, rows in rows_by_file:
         stem = os.path.splitext(os.path.basename(path))[0]
-        for lib, target, group, case, variant, ns, _calls in rows:
+        for lib, target, group, case, variant, ns, ram in rows:
             col = lib if len(files_for[(target, lib)]) == 1 else f"{lib}:{stem}"
             cols = data.setdefault(target, {})
             col_order.setdefault(target, [])
             if col not in col_order[target]:
                 col_order[target].append(col)
             cols.setdefault(col, {})[(group, case, variant)] = ns
+            if ram is not None:
+                rams.setdefault((target, col), {})[(group, case, variant)] = ram
 
     out = []
     for target in data:
@@ -148,11 +163,15 @@ def main():
         keys.sort(key=lambda k: GROUP_ORDER.index(k[0]) if k[0] in GROUP_ORDER else len(GROUP_ORDER))
         ratio = len(cols) == 2
         head = ["group", "case", "variant"] + cols + ([f"{cols[0]} / {cols[1]}"] if ratio else [])
+        ram_cols = [c for c in cols if (target, c) in rams]
+        head += [f"{c} ram" for c in ram_cols]
         out.append(f"## {target}\n")
         if ratio:
             out.append(f"Time per call, lower is better. The last column is {cols[0]} time over {cols[1]} time: above 1 means {cols[1]} is faster.\n")
         else:
             out.append("Time per call, lower is better.\n")
+        if ram_cols:
+            out.append("ram is the most heap one call takes, its caches included (0 B: none; the stack isn't counted).\n")
         out.append("| " + " | ".join(head) + " |")
         out.append("|" + "|".join(["---"] * 3 + ["---:"] * (len(head) - 3)) + "|")
         for k in keys:
@@ -161,6 +180,7 @@ def main():
             if ratio:
                 a, b = vals
                 cells.append(f"{a / b:.2f}x" if a and b else "")
+            cells += [fmt_ram(rams[(target, c)].get(k)) for c in ram_cols]
             out.append("| " + " | ".join(cells) + " |")
         out.append("")
         out.extend(aa_table(data[target], cols))

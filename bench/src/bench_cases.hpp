@@ -255,6 +255,7 @@ void run_text(const text_case (&cases)[N], const char* group, const char* image_
             if (glyphs.initialize() == gfx_result::success && measures.initialize() == gfx_result::success) {
                 info.draw_cache = &glyphs;
                 info.measure_cache = &measures;
+                const ram_kept kept([&] { glyphs.clear(); measures.clear(); });
                 bmp.fill(bmp.bounds(), color<px_t>::white);
                 ctx.run(group, tc.name, "cached", once);
                 info.draw_cache = nullptr;
@@ -354,6 +355,9 @@ static const aa_case k_aa_cases[] = {
 template <typename Ctx, typename OnImage>
 bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
     init_geometry();
+#ifdef BENCH_COUNT_MALLOC
+    ram_source() = ram_counter{bench_heap_live, bench_heap_peak, bench_heap_reset_peak};
+#endif
     const px_t white = color<px_t>::white;
 
     // sram: the strip, first
@@ -369,6 +373,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         // anti-aliased draws in the strip (gfx3 has the same cases)
         {
             static mask_draw_cache sram_cache;
+            const ram_kept kept([&] { sram_cache = mask_draw_cache(); });
             for (const sram_aa_case& ac : k_sram_aa_cases) {
                 strip.fill(strip.bounds(), white);
                 ctx.run("sram", ac.name, "aa", [&] { ac.fn(strip, nullptr); });
@@ -487,6 +492,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             BENCH_PRINTF("canvas init failed; skipping the aa group\n");
         } else {
             static mask_draw_cache cache;
+            const ram_kept kept([&] { cache = mask_draw_cache(); });
             // the canvas allocates as it draws, and a big path can need more than
             // the board has (the 32-point polyline's spans take 256 KB): try
             // each case once, and skip it rather than time a draw that failed
@@ -501,6 +507,9 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                     if (gfx_result::success != cvs.initialize() || gfx_result::success != draw::canvas(bmp, cvs)) BENCH_PRINTF("canvas init failed\n");
                     return;
                 }
+                // the canvas and what it keeps between renders count as each canvas case's
+                const ram_kept kept_canvas([&] { cvs.deinitialize(); },
+                                           [&] { if (gfx_result::success != cvs.initialize() || gfx_result::success != draw::canvas(bmp, cvs)) BENCH_PRINTF("canvas init failed\n"); });
                 ctx.run("aa", name, "canvas", fn);
                 image(name, "canvas", fn);
             };
@@ -818,6 +827,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         static dither_pal pal;
         bitmap<dither_pal::pixel_type, dither_pal> ega(k_dim, mem, &pal);
         dither_cache errors;
+        const ram_kept kept([&] { errors = dither_cache(); });
         ctx.run("dither", "photo 160x120 to ega floyd-steinberg", "", [&] { draw::dithered(ega, srect16(0, 0, 159, 119), photo, photo.bounds(), &errors); });
         free(photo_mem);
     }
