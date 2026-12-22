@@ -448,40 +448,6 @@ draw::rasterize(bmp, g, color<rgb_pixel<16>>::purple, fill_rule::non_zero, cache
 - Text: glyph outlines are quads and cubics, so the TrueType decoder can feed a geometry.
 - Getting the flattened points out into caller arrays, if something needs them.
 
-
-
-
-## TrueType and retiring plutovg
-I need to redesign the font api
-
-Yes: stb\_truetype can be cut down to a TTF/OTF decoder. Both callers already use only its decoding API. Between them, `gfx_tt_font.cpp` and `plutovg-font.cpp` call `InitFont`, `FindGlyphIndex`, `GetGlyphShape`/`FreeShape`, the metric, box and kern functions, and `ScaleForPixelHeight`. Neither calls stb’s bitmap rasterizer.
-
-### The TrueType plan
-
-(Done, session 20, and simpler than this: `ttf_font_decoder` was written fresh and allocates nothing per glyph. See the handoff.)
-
-1. Strip stb’s rasterizer, SDF and packing code from the local copy (`stbtt__rasterize`, `MakeGlyphBitmap*`, `GetGlyphSDF`, `PackFont*`), and drop `stb_rect_pack.h`. What remains is the table parser, cmap, glyph outlines (TrueType quads and CFF cubics), metrics and kerning.
-2. Wrap it in one internal `ttf_decoder` that both the font code and any later SVG `<text>` support go through, so there is a single copy. I don't want stb_truetype to exist anymore in this lib, since it collides with an existing offering which it won't be compatible with after this change. move everything into gfx, and rename/rafactor as appropriate
-3. Route its allocation through gfx3’s allocator. `GetGlyphShape` is the only allocating call, and stb already passes a user pointer to `STBTT_malloc(size, userdata)`. That pointer becomes an `allocator*`, normally an `arena_allocator` that is reset after each glyph. Today the macro ignores the pointer and calls `malloc`.
-4. Glyph vertices are integer font units. They are scaled straight into 24.8 fixed point by the font scale (held as 16.16), flattened in fixed point, and passed to the common rasterizer. No float is involved per glyph.
-5. An optional glyph coverage cache (an alpha bitmap per glyph) sits on a `fixed_pool_allocator`. It is off by default.
-
-### What happens to plutovg
-
-| File | Fate |
-| --- | --- |
-| `plutovg-ft-raster.cpp` | Not ported: gfx3's rasterizer was written fresh (`gfx_draw_raster.hpp`, see Draw architecture) |
-| `plutovg-ft-stroker.cpp` | Not ported: strokes are emitted as pieces (see Strokes) |
-| `plutovg-ft-math.cpp` | Kept as fixed-point math helpers (trigonometry, vector length) |
-| `plutovg-path.cpp` | Not ported: `geometry` has its own arc-to-cubic (fixed point and float) and stores rounded rectangles as themselves |
-| `plutovg-matrix.cpp` | Becomes `gfx::matrix` (16.16) and `gfx::matrixr` (float) in `gfx_matrix.hpp`, with 2.x's API (`create_*` factories, operations with `_in_place` variants, `invert`, `map*`, fit helpers) and `identity` as a static field. Taken by the rasterized draws, by `transform_in_place` on paths, and later for gradient and texture placement |
-| `plutovg-paint.cpp`, `plutovg-blend.cpp` | Replaced by gfx3 paint and composite. The gradient spread logic is reused |
-| `plutovg-canvas.cpp`, `plutovg-rasterize.cpp`, `plutovg-font.cpp`, `gfx_canvas*.cpp` | Removed |
-
-SVG and TVG rendering (`gfx_svg.cpp`, `gfx_tvg.cpp`) are rewritten later as clients of `geometry` and the float draw overloads, and they bring back the htcw\_data and htcw\_ml dependencies.
-
-There shouldn't be anything left of plutovg in 3. All of the functionality will have been subsumed by the new engine
-
 ## Session 13 decisions, and designs for what comes next
 
 ### Settled and built (Dec 21, session 13)
@@ -496,6 +462,8 @@ There shouldn't be anything left of plutovg in 3. All of the functionality will 
 
 ### Dithering (planned; designed with the user's notes)
 
+(Done, session 21, with Floyd-Steinberg as well as Bayer. Palettes mix up to 16 entries, not two. See the handoff.)
+
 - **A paint wrapper:** `dither(paint)` returns a `dithered_paint<Paint>`, so it wraps a color, a gradient, a texture or an `any_paint`: `draw::filled_ellipse(epd, r, dither(rgb_pixel<24>(200, 120, 40)))`. Not on `fast_` draws.
 - **Only where it matters:** its span renderer is a specialization chosen at compile time, so non-dithered draws compile to today's code, and the dithering code exists in flash only when a draw uses `dither()`. On a destination that isn't indexed or low-bit it is the wrapped paint.
 - **The algorithm is 2.x's** (ordered, Bayer, from `dither::bayer_16` / `dither_color`), keyed on destination x and y, picking between the two nearest palette entries. It works per pixel inside the span renderer, sharing the rasterizer's row data (the coverage array and the chunk of paint colors), so there's no second pass.
@@ -508,7 +476,7 @@ There shouldn't be anything left of plutovg in 3. All of the functionality will 
 - **Why the edge-direction idea alone doesn't give a soft shadow:** an edge's facing says which side the shadow is on, but the shadow's intensity at a pixel depends on how much of the shape lies within the blur radius, which can be several edges away (corners, thin parts). So the fade needs either a closed form for the shape or a blurred coverage mask.
 - **Closed-form path (rectangles, rounded rectangles, ellipses):** the LVGL approach. Intensity is a function of the distance to the offset, spread-grown shape: straight sides are one 1D ramp, and the four corners share one blurred corner patch, computed once per draw into the cache (or per pixel without one). No mask, no blur pass. The named shape draws pick it from the edge source's type.
 - **General path (any edge source: polygons, geometries, strokes, text later):** rasterize the shape's coverage into an 8-bit mask in the cache, band by band with the blur radius as overlap, blur it with three separable box passes (close to a Gaussian), and composite with the shadow's paint, offset. Memory is (band width + 2 blur) x (band height + 2 blur) bytes; smaller caches band more.
-- **API sketch:** `shadow_style{offset, blur, spread, paint}` and `draw::shadow(dst, shape, style, cache, clip)`, drawn before the shape, with overloads for the named shapes. Open: whether the named draws also take a `shadow_style` directly.
+- **API sketch:** `shadow_style{offset, blur, spread, paint}` and `draw::shadow(dst, shape, style, cache, clip)`, drawn before the shape, with overloads for the named shapes. Decided in session 21: a call of its own; the named draws don't take a `shadow_style`.
 
 ### Draw cache memory: sub-allocators (assessed, not built)
 

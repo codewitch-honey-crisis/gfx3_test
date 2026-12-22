@@ -23,6 +23,7 @@
 #include "gfx_geometry.hpp"
 #include "gfx_draw_stroke.hpp"
 #include "gfx_draw_paint.hpp"
+#include "gfx_dither.hpp"
 #include "gfx_draw_icon.hpp"
 #include "gfx_encoding.hpp"
 #include "gfx_font.hpp"

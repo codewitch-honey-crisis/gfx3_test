@@ -1,8 +1,10 @@
-# gfx 3.0 handoff (2026-12-21, sessions 2-20)
+# gfx 3.0 handoff (2026-12-21, sessions 2-21)
 
-## NOTES 
+## NOTES from user after review. (remove what's no longer pertinent in successive handoffs)
 
-(Sessions 19 and 20 did the font ids, the text benches and images, and vector fonts, from the notes here. See Session 20.)
+It's unfortunate that the fast_text is slower than gfx 2 as it's a hot item in these libs, esp when caching is used. I wonder why it's slower even with the cache?
+
+(Sessions 19 and 20 did the font ids, the text benches and images, and vector fonts, from the notes here; 21 did dithering. Shadows are next.)
 
 Standing rules from the notes and from session 18:
 - First-class (anti-aliased) draws take fixed point wherever the rasterizer can use it, unless an int makes more sense. Ints go in where fixed does, not the reverse.
@@ -31,7 +33,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits)
 ```
 
-Expect 195 tests, 234,179 checks, 0 failures in the normal build (196 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 193 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` and `5 passed, 0 failed.` from the AVR test (eight programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 201 tests, 234,823 checks, 0 failures in the normal build (202 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 199 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.` and `4 passed, 0 failed.` from the AVR test (nine programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -58,6 +60,7 @@ What the cloud workspace allowed in session 5:
 | 8+ Raster fonts and text (session 18) | Done: win and vlw decoders, `raster_font`, `font_glyph_cache`, `text_layout`, `draw::fast_text`, `draw::text`. |
 | 8+ Text benches, thread-safe font ids (session 19) | Done. Device runs pending. |
 | 8+ Vector fonts (session 20) | Done: `ttf_font_decoder` (.ttf, .otf, .ttc), `vector_font`, `glyph_edges`, `text_edges`, strokes of text. |
+| Dithering (session 21) | Done: `dither()` over any paint, Bayer and Floyd-Steinberg (`gfx_dither.hpp`). |
 | 8+ Images, WOFF, WOFF2 | Not started. WOFF2 has a plan: see "WOFF and WOFF2". |
 | Focal radial perf (session 16) | 6.1 ms to 0.53 ms on desktop (0.03x to 0.28x the canvas's hardware-float sqrt). Device runs pending. |
 
@@ -910,10 +913,25 @@ Decided with the user: `draw::text` uses cached glyphs when it has a glyph cache
 - **AVR:** Poppins drawn from flash on the ATmega1284, 112 KB of program with `--gc-sections`, same pixels as the desktop.
 - **`test_fonts/`** has one real file of each kind, with licenses.
 
-- **A crash on the Teensy 4.1, after the bench's "text ttf outlines rotated 10deg" (found and fixed the same day).** The next draw is a paragraph through `text_edges`, which wants 427 KB of `draw_cache`; the heap had about 360 KB. `draw_cache::reserve()` freed its block before asking for a bigger one, and when that failed `raster_rasterize_core` went on using the freed block. It was there before vector fonts (any shape too big for the heap, with a cache that already held memory). Now `reserve()` takes back as much as it had, and the rasterizer gets `data()` again after every `reserve()`, whatever it returned. `draw_cache_that_cannot_grow` covers it: under ASan it fails on the old code. Reproduced on the desktop with a capped allocator; **the Teensy hasn't confirmed the fix yet.** Its stack is fine: a link of the bench leaves 58 KB.
+- **A crash on the Teensy 4.1, after the bench's "text ttf outlines rotated 10deg" (found and fixed the same day).** The next draw is a paragraph through `text_edges`, which wants 427 KB of `draw_cache`; the heap had about 360 KB. `draw_cache::reserve()` freed its block before asking for a bigger one, and when that failed `raster_rasterize_core` went on using the freed block. It was there before vector fonts (any shape too big for the heap, with a cache that already held memory). Now `reserve()` takes back as much as it had, and the rasterizer gets `data()` again after every `reserve()`, whatever it returned. `draw_cache_that_cannot_grow` covers it: under ASan it fails on the old code. Reproduced on the desktop with a capped allocator; the user confirmed the fix on the Teensy. Its stack is fine: a link of the bench leaves 58 KB.
 - **Cap a `draw_cache` on a small heap.** The bench's text outlines use 32 KB. The paragraph through `text_edges`, desktop: 2.5 ms with no limit, 7 ms at 32 to 128 KB, 10 at 16, 20 at 8, about 115 with no cache at all (a walk for every couple of rows).
 
 **Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, eight AVR programs; the font and geometry tests with `-m32` and ASan/UBSan; 6,000 damaged fonts under ASan/UBSan; gcc and clang `-Wconversion -Wsign-conversion`, with and without `GFX_STRICT` (no warnings from gfx). Not checked: MSVC, xtensa, hardware, PlatformIO.
+
+## Session 21: dithering
+
+Decided with the user: `dither(paint)` wraps any paint, and copies are `draw::copy(dst, loc, dither(photo))`; edges blend and dither by default, with `dither_edges::threshold` as the option; Bayer is the default and Floyd-Steinberg is there for pictures drawn whole, with its seams documented; shadows get a separate `draw::shadow` call.
+
+- **`gfx_dither.hpp`:** a span renderer, so it runs inside the rasterizer's rows with no second pass. It covers every anti-aliased draw, text, icons, strokes and clips. It applies to indexed destinations and any with R, G, B or L channels under 8 bits (rgb565 included); elsewhere `dither()` is the paint itself.
+- **Nothing is linked unless it's used,** and neither mode has a table: the 8x8 Bayer value is a few bit operations. So no `GFX_NO_DITHER`.
+- **Bayer on channels** (1-bit, grays, 565): each channel rounds up or down by the threshold. **On a palette:** 16 entries whose average matches the color, each making up for the error so far, sorted by brightness and laid out through the matrix. (Mixing only the best two entries was tried first and looked bad on EGA and black/white/red.) A mix costs 16 nearest-color searches. The last 8 are kept, or 64 or 256 in the draw's cache (1.3 or 5 KB, at most a quarter of a fixed one): 10x faster on a gradient.
+- **Floyd-Steinberg** needs one row of errors from the draw's cache (6 bytes a pixel of the clipped width, 2 for gray) and returns `out_of_memory` without it. It relies on the rasterizer going down the rows and left to right along each, bands and tiles included. Skipped pixels pass nothing on. Checked against a plain implementation, through a shape with gaps, at several cache sizes.
+- **`draw_cache::hold_more()` / `release_to()`:** more than one thing can be held at the front (the error row or mixes, then a gradient's table).
+- **Speed (desktop gcc):** 160x120 photo to EGA, Floyd-Steinberg: 0.73 ms, 1.4x faster than 2.x's `draw::dithered`. Bayer to EGA 1.7 ms, to 1-bit 0.16 ms. A 200x150 gradient on 565: 0.15 ms, 0.08 undithered. No device runs.
+- **Looking at the pictures:** view `out/dither_*.bmp` at whole multiples of their size. Shrinking them changes the colors.
+- The AVR paint program outgrew its flash, so it builds with `--gc-sections` now.
+
+**Checked:** everything in the list under Session 20, with the whole suite under ASan/UBSan. Not checked: MSVC, xtensa, hardware.
 
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 
@@ -953,7 +971,7 @@ So Inter takes about 2.1 MB at its peak to produce 605 KB: over half of a 4 MB P
 
 0. **Text, if wanted:** PE .fon files; a vertical (top to bottom) layout; fractional glyph positions in the glyph cache; GSUB ligatures. Then images (phase 9), with WOFF, and later WOFF2 (see the section above).
 1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
-2. **Dithering and drop shadows** (designs in the plan; open questions there: AA versus threshold by default, how a dithered copy is spelled, whether the named draws take a `shadow_style`).
+2. **Drop shadows** (design in the plan): `draw::shadow(dst, shape, style, cache, clip)` as a call of its own, drawn before the shape. Settled with the user in session 21; nothing built.
 3. **Paint perf:** device runs of the paint cases, the focal radial above all (session 16 made it about 12x faster on desktop; the Core2 and S3 numbers predate it), and the first Teensy 4.1 run (`gfx2-teensy41`, `gfx3-teensy41`). The plain radial is 0.98x the canvas on the Core2, 0.54x on desktop. If the focal radial still loses on devices: entry tracking (as the plain radial does, testing t against an entry's bound with A t^2 - 2 B t + C instead of taking a root) is the next step.
 4. **Icons and text:**
    - Icon follow-ups if wanted: bench cases in `bench/` (gfx2 `draw::icon` vs `fast_icon` at 8/4/1 bits); a mono/gray4 destination fast path (the `blend_tag` TODO); `draw::icon` taking a rotation without a matrix.

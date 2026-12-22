@@ -30,6 +30,7 @@ add_library(htcw_gfx STATIC
     include/gfx_bitmap.hpp
     include/gfx_color.hpp
     include/gfx_core.hpp
+    include/gfx_dither.hpp
     include/gfx_draw_cache.hpp
     include/gfx_draw_common.hpp
     include/gfx_draw_copy.hpp

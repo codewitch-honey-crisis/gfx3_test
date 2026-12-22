@@ -189,6 +189,24 @@ class draw_cache {
         m_front = bytes;
         return m_data;
     }
+    /// @brief Holds bytes after whatever is held already. Release them in the
+    /// opposite order, with release_to().
+    /// @param bytes how much to hold (rounded up to max_align)
+    /// @param out_offset receives where they start, from front()
+    /// @return false if the cache can't give them
+    bool hold_more(size_t bytes, size_t* out_offset) {
+        if (bytes == 0) return false;
+        bytes = size_t(math::align_up(uintptr_t(bytes), max_align));
+        if (!reserve(bytes)) return false;
+        *out_offset = m_front;
+        m_front += bytes;
+        return true;
+    }
+    /// @brief Gives back what hold_more() held at an offset, and anything after it.
+    /// @param offset the offset it gave
+    void release_to(size_t offset) {
+        if (m_front > offset) m_front = offset;
+    }
     /// @brief Where the part held by hold_front() is now (it moves when the cache
     /// grows), or null when nothing is held.
     /// @return the held part, or null when nothing is held

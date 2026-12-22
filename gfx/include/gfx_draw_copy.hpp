@@ -39,6 +39,15 @@ enum struct copy_mode {
 };
 
 namespace helpers {
+// what dither() makes (gfx_dither.hpp), which has copies of its own
+template <typename T>
+struct is_dithered {
+    static constexpr bool value = false;
+};
+template <typename T>
+inline constexpr bool is_dithered_v = is_dithered<T>::value;
+}  // namespace helpers
+namespace helpers {
 // a target whose memory can be addressed to the bit: bit_offset() and its
 // buffer (bitmaps; draw::copy's sub-byte row copies)
 template <typename T, typename = void>
@@ -493,7 +502,7 @@ namespace draw {
 ///   clip shape from clip_to() works too: see gfx_draw_paint.hpp)
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode = copy_mode::blend,
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip> && !helpers::is_dithered_v<Source>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode = copy_mode::blend,
                 const Clip& clip = Clip()) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     static_assert(is_draw_source_v<Source>, "source must be a draw source (see gfx_target.hpp)");
@@ -510,7 +519,7 @@ helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination
 /// @param clip an optional clipping rectangle
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, copy_mode mode = copy_mode::blend, const Clip& clip = Clip()) {
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip> && !helpers::is_dithered_v<Source>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, copy_mode mode = copy_mode::blend, const Clip& clip = Clip()) {
     return copy(destination, location, source, source.bounds(), mode, clip);
 }
 /// @brief copy() to an unsigned location, with a source rectangle.
@@ -522,7 +531,7 @@ helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination
 /// @param clip an optional clipping rectangle
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location, const Source& source, const rect16& source_rect, copy_mode mode = copy_mode::blend,
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip> && !helpers::is_dithered_v<Source>, gfx_result> copy(Destination& destination, point16 location, const Source& source, const rect16& source_rect, copy_mode mode = copy_mode::blend,
                 const Clip& clip = Clip()) {
     return copy(destination, (spoint16)location, source, source_rect, mode, clip);
 }
@@ -534,7 +543,7 @@ helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination
 /// @param clip an optional clipping rectangle
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location, const Source& source, copy_mode mode = copy_mode::blend, const Clip& clip = Clip()) {
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip> && !helpers::is_dithered_v<Source>, gfx_result> copy(Destination& destination, point16 location, const Source& source, copy_mode mode = copy_mode::blend, const Clip& clip = Clip()) {
     return copy(destination, (spoint16)location, source, source.bounds(), mode, clip);
 }
 
@@ -555,7 +564,7 @@ helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination
 ///   clip shape from clip_to() works too: see gfx_draw_paint.hpp)
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity,
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip> && !helpers::is_dithered_v<Source>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity,
                 const Clip& clip = Clip()) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     static_assert(is_draw_source_v<Source>, "source must be a draw source (see gfx_target.hpp)");
@@ -573,7 +582,7 @@ helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination
 /// @param clip an optional clipping rectangle
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, copy_mode mode, uint8_t opacity, const Clip& clip = Clip()) {
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip> && !helpers::is_dithered_v<Source>, gfx_result> copy(Destination& destination, spoint16 location, const Source& source, copy_mode mode, uint8_t opacity, const Clip& clip = Clip()) {
     return copy(destination, location, source, source.bounds(), mode, opacity, clip);
 }
 /// @brief copy() at an opacity to an unsigned location, with a source rectangle.
@@ -586,7 +595,7 @@ helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination
 /// @param clip an optional clipping rectangle
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity,
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip> && !helpers::is_dithered_v<Source>, gfx_result> copy(Destination& destination, point16 location, const Source& source, const rect16& source_rect, copy_mode mode, uint8_t opacity,
                 const Clip& clip = Clip()) {
     return copy(destination, (spoint16)location, source, source_rect, mode, opacity, clip);
 }
@@ -599,7 +608,7 @@ helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination
 /// @param clip an optional clipping rectangle
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_rect_clip_v<Clip>, gfx_result> copy(Destination& destination, point16 location, const Source& source, copy_mode mode, uint8_t opacity, const Clip& clip = Clip()) {
+helpers::enable_if_t<helpers::is_rect_clip_v<Clip> && !helpers::is_dithered_v<Source>, gfx_result> copy(Destination& destination, point16 location, const Source& source, copy_mode mode, uint8_t opacity, const Clip& clip = Clip()) {
     return copy(destination, (spoint16)location, source, source.bounds(), mode, opacity, clip);
 }
 }  // namespace draw

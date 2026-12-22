@@ -41,7 +41,7 @@ avr-size "$out/avr_test_stroke.elf"
 simavr -m atmega1284 -f 16000000 "$out/avr_test_stroke.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log_stroke.txt"
 grep -q ' 0 failed' "$out/log_stroke.txt"
 # the paint checks: a program of their own too
-avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS \
+avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -I"$root/gfx/include" -I"$deps/htcw_io-src/src" -I"$deps/htcw_bits-src" \
     "$here/avr_test_paint.cpp" "$root/gfx/source/gfx_core.cpp" "$root/gfx/source/gfx_draw_cache.cpp" -o "$out/avr_test_paint.elf"
 avr-size "$out/avr_test_paint.elf"
@@ -69,3 +69,11 @@ avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS 
 avr-size "$out/avr_test_ttf.elf"
 simavr -m atmega1284 -f 16000000 "$out/avr_test_ttf.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log_ttf.txt"
 grep -q ' 0 failed' "$out/log_ttf.txt"
+# the dithering checks: a program of their own too (without the code it doesn't
+# use, as Arduino builds)
+avr-g++ -std=gnu++17 -mmcu=atmega1284 -Os -Wall -Wextra -DGFX_NO_STL -DIO_NO_FS -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -I"$root/gfx/include" -I"$deps/htcw_io-src/src" -I"$deps/htcw_bits-src" \
+    "$here/avr_test_dither.cpp" "$root/gfx/source/"*.cpp "$deps/htcw_io-src/src/source/io_text_encoding.cpp" -o "$out/avr_test_dither.elf"
+avr-size "$out/avr_test_dither.elf"
+simavr -m atmega1284 -f 16000000 "$out/avr_test_dither.elf" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^Loaded' | tee "$out/log_dither.txt"
+grep -q ' 0 failed' "$out/log_dither.txt"

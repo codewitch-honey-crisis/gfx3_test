@@ -22,10 +22,12 @@
 #include <gfx.hpp>
 #include <math.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #include "bench_report.hpp"
 #ifndef BENCH_SRAM_ONLY  // (no RAM to spare for the fonts on an ESP8266)
 #include "bench_text.hpp"
+#include "bench_photo.hpp"
 #endif
 
 namespace bench {
@@ -798,6 +800,26 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         b24.fill(b24.bounds(), color<rgb_pixel<24>>::white);
         ctx.run("fmt", "rgb888 filled rectangle 200x150", "", [&] { draw::filled_rectangle(b24, srect16(20, 5, 219, 154), ink24); });
         ctx.run("fmt", "rgb888 filled ellipse 200x150", "", [&] { draw::filled_ellipse(b24, srect16(20, 5, 219, 154), ink24); });
+    }
+    // dither: a 160x120 rgb888 picture (58 KB, from the heap) onto an indexed
+    // bitmap over the same memory
+    if (uint8_t* const photo_mem = static_cast<uint8_t*>(malloc(160 * 120 * 3))) {
+        for (int y = 0; y < 120; ++y) {
+            for (int x = 0; x < 160; ++x) {
+                const uint32_t c = photo_rgb(x * 2, y * 2);
+                uint8_t* const p = photo_mem + (y * 160 + x) * 3;
+                p[0] = uint8_t(c >> 16);
+                p[1] = uint8_t(c >> 8);
+                p[2] = uint8_t(c);
+            }
+        }
+        bitmap<rgb_pixel<24>> photo(size16(160, 120), photo_mem);
+        using dither_pal = ega_palette<rgb_pixel<24>>;
+        static dither_pal pal;
+        bitmap<dither_pal::pixel_type, dither_pal> ega(k_dim, mem, &pal);
+        dither_cache errors;
+        ctx.run("dither", "photo 160x120 to ega floyd-steinberg", "", [&] { draw::dithered(ega, srect16(0, 0, 159, 119), photo, photo.bounds(), &errors); });
+        free(photo_mem);
     }
 #endif  // BENCH_SRAM_ONLY
     return true;

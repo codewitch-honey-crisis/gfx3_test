@@ -1532,8 +1532,10 @@ class gradient_context final {
     // the table is held at the cache's front; it moves if the cache grows
     // during the draw, so it's found through the cache on every chunk
     draw_cache* m_cache;  // holding the table, or null
+    size_t m_at;          // where, in what the cache holds
     bool m_tab_alpha;     // the table has alphas after its colors
     using walker_t = gradient_walker<Gradient>;
+    void* table() const { return static_cast<uint8_t*>(m_cache->front()) + m_at; }
 
     void build(const Gradient& g, draw_cache* cache) {
         using stop = typename Gradient::stop_type;
@@ -1542,9 +1544,9 @@ class gradient_context final {
         for (size_t i = 0; i < g.stops_count; ++i) {
             if ((paint_to_rgba(g, helpers::memory_at<stop>(g.stops, index_t(i)).color) & 0xFFu) != 0xFFu) translucent = true;
         }
-        void* const mem = cache->hold_front(size_t(table_size) * sizeof(W) + (translucent ? size_t(table_size) : 0u));
-        if (mem == nullptr) return;
+        if (!cache->hold_more(size_t(table_size) * sizeof(W) + (translucent ? size_t(table_size) : 0u), &m_at)) return;
         m_cache = cache;
+        void* const mem = table();
         m_tab_alpha = translucent;
         W* const tab = static_cast<W*>(mem);
         uint8_t* const tab_a = translucent ? static_cast<uint8_t*>(mem) + size_t(table_size) * sizeof(W) : nullptr;
@@ -1564,6 +1566,7 @@ class gradient_context final {
           m_last_c(0xFFu),
           m_last_w(paint_from_rgba<W>(0)),
           m_cache(nullptr),
+          m_at(0),
           m_tab_alpha(false) {
         if (m_opacity == 0) m_valid = false;
         build(g, cache);
@@ -1574,7 +1577,7 @@ class gradient_context final {
     /// @return *this
     gradient_context& operator=(const gradient_context&) = delete;
     ~gradient_context() {
-        if (m_cache != nullptr) m_cache->release_front();
+        if (m_cache != nullptr) m_cache->release_to(m_at);
     }
     template <typename Xf>
     static paint_mapper mapper_for(const Gradient& g, const matrix& outer, const Xf& m, bool* valid) {
@@ -1588,7 +1591,7 @@ class gradient_context final {
     void fill(int x, int y, int n, W* px, uint8_t* al) {
         int32_t ts[GFX_PAINT_CHUNK];
         m_walk.run_t(x, y, n, ts);
-        W* const tab = m_cache != nullptr ? static_cast<W*>(m_cache->front()) : nullptr;
+        W* const tab = m_cache != nullptr ? static_cast<W*>(table()) : nullptr;
         const uint8_t* const tab_a = tab != nullptr && m_tab_alpha ? reinterpret_cast<const uint8_t*>(tab + table_size) : nullptr;
         if (tab == nullptr) {
             // no table: each pixel at its entry's position, as the table would

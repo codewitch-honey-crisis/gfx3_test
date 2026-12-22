@@ -21,10 +21,12 @@
 #include <gfx.hpp>
 #include <math.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #include "bench_report.hpp"
 #ifndef BENCH_SRAM_ONLY  // (no RAM to spare for the fonts on an ESP8266)
 #include "bench_text.hpp"
+#include "bench_photo.hpp"
 #endif
 
 namespace bench {
@@ -813,6 +815,41 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         bitmap<pal_t::pixel_type, pal_t> b4(k_dim, mem, &pal);
         b4.fill(b4.bounds(), pal_t::pixel_type(uint8_t(0)));
         ctx.run("gfx3", "ega 4bpp filled ellipse 200x150", "", [&] { draw::fast_filled_ellipse(b4, srect16(60, 45, 259, 194), color<rgb_pixel<24>>::red); });
+    }
+    // dither: a 160x120 rgb888 picture (58 KB, from the heap) onto an indexed
+    // bitmap over the same memory
+    if (uint8_t* const photo_mem = static_cast<uint8_t*>(malloc(160 * 120 * 3))) {
+        for (int y = 0; y < 120; ++y) {
+            for (int x = 0; x < 160; ++x) {
+                const uint32_t c = photo_rgb(x * 2, y * 2);
+                uint8_t* const p = photo_mem + (y * 160 + x) * 3;
+                p[0] = uint8_t(c >> 16);
+                p[1] = uint8_t(c >> 8);
+                p[2] = uint8_t(c);
+            }
+        }
+        bitmap<rgb_pixel<24>> photo(size16(160, 120), photo_mem);
+        using dither_pal = ega_palette<rgb_pixel<24>>;
+        static const dither_pal pal;
+        bitmap<dither_pal::pixel_type, dither_pal> ega(k_dim, mem, &pal);
+        bitmap<gsc_pixel<1>> mono(k_dim, mem);
+        bitmap<px_t> hi(k_dim, mem);
+        draw_cache scratch(default_allocator(), 0, 32768);
+        const spoint16 o(0, 0);
+        ctx.run("dither", "photo 160x120 to ega floyd-steinberg", "", [&] { draw::copy(ega, o, dither<dither_mode::floyd_steinberg>(photo), scratch); });
+        ctx.run("dither", "photo 160x120 to ega nearest", "", [&] { draw::copy(ega, o, photo); });
+        ctx.run("dither", "photo 160x120 to ega bayer", "", [&] { draw::copy(ega, o, dither(photo), scratch); });
+        ctx.run("dither", "photo 160x120 to 1bpp floyd-steinberg", "", [&] { draw::copy(mono, o, dither<dither_mode::floyd_steinberg>(photo), scratch); });
+        ctx.run("dither", "photo 160x120 to 1bpp bayer", "", [&] { draw::copy(mono, o, dither(photo), scratch); });
+        ctx.run("dither", "photo 160x120 to rgb565 bayer", "", [&] { draw::copy(hi, o, dither(photo), scratch); });
+        const linear_gradient ramp(spoint16(60, 45), spoint16(260, 195), g_lin_stops);
+        const srect16 r(60, 45, 259, 194);
+        ctx.run("dither", "linear rrect 200x150 rgb565 plain", "", [&] { draw::filled_rounded_rectangle(hi, r, ramp, 24, scratch); });
+        ctx.run("dither", "linear rrect 200x150 rgb565 bayer", "", [&] { draw::filled_rounded_rectangle(hi, r, dither(ramp), 24, scratch); });
+        ctx.run("dither", "linear rrect 200x150 1bpp bayer", "", [&] { draw::filled_rounded_rectangle(mono, r, dither(ramp), 24, scratch); });
+        ctx.run("dither", "linear rrect 200x150 ega bayer", "", [&] { draw::filled_rounded_rectangle(ega, r, dither(ramp), 24, scratch); });
+        ctx.run("dither", "color rrect 200x150 ega bayer", "", [&] { draw::filled_rounded_rectangle(ega, r, dither(rgb_pixel<24>(200, 120, 40)), 24, scratch); });
+        free(photo_mem);
     }
 #endif  // BENCH_SRAM_ONLY
     return true;
