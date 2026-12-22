@@ -90,7 +90,9 @@ class draw_cache {
     /// fails, the shape is drawn in bands in whatever the cache already has.
     /// @param alloc the allocator
     /// @param initial_size bytes to allocate now (0: on first use)
-    /// @param max_size the most it may grow to (0: no limit)
+    /// @param max_size the most it may grow to (0: no limit). Big shapes with many
+    ///   edges, a paragraph as one shape say, can ask for hundreds of kilobytes, so
+    ///   set one on a small heap: they're drawn in bands within it.
     explicit draw_cache(allocator& alloc, size_t initial_size = 0, size_t max_size = 0)
         : m_alloc(&alloc), m_first(nullptr), m_first_size(0), m_data(nullptr), m_size(0), m_max(max_size), m_high_water(0), m_front(0) {
         if (initial_size != 0) (void)reserve(initial_size);
@@ -136,7 +138,7 @@ class draw_cache {
     /// @brief Makes size() at least bytes if it can, growing through the allocator.
     /// The contents are not kept, except a part held by hold_front(), which
     /// moves with the memory. Growing is capped by the cache's limit; a fixed
-    /// cache never grows.
+    /// cache never grows. Whatever it returns, data() may have moved: get it again.
     /// @param bytes the number of bytes
     /// @return true if size() is now at least bytes
     bool reserve(size_t bytes) {
@@ -151,8 +153,14 @@ class draw_cache {
         }
         // with nothing held the contents don't matter: free first, so the
         // allocator can reuse the space
+        const size_t had = owns_block() && m_front == 0 ? m_size : 0;
         if (m_front == 0) free_block();
-        void* const p = m_alloc->allocate(m_alloc->state, want, max_align);
+        void* p = m_alloc->allocate(m_alloc->state, want, max_align);
+        if (p == nullptr && had != 0) {
+            // no room to grow: take back as much as there was
+            want = had;
+            p = m_alloc->allocate(m_alloc->state, want, max_align);
+        }
         if (p == nullptr || want <= m_size) {
             // failed, or no bigger than what's here (the caller's buffer, which
             // free_block() put back): keep what's here

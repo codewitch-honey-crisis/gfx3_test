@@ -594,3 +594,56 @@ TEST(draw_cache_none_and_overloads) {
     none.release();
     CHECK(none.high_water() == 0 && none.size() == 0);
 }
+
+namespace {
+// the heap, until it has given out a set amount
+struct small_heap final {
+    size_t left, failures;
+    static void* allocate(void* s, size_t size, size_t align) {
+        small_heap& h = *static_cast<small_heap*>(s);
+        if (size > h.left) {
+            ++h.failures;
+            return nullptr;
+        }
+        h.left -= size;
+        return default_allocator().allocate(default_allocator().state, size, align);
+    }
+    static void deallocate(void* s, void* p, size_t size) {
+        static_cast<small_heap*>(s)->left += size;
+        default_allocator().deallocate(default_allocator().state, p, size);
+    }
+};
+}  // namespace
+
+TEST(draw_cache_that_cannot_grow) {
+    // a cache with some memory that then can't get more keeps what it had, and
+    // the draw goes on in it (run this under ASan: it once drew in freed memory)
+    static spoint16 zig[400];
+    for (int i = 0; i < 400; ++i) zig[i] = spoint16(int16_t(2 + (i * 37) % 123), int16_t((i & 1) ? 3 + i % 40 : 92 - i % 40));
+    const const_spath16 path(400, zig);
+    gbmp want, got;
+    clear(want);
+    CHECK(draw::filled_polygon(want, path, white, fill_rule::even_odd) == gfx_result::success);
+    CHECK(total(want) > 0);
+    for (size_t room : {size_t(0), size_t(600), size_t(2000), size_t(5000), size_t(20000)}) {
+        small_heap heap{room, 0};
+        allocator alloc{&small_heap::allocate, nullptr, &small_heap::deallocate, &heap};
+        {
+            draw_cache cache(alloc, room / 2);
+            const size_t had = cache.size();
+            clear(got);
+            CHECK(draw::filled_polygon(got, path, white, fill_rule::even_odd, cache) == gfx_result::success);
+            CHECK(same(got, want));
+            CHECK(cache.size() >= had);
+            // and again, clipped to a shape
+            clear(got);
+            CHECK(draw::filled_polygon(got, path, white, fill_rule::even_odd, cache, draw::clip_to(rounded_rectangle_edges(srect16(0, 0, W - 1, H - 1), corner_radii()))) ==
+                  gfx_result::success);
+            CHECK(same(got, want));
+            // asking for the impossible doesn't lose what's there
+            const size_t size = cache.size();
+            CHECK(!cache.reserve(size_t(1) << 20) && cache.size() == size && (size == 0 || cache.data() != nullptr));
+        }
+        CHECK_EQ(heap.left, room);
+    }
+}

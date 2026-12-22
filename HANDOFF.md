@@ -1,6 +1,6 @@
 # gfx 3.0 handoff (2026-12-21, sessions 2-20)
 
-## NOTES from user after review. (remove what's no longer pertinent in successive handoffs)
+## NOTES 
 
 (Sessions 19 and 20 did the font ids, the text benches and images, and vector fonts, from the notes here. See Session 20.)
 
@@ -31,7 +31,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits)
 ```
 
-Expect 194 tests, 234,142 checks, 0 failures in the normal build (195 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 192 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` and `5 passed, 0 failed.` from the AVR test (eight programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 195 tests, 234,179 checks, 0 failures in the normal build (196 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 193 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` and `5 passed, 0 failed.` from the AVR test (eight programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -909,6 +909,9 @@ Decided with the user: `draw::text` uses cached glyphs when it has a glyph cache
 - **Speed (desktop gcc, best of 5; no device runs):** uncached .ttf 31x to 45x faster than 2.x, uncached .otf even with it. Cached 0.89x to 1.04x, but 0.57x for the .otf paragraph with a 128-slot `text_layout_cache` (216 kerning pairs); about 0.95x with 1024 slots.
 - **AVR:** Poppins drawn from flash on the ATmega1284, 112 KB of program with `--gc-sections`, same pixels as the desktop.
 - **`test_fonts/`** has one real file of each kind, with licenses.
+
+- **A crash on the Teensy 4.1, after the bench's "text ttf outlines rotated 10deg" (found and fixed the same day).** The next draw is a paragraph through `text_edges`, which wants 427 KB of `draw_cache`; the heap had about 360 KB. `draw_cache::reserve()` freed its block before asking for a bigger one, and when that failed `raster_rasterize_core` went on using the freed block. It was there before vector fonts (any shape too big for the heap, with a cache that already held memory). Now `reserve()` takes back as much as it had, and the rasterizer gets `data()` again after every `reserve()`, whatever it returned. `draw_cache_that_cannot_grow` covers it: under ASan it fails on the old code. Reproduced on the desktop with a capped allocator; **the Teensy hasn't confirmed the fix yet.** Its stack is fine: a link of the bench leaves 58 KB.
+- **Cap a `draw_cache` on a small heap.** The bench's text outlines use 32 KB. The paragraph through `text_edges`, desktop: 2.5 ms with no limit, 7 ms at 32 to 128 KB, 10 at 16, 20 at 8, about 115 with no cache at all (a walk for every couple of rows).
 
 **Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, eight AVR programs; the font and geometry tests with `-m32` and ASan/UBSan; 6,000 damaged fonts under ASan/UBSan; gcc and clang `-Wconversion -Wsign-conversion`, with and without `GFX_STRICT` (no warnings from gfx). Not checked: MSVC, xtensa, hardware, PlatformIO.
 

@@ -339,7 +339,8 @@ void run_text_gfx3(bmp_t& bmp, Ctx& ctx, OnImage& on_image) {
     {
         const text_info info(k_flowing, fonts.ttf, fonts.size(face::ttf));
         const default_text_layout layout;
-        draw_cache scratch(default_allocator());
+        // (a paragraph as one shape would take over 400 KB: too much for a Teensy)
+        draw_cache scratch(default_allocator(), 0, 32768);
         const auto image = [&](const char* name) {
             on_image(name, "", bmp);
             bmp.fill(bmp.bounds(), color<px_t>::white);

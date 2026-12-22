@@ -124,7 +124,8 @@ class vector_font final : public font {
     void depth(font_bit_depth value) { m_depth = value; }
     /// @brief Gives render() memory to work in, so it reads each outline once.
     /// Without it, it uses GFX_DRAW_CACHE_STACK_SIZE bytes of stack.
-    /// @param cache the memory (it must outlive the font; draws may use it too)
+    /// @param cache the memory (it must outlive the font). Its own: not one
+    ///   that's passed to draws, which can be using it when they need a glyph
     void scratch(draw_cache& cache) { m_scratch = &cache; }
     /// @brief The size at which an em is so many pixels: CSS's font-size.
     /// @param pixels the pixels per em
@@ -201,7 +202,10 @@ class glyph_edges final {
 ///   draw::copy(dst, spoint16(0, 0), photo, copy_mode::blend, draw::clip_to(text_edges(bounds, info, layout)));
 ///
 /// Each walk lays the text out again: a layout with a text_layout_cache
-/// helps, and so does flattening.
+/// helps, and so does flattening. Text streams, but the rasterizer adds up
+/// coverage in the draw's cache, and one that can grow asks for enough to do
+/// the whole shape at once: hundreds of kilobytes for a paragraph. On a small
+/// heap give the cache a limit (32 KB does well), and it's drawn in bands.
 class text_edges final {
     text_info m_info;
     const text_layout* m_layout;

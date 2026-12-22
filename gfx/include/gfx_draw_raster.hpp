@@ -1429,16 +1429,19 @@ inline gfx_result raster_rasterize_core(const raster_source_ref& source, const s
         if constexpr (sizeof(size_t) < sizeof(uint32_t)) {
             if (want > 0xFFFFu) w = size_t(0xFFFFu);  // 16-bit size_t (AVR)
         }
-        const size_t had = cache->size();
+        const size_t had = bytes;
         (void)cache->reserve(w);
+        // its memory may have moved, or be gone, even when it couldn't grow
+        mem = stack;
+        bytes = sizeof(stack);
         if (cache->size() > bytes) {
             mem = cache->data();
             bytes = cache->size();
-            if (bytes > had) {
-                // more memory now: the edge list may fit
-                r = raster_run_edges_core(source, area, rule, mem, bytes, renderer, &er);
-                if (er == raster_edges_result::done) return r;
-            }
+        }
+        if (bytes > had) {
+            // more memory now: the edge list may fit
+            r = raster_run_edges_core(source, area, rule, mem, bytes, renderer, &er);
+            if (er == raster_edges_result::done) return r;
         }
     }
     // bands of dense rows when they're as tall as the cells' (the cells'
