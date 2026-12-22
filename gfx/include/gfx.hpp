@@ -34,4 +34,9 @@
 #include "gfx_vector_font.hpp"
 #include "gfx_ttf_font.hpp"
 #include "gfx_draw_text.hpp"
+#include "gfx_image.hpp"
+#include "gfx_png_image.hpp"
+#include "gfx_jpg_image.hpp"
+#include "gfx_auto_image.hpp"
+#include "gfx_draw_image.hpp"
 #endif

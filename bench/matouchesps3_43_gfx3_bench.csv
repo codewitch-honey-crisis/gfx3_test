@@ -1,234 +1,279 @@
-bench,lib,target,group,case,variant,ns_per_call,calls
-bench,gfx3,esp32s3@240MHz,sram,bitmap fill 320x48,,64921.3,10235
-bench,gfx3,esp32s3@240MHz,sram,point x1000,,230463.8,2555
-bench,gfx3,esp32s3@240MHz,sram,line vertical 40,,3041.9,184315
-bench,gfx3,esp32s3@240MHz,sram,line diagonal 300x40,,49397.2,10235
-bench,gfx3,esp32s3@240MHz,sram,rectangle 200x40,,8261.4,61435
-bench,gfx3,esp32s3@240MHz,sram,filled rectangle 200x40,,38606.1,20475
-bench,gfx3,esp32s3@240MHz,sram,filled rectangle 200x40 alpha,,689521.6,1275
-bench,gfx3,esp32s3@240MHz,sram,ellipse 120x40,,67421.6,10235
-bench,gfx3,esp32s3@240MHz,sram,filled ellipse 120x40,,61094.3,10235
-bench,gfx3,esp32s3@240MHz,sram,filled ellipse 120x40 alpha,,369761.3,2555
-bench,gfx3,esp32s3@240MHz,sram,rounded rectangle 200x40 r20x4,,20621.5,40955
-bench,gfx3,esp32s3@240MHz,sram,filled rounded rect 200x40 r20x4,,61990.7,10235
-bench,gfx3,esp32s3@240MHz,sram,arc quarter 60x20,,31902.8,20475
-bench,gfx3,esp32s3@240MHz,sram,filled arc quarter 60x20,,30104.5,20475
-bench,gfx3,esp32s3@240MHz,sram,polygon star 10pt small,,45390.0,20475
-bench,gfx3,esp32s3@240MHz,sram,filled polygon star 10pt small evenodd,,121080.2,5115
-bench,gfx3,esp32s3@240MHz,sram,aa line w1 300x40,aa,832173.2,635
-bench,gfx3,esp32s3@240MHz,sram,aa line w1 300x40,aa+cache,466537.3,1275
-bench,gfx3,esp32s3@240MHz,sram,aa line w3 short 20x6,aa,108785.9,5115
-bench,gfx3,esp32s3@240MHz,sram,aa line w3 short 20x6,aa+cache,108729.2,5115
-bench,gfx3,esp32s3@240MHz,sram,aa polyline 32pt w3 round,aa,21857000.0,35
-bench,gfx3,esp32s3@240MHz,sram,aa polyline 32pt w3 round,aa+cache,3351096.8,155
-bench,gfx3,esp32s3@240MHz,sram,aa polygon star small w2 miter,aa,1213598.4,635
-bench,gfx3,esp32s3@240MHz,sram,aa polygon star small w2 miter,aa+cache,530066.7,1275
-bench,gfx3,esp32s3@240MHz,sram,aa rrect stroke 200x40 r12 w3,aa,757670.6,1275
-bench,gfx3,esp32s3@240MHz,sram,aa rrect stroke 200x40 r12 w3,aa+cache,419552.9,1275
-bench,gfx3,esp32s3@240MHz,sram,aa arc 270deg r20 w4,aa,1193070.9,635
-bench,gfx3,esp32s3@240MHz,sram,aa arc 270deg r20 w4,aa+cache,438717.6,1275
-bench,gfx3,esp32s3@240MHz,sram,aa filled circle r8,aa,119903.2,5115
-bench,gfx3,esp32s3@240MHz,sram,aa filled circle r8,aa+cache,121918.9,5115
-bench,gfx3,esp32s3@240MHz,sram,aa filled rrect 200x40 r12,aa,298338.6,2555
-bench,gfx3,esp32s3@240MHz,sram,aa filled rrect 200x40 r12,aa+cache,282530.3,2555
-bench,gfx3,esp32s3@240MHz,sram,ega 4bpp point x1000,,3578806.5,155
-bench,gfx3,esp32s3@240MHz,sram,ega 4bpp ellipse 120x40,,148909.1,5115
-bench,gfx3,esp32s3@240MHz,sram,ega 4bpp filled ellipse 120x40,,179253.2,5115
-bench,gfx3,esp32s3@240MHz,sram,1bpp point x1000,,213512.7,2555
-bench,gfx3,esp32s3@240MHz,sram,copy 565 to 565 64x40,,22447.1,40955
-bench,gfx3,esp32s3@240MHz,sram,copy 888 to 565 64x40,,279739.7,2555
-bench,gfx3,esp32s3@240MHz,sram,copy rgba8888 to 565 64x40 alpha,,468207.8,1275
-bench,gfx3,esp32s3@240MHz,sram,copy scroll 300x40 within,,71669.3,10235
-bench,gfx3,esp32s3@240MHz,sram,text fon label,,306739.7,2555
-bench,gfx3,esp32s3@240MHz,sram,text fon label,cached,227749.5,2555
-bench,gfx3,esp32s3@240MHz,sram,text vlw label,,640560.8,1275
-bench,gfx3,esp32s3@240MHz,sram,text vlw label,cached,287064.6,2555
-bench,gfx3,esp32s3@240MHz,sram,text fon 3 lines,,2434222.2,315
-bench,gfx3,esp32s3@240MHz,sram,text fon 3 lines,cached,1810682.5,315
-bench,gfx3,esp32s3@240MHz,sram,text vlw 3 lines,,5445322.6,155
-bench,gfx3,esp32s3@240MHz,sram,text vlw 3 lines,cached,2151476.2,315
-bench,gfx3,esp32s3@240MHz,sram,text ttf label,,6174322.6,155
-bench,gfx3,esp32s3@240MHz,sram,text ttf label,cached,315084.1,2555
-bench,gfx3,esp32s3@240MHz,draw,point x1000,,234655.6,2555
-bench,gfx3,esp32s3@240MHz,draw,line horizontal 300,,2023.0,266235
-bench,gfx3,esp32s3@240MHz,draw,line vertical 220,,13600.0,40955
-bench,gfx3,esp32s3@240MHz,draw,line diagonal 290x190,,120002.9,5115
-bench,gfx3,esp32s3@240MHz,draw,line short 20x6,,6091.6,102395
-bench,gfx3,esp32s3@240MHz,draw,line mostly offscreen,,133618.8,5115
-bench,gfx3,esp32s3@240MHz,draw,rectangle 200x150,,21169.2,40955
-bench,gfx3,esp32s3@240MHz,draw,filled rectangle 200x150,,142707.7,5115
-bench,gfx3,esp32s3@240MHz,draw,filled rectangle 4x4 (per-call cost),,1240.3,409595
-bench,gfx3,esp32s3@240MHz,draw,filled rectangle 320x240,,322387.5,2555
-bench,gfx3,esp32s3@240MHz,draw,filled rectangle 200x150 alpha,,2584206.3,315
-bench,gfx3,esp32s3@240MHz,draw,ellipse 200x150,,230424.7,2555
-bench,gfx3,esp32s3@240MHz,draw,filled ellipse 200x150,,257348.3,2555
-bench,gfx3,esp32s3@240MHz,draw,filled ellipse 16x16,,17414.4,40955
-bench,gfx3,esp32s3@240MHz,draw,filled ellipse 200x150 clipped,,114078.2,5115
-bench,gfx3,esp32s3@240MHz,draw,filled ellipse 200x150 alpha,,2163158.7,315
-bench,gfx3,esp32s3@240MHz,draw,rounded rectangle 200x150 r24x18,,69743.0,10235
-bench,gfx3,esp32s3@240MHz,draw,filled rounded rect 200x150 r24x18,,231215.3,2555
-bench,gfx3,esp32s3@240MHz,draw,arc quarter 100x75,,101220.9,5115
-bench,gfx3,esp32s3@240MHz,draw,filled arc quarter 100x75,,111017.6,5115
-bench,gfx3,esp32s3@240MHz,draw,polygon star 10pt,,213277.9,2555
-bench,gfx3,esp32s3@240MHz,draw,filled polygon star 10pt evenodd,,644564.7,1275
-bench,gfx3,esp32s3@240MHz,draw,copy 565 to 565 64x40,,22443.2,40955
-bench,gfx3,esp32s3@240MHz,draw,copy 888 to 565 64x40,,279739.7,2555
-bench,gfx3,esp32s3@240MHz,draw,copy rgba8888 to 565 64x40 alpha,,468207.8,1275
-bench,gfx3,esp32s3@240MHz,draw,copy scroll 300x200 within,,351653.6,2555
-bench,gfx3,esp32s3@240MHz,pixel,convert rgb888 to rgb565 x1024,,90058.1,10235
-bench,gfx3,esp32s3@240MHz,pixel,convert rgba8888 over rgb565 x1024,,315855.2,2555
-bench,gfx3,esp32s3@240MHz,pixel,bitmap fill 320x240,,322052.8,2555
-bench,gfx3,esp32s3@240MHz,pixel,bitmap clear 320x240,,252244.6,2555
-bench,gfx3,esp32s3@240MHz,text,text fon label,,306610.6,2555
-bench,gfx3,esp32s3@240MHz,text,text fon label,cached,227794.5,2555
-bench,gfx3,esp32s3@240MHz,text,text vlw label,,640572.5,1275
-bench,gfx3,esp32s3@240MHz,text,text vlw label,cached,286955.0,2555
-bench,gfx3,esp32s3@240MHz,text,text fon paragraph,,7427133.3,75
-bench,gfx3,esp32s3@240MHz,text,text fon paragraph,cached,5526645.2,155
-bench,gfx3,esp32s3@240MHz,text,text vlw paragraph,,16491714.3,35
-bench,gfx3,esp32s3@240MHz,text,text vlw paragraph,cached,6560451.6,155
-bench,gfx3,esp32s3@240MHz,text,text fon paragraph alpha,,10229533.3,75
-bench,gfx3,esp32s3@240MHz,text,text fon paragraph alpha,cached,8316133.3,75
-bench,gfx3,esp32s3@240MHz,text,text vlw paragraph alpha,,17664000.0,35
-bench,gfx3,esp32s3@240MHz,text,text vlw paragraph alpha,cached,7689800.0,75
-bench,gfx3,esp32s3@240MHz,text,text vlw paragraph clipped 100x60,,10006133.3,75
-bench,gfx3,esp32s3@240MHz,text,text vlw paragraph clipped 100x60,cached,1978603.2,315
-bench,gfx3,esp32s3@240MHz,text,text ttf label,,6185258.1,155
-bench,gfx3,esp32s3@240MHz,text,text ttf label,cached,315033.3,2555
-bench,gfx3,esp32s3@240MHz,text,text otf label,,7329200.0,75
-bench,gfx3,esp32s3@240MHz,text,text otf label,cached,322450.1,2555
-bench,gfx3,esp32s3@240MHz,text,text ttf paragraph,,105968000.0,15
-bench,gfx3,esp32s3@240MHz,text,text ttf paragraph,cached,5696483.9,155
-bench,gfx3,esp32s3@240MHz,text,text otf paragraph,,155240333.3,15
-bench,gfx3,esp32s3@240MHz,text,text otf paragraph,cached,10284066.7,75
-bench,gfx3,esp32s3@240MHz,gfx3,text ttf outlines,,116671333.3,15
-bench,gfx3,esp32s3@240MHz,gfx3,text ttf outlines,cached,94033333.3,15
-bench,gfx3,esp32s3@240MHz,gfx3,text ttf outlines rotated 10deg,cached,126494333.3,15
-bench,gfx3,esp32s3@240MHz,gfx3,text ttf text_edges,cached,230815000.0,15
-bench,gfx3,esp32s3@240MHz,gfx3,text ttf text_edges flattened,cached,79138000.0,15
-bench,gfx3,esp32s3@240MHz,gfx3,text fon paragraph no wrap,,6197483.9,155
-bench,gfx3,esp32s3@240MHz,gfx3,text fon paragraph no wrap,cached,4999580.6,155
-bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped at words,,16968714.3,35
-bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped at words,cached,6614064.5,91
-bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped centered,,21807428.6,35
-bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped centered,cached,7162666.7,75
-bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped r90,,17783142.9,35
-bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped r90,cached,5859161.3,155
-bench,gfx3,esp32s3@240MHz,gfx3,text fon resized 13 to 18,,108447666.7,15
-bench,gfx3,esp32s3@240MHz,gfx3,text fon resized 13 to 18,cached,10739266.7,75
-bench,gfx3,esp32s3@240MHz,gfx3,text vlw resized 16 to 12,,41757000.0,15
-bench,gfx3,esp32s3@240MHz,gfx3,text vlw resized 16 to 12,cached,5810096.8,155
-bench,gfx3,esp32s3@240MHz,gfx3,text vlw gradient,,41037333.3,15
-bench,gfx3,esp32s3@240MHz,gfx3,text vlw gradient,cached,46589000.0,15
-bench,gfx3,esp32s3@240MHz,gfx3,arc 270deg 200x150,,234461.8,2555
-bench,gfx3,esp32s3@240MHz,gfx3,filled arc 270deg 200x150,,249187.9,2555
-bench,gfx3,esp32s3@240MHz,gfx3,filled arc 30deg 200x150,,121350.9,5115
-bench,gfx3,esp32s3@240MHz,gfx3,polyline zigzag 32pt,,664572.5,1275
-bench,gfx3,esp32s3@240MHz,gfx3,polygon star 10pt alpha,,424011.8,1275
-bench,gfx3,esp32s3@240MHz,gfx3,filled polygon star 10pt nonzero,,640498.0,1275
-bench,gfx3,esp32s3@240MHz,aa,filled rrect 24x24 r6,aa,135681.3,5115
-bench,gfx3,esp32s3@240MHz,aa,filled rrect 24x24 r6,aa+cache,135651.0,5115
-bench,gfx3,esp32s3@240MHz,aa,filled rrect 200x150 r24,aa,1147078.7,635
-bench,gfx3,esp32s3@240MHz,aa,filled rrect 200x150 r24,aa+cache,848629.9,635
-bench,gfx3,esp32s3@240MHz,aa,filled circle r8,aa,119838.7,5115
-bench,gfx3,esp32s3@240MHz,aa,filled circle r8,aa+cache,119815.2,5115
-bench,gfx3,esp32s3@240MHz,aa,filled circle r100,aa,2971349.2,315
-bench,gfx3,esp32s3@240MHz,aa,filled circle r100,aa+cache,1532661.4,635
-bench,gfx3,esp32s3@240MHz,aa,filled arc 270deg r60,aa,1654047.6,315
-bench,gfx3,esp32s3@240MHz,aa,filled arc 270deg r60,aa+cache,796598.4,635
-bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt,aa,1984254.0,315
-bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt,aa+cache,1560960.6,635
-bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt evenodd,aa,2013031.7,315
-bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt evenodd,aa+cache,1608539.7,315
-bench,gfx3,esp32s3@240MHz,aa,line w1 290x190,aa,1306000.0,635
-bench,gfx3,esp32s3@240MHz,aa,line w1 290x190,aa+cache,1091748.0,635
-bench,gfx3,esp32s3@240MHz,aa,line w5 290x190,aa,1635809.5,315
-bench,gfx3,esp32s3@240MHz,aa,line w5 290x190,aa+cache,1482952.8,635
-bench,gfx3,esp32s3@240MHz,aa,line w3 short 20x6,aa,124281.5,5115
-bench,gfx3,esp32s3@240MHz,aa,line w3 short 20x6,aa+cache,139832.8,5115
-bench,gfx3,esp32s3@240MHz,aa,polyline 32pt w3 round,aa,53221333.3,15
-bench,gfx3,esp32s3@240MHz,aa,polyline 32pt w3 round,aa+cache,9086733.3,75
-bench,gfx3,esp32s3@240MHz,aa,graph 101pt w4 bevel alpha,aa,15513142.9,35
-bench,gfx3,esp32s3@240MHz,aa,graph 101pt w4 bevel alpha,aa+cache,2944015.9,315
-bench,gfx3,esp32s3@240MHz,aa,graph tail 5pt clipped,aa,141954.1,5115
-bench,gfx3,esp32s3@240MHz,aa,graph tail 5pt clipped,aa+cache,143062.6,5115
-bench,gfx3,esp32s3@240MHz,aa,polygon star w2 miter,aa,5177483.9,155
-bench,gfx3,esp32s3@240MHz,aa,polygon star w2 miter,aa+cache,2186381.0,315
-bench,gfx3,esp32s3@240MHz,aa,rrect stroke 200x150 r24 w3,aa,2999920.6,315
-bench,gfx3,esp32s3@240MHz,aa,rrect stroke 200x150 r24 w3,aa+cache,1198677.2,635
-bench,gfx3,esp32s3@240MHz,aa,arc 270deg r60 w4,aa,4574516.1,155
-bench,gfx3,esp32s3@240MHz,aa,arc 270deg r60 w4,aa+cache,1077566.9,635
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 linear,aa,22010857.1,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 linear,aa+cache,12399200.0,75
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 radial,aa,30081857.1,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 radial,aa+cache,21353571.4,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture,aa,15603857.1,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture,aa+cache,15290714.3,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 radial focal,aa,40447333.3,15
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 radial focal,aa+cache,31297000.0,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 conic,aa,28222714.3,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 conic,aa+cache,19038142.9,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture rotated 30deg bilinear,aa,76531666.7,15
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture rotated 30deg bilinear,aa+cache,76292333.3,15
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture rotated 30deg nearest,aa,17276571.4,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture rotated 30deg nearest,aa+cache,16958571.4,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 linear repeat 5 stops,aa,23218571.4,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 linear repeat 5 stops,aa+cache,13154400.0,75
-bench,gfx3,esp32s3@240MHz,aa,paint circle r100 linear alpha,aa,28743142.9,35
-bench,gfx3,esp32s3@240MHz,aa,paint circle r100 linear alpha,aa+cache,16812000.0,35
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 24x24 linear,aa,790252.0,635
-bench,gfx3,esp32s3@240MHz,aa,paint rrect 24x24 linear,aa+cache,636486.3,1275
-bench,gfx3,esp32s3@240MHz,aa,paint stroke rrect 200x150 w8 linear,aa,7904800.0,75
-bench,gfx3,esp32s3@240MHz,aa,paint stroke rrect 200x150 w8 linear,aa+cache,4427290.3,155
-bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 nearest,aa,15268714.3,35
-bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 nearest,aa+cache,15416571.4,35
-bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 bicubic,aa,221790333.3,15
-bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 bicubic,aa+cache,221947333.3,15
-bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 bilinear,aa,67559000.0,15
-bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 bilinear,aa+cache,67707666.7,15
-bench,gfx3,esp32s3@240MHz,aa,stroke circle r100 w3,aa,7453000.0,75
-bench,gfx3,esp32s3@240MHz,aa,stroke circle r100 w3,aa+cache,1999190.5,315
-bench,gfx3,esp32s3@240MHz,aa,stroke polyline 32pt w3 dashed 8 4,aa,284800333.3,15
-bench,gfx3,esp32s3@240MHz,aa,stroke polyline 32pt w3 dashed 8 4,aa+cache,22845714.3,35
-bench,gfx3,esp32s3@240MHz,aa,stroke path heart 2 cubics w3,aa,8618733.3,75
-bench,gfx3,esp32s3@240MHz,aa,stroke path heart 2 cubics w3,aa+cache,2363873.0,315
-bench,gfx3,esp32s3@240MHz,aa,filled path heart 2 cubics,aa,4010935.5,155
-bench,gfx3,esp32s3@240MHz,aa,filled path heart 2 cubics,aa+cache,1277456.7,635
-bench,gfx3,esp32s3@240MHz,aa,filled path circle r100 2 arcs,aa,3462000.0,155
-bench,gfx3,esp32s3@240MHz,aa,filled path circle r100 2 arcs,aa+cache,1838761.9,315
-bench,gfx3,esp32s3@240MHz,aa,filled path cloud 7 quads,aa,1735936.5,315
-bench,gfx3,esp32s3@240MHz,aa,filled path cloud 7 quads,aa+cache,947472.4,635
-bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt alpha,aa+cache,2784444.4,315
-bench,gfx3,esp32s3@240MHz,aa,filled circle r100 alpha,aa+cache,4088838.7,155
-bench,gfx3,esp32s3@240MHz,aa,filled path heart 2 cubics geometryr,aa+cache,1295874.0,635
-bench,gfx3,esp32s3@240MHz,aa,filled path circle r100 2 arcs prerecorded,aa+cache,1591396.8,315
-bench,gfx3,esp32s3@240MHz,aa,filled circle r100 clipped to rrect,aa+cache,1151740.2,635
-bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt rotated 30deg,aa+cache,1660920.6,315
-bench,gfx3,esp32s3@240MHz,aa,filled rrect 200x150 r24 rotated 30deg,aa+cache,1713714.3,315
-bench,gfx3,esp32s3@240MHz,aa,filled rrect 200x150 r24 rotated 30.5deg matrixr,aa+cache,1695206.3,315
-bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt clipped to circle,aa+cache,1222464.6,635
-bench,gfx3,esp32s3@240MHz,gfx3,surface filled ellipse 200x150,,292955.0,2555
-bench,gfx3,esp32s3@240MHz,gfx3,math isqrt x1024,,725431.4,1275
-bench,gfx3,esp32s3@240MHz,gfx3,math fx_mul 16.16 x1024,,150158.4,5115
-bench,gfx3,esp32s3@240MHz,gfx3,math fx_div 16.16 x1024,,588800.0,1275
-bench,gfx3,esp32s3@240MHz,gfx3,math trunc_div int64 fits32 x1024,,72928.2,10235
-bench,gfx3,esp32s3@240MHz,gfx3,math trunc_div int64 wide x1024,,718984.3,1275
-bench,gfx3,esp32s3@240MHz,gfx3,math sin_deg x1024,,129152.5,5115
-bench,gfx3,esp32s3@240MHz,fmt,1bpp filled rectangle 200x150,,64590.1,10235
-bench,gfx3,esp32s3@240MHz,fmt,1bpp filled ellipse 200x150,,228092.0,2555
-bench,gfx3,esp32s3@240MHz,fmt,1bpp text fon paragraph,,9589733.3,75
-bench,gfx3,esp32s3@240MHz,fmt,1bpp line diagonal 290x190,,163126.1,5115
-bench,gfx3,esp32s3@240MHz,fmt,rgb888 filled rectangle 200x150,,338593.0,2555
-bench,gfx3,esp32s3@240MHz,fmt,rgb888 filled ellipse 200x150,,459619.6,1275
-bench,gfx3,esp32s3@240MHz,gfx3,ega 4bpp filled ellipse 200x150,,885126.0,635
-bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to ega floyd-steinberg,,52582666.7,15
-bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to ega nearest,,40979333.3,15
-bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to ega bayer,,99946000.0,15
-bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to 1bpp floyd-steinberg,,21225428.6,35
-bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to 1bpp bayer,,19128571.4,35
-bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to rgb565 bayer,,14753285.7,35
-bench,gfx3,esp32s3@240MHz,dither,linear rrect 200x150 rgb565 plain,,12391400.0,75
-bench,gfx3,esp32s3@240MHz,dither,linear rrect 200x150 rgb565 bayer,,18468571.4,35
-bench,gfx3,esp32s3@240MHz,dither,linear rrect 200x150 1bpp bayer,,25234142.9,35
-bench,gfx3,esp32s3@240MHz,dither,linear rrect 200x150 ega bayer,,54214333.3,15
-bench,gfx3,esp32s3@240MHz,dither,color rrect 200x150 ega bayer,,22896857.1,35
+bench,lib,target,group,case,variant,ns_per_call,calls,ram,stack
+bench,gfx3,esp32s3@240MHz,sram,bitmap fill 320x48,,64921.3,10235,0,0
+bench,gfx3,esp32s3@240MHz,sram,point x1000,,230467.7,2555,0,0
+bench,gfx3,esp32s3@240MHz,sram,line vertical 40,,3041.9,184315,0,39
+bench,gfx3,esp32s3@240MHz,sram,line diagonal 300x40,,49397.7,10235,0,39
+bench,gfx3,esp32s3@240MHz,sram,rectangle 200x40,,8261.6,61435,0,39
+bench,gfx3,esp32s3@240MHz,sram,filled rectangle 200x40,,38606.3,20475,0,51
+bench,gfx3,esp32s3@240MHz,sram,filled rectangle 200x40 alpha,,689525.5,1275,0,271
+bench,gfx3,esp32s3@240MHz,sram,ellipse 120x40,,67422.6,10235,0,72
+bench,gfx3,esp32s3@240MHz,sram,filled ellipse 120x40,,61094.3,10235,0,151
+bench,gfx3,esp32s3@240MHz,sram,filled ellipse 120x40 alpha,,369763.2,2555,0,383
+bench,gfx3,esp32s3@240MHz,sram,rounded rectangle 200x40 r20x4,,20621.3,40955,0,167
+bench,gfx3,esp32s3@240MHz,sram,filled rounded rect 200x40 r20x4,,61992.7,10235,0,167
+bench,gfx3,esp32s3@240MHz,sram,arc quarter 60x20,,32029.1,20475,0,359
+bench,gfx3,esp32s3@240MHz,sram,filled arc quarter 60x20,,30230.3,20475,0,359
+bench,gfx3,esp32s3@240MHz,sram,polygon star 10pt small,,45390.7,20475,0,103
+bench,gfx3,esp32s3@240MHz,sram,filled polygon star 10pt small evenodd,,123513.2,5115,0,223
+bench,gfx3,esp32s3@240MHz,sram,aa line w1 300x40,aa,865984.3,635,0,1599
+bench,gfx3,esp32s3@240MHz,sram,aa line w1 300x40,aa+cache,467337.3,1275,8192,1499
+bench,gfx3,esp32s3@240MHz,sram,aa line w3 short 20x6,aa,98475.1,5115,0,1631
+bench,gfx3,esp32s3@240MHz,sram,aa line w3 short 20x6,aa+cache,98404.7,5115,512,1631
+bench,gfx3,esp32s3@240MHz,sram,aa polyline 32pt w3 round,aa,21841428.6,35,0,1855
+bench,gfx3,esp32s3@240MHz,sram,aa polyline 32pt w3 round,aa+cache,3366354.8,155,8192,1743
+bench,gfx3,esp32s3@240MHz,sram,aa polygon star small w2 miter,aa,1169063.0,635,0,1775
+bench,gfx3,esp32s3@240MHz,sram,aa polygon star small w2 miter,aa+cache,491431.4,1275,8192,1667
+bench,gfx3,esp32s3@240MHz,sram,aa rrect stroke 200x40 r12 w3,aa,729180.4,1275,0,1871
+bench,gfx3,esp32s3@240MHz,sram,aa rrect stroke 200x40 r12 w3,aa+cache,389340.5,2555,8192,1803
+bench,gfx3,esp32s3@240MHz,sram,aa arc 270deg r20 w4,aa,1114110.2,635,0,1871
+bench,gfx3,esp32s3@240MHz,sram,aa arc 270deg r20 w4,aa+cache,411074.5,1275,8192,1771
+bench,gfx3,esp32s3@240MHz,sram,aa filled circle r8,aa,129056.7,5115,0,1415
+bench,gfx3,esp32s3@240MHz,sram,aa filled circle r8,aa+cache,128983.4,5115,512,1415
+bench,gfx3,esp32s3@240MHz,sram,aa filled rrect 200x40 r12,aa,303718.2,2555,0,1551
+bench,gfx3,esp32s3@240MHz,sram,aa filled rrect 200x40 r12,aa+cache,278542.1,2555,6640,1511
+bench,gfx3,esp32s3@240MHz,sram,aa shadow rrect 120x24 r6 b8,aa,2121523.8,315,0,1743
+bench,gfx3,esp32s3@240MHz,sram,aa shadow rrect 120x24 r6 b8,aa+cache,1436433.1,635,744,1583
+bench,gfx3,esp32s3@240MHz,sram,aa shadow inset rrect 120x40 r6 b8,aa,1930000.0,315,0,3039
+bench,gfx3,esp32s3@240MHz,sram,aa shadow inset rrect 120x40 r6 b8,aa+cache,1519669.3,635,6528,2943
+bench,gfx3,esp32s3@240MHz,sram,ega 4bpp point x1000,,4380354.8,155,0,64
+bench,gfx3,esp32s3@240MHz,sram,ega 4bpp ellipse 120x40,,148915.0,5115,0,203
+bench,gfx3,esp32s3@240MHz,sram,ega 4bpp filled ellipse 120x40,,179255.1,5115,0,203
+bench,gfx3,esp32s3@240MHz,sram,1bpp point x1000,,305718.2,2555,0,0
+bench,gfx3,esp32s3@240MHz,sram,copy 565 to 565 64x40,,22932.5,40955,0,0
+bench,gfx3,esp32s3@240MHz,sram,copy 888 to 565 64x40,,279776.9,2555,0,0
+bench,gfx3,esp32s3@240MHz,sram,copy rgba8888 to 565 64x40 alpha,,468251.0,1275,0,223
+bench,gfx3,esp32s3@240MHz,sram,copy scroll 300x40 within,,72163.2,10235,0,0
+bench,gfx3,esp32s3@240MHz,sram,text fon label,,306773.0,2555,0,1187
+bench,gfx3,esp32s3@240MHz,sram,text fon label,cached,227913.9,2555,6985,1823
+bench,gfx3,esp32s3@240MHz,sram,text vlw label,,640807.8,1275,0,1064
+bench,gfx3,esp32s3@240MHz,sram,text vlw label,cached,287229.0,2555,7731,1539
+bench,gfx3,esp32s3@240MHz,sram,text fon 3 lines,,2433603.2,315,0,1311
+bench,gfx3,esp32s3@240MHz,sram,text fon 3 lines,cached,1810841.3,315,7840,1619
+bench,gfx3,esp32s3@240MHz,sram,text vlw 3 lines,,5448322.6,155,0,1343
+bench,gfx3,esp32s3@240MHz,sram,text vlw 3 lines,cached,2152714.3,315,10010,1539
+bench,gfx3,esp32s3@240MHz,sram,text ttf label,,5996645.2,155,0,3359
+bench,gfx3,esp32s3@240MHz,sram,text ttf label,cached,315078.3,2555,7830,3919
+bench,gfx3,esp32s3@240MHz,draw,point x1000,,234665.4,2555,0,0
+bench,gfx3,esp32s3@240MHz,draw,line horizontal 300,,2023.0,266235,0,39
+bench,gfx3,esp32s3@240MHz,draw,line vertical 220,,13600.2,40955,0,39
+bench,gfx3,esp32s3@240MHz,draw,line diagonal 290x190,,120002.9,5115,0,39
+bench,gfx3,esp32s3@240MHz,draw,line short 20x6,,6091.7,102395,0,0
+bench,gfx3,esp32s3@240MHz,draw,line mostly offscreen,,133619.7,5115,0,39
+bench,gfx3,esp32s3@240MHz,draw,rectangle 200x150,,21169.5,40955,0,0
+bench,gfx3,esp32s3@240MHz,draw,filled rectangle 200x150,,142708.7,5115,0,51
+bench,gfx3,esp32s3@240MHz,draw,filled rectangle 4x4 (per-call cost),,1240.3,409595,0,0
+bench,gfx3,esp32s3@240MHz,draw,filled rectangle 320x240,,322387.5,2555,0,51
+bench,gfx3,esp32s3@240MHz,draw,filled rectangle 200x150 alpha,,2584222.2,315,0,271
+bench,gfx3,esp32s3@240MHz,draw,ellipse 200x150,,230426.6,2555,0,151
+bench,gfx3,esp32s3@240MHz,draw,filled ellipse 200x150,,257354.2,2555,0,151
+bench,gfx3,esp32s3@240MHz,draw,filled ellipse 16x16,,17414.2,40955,0,151
+bench,gfx3,esp32s3@240MHz,draw,filled ellipse 200x150 clipped,,114080.2,5115,0,103
+bench,gfx3,esp32s3@240MHz,draw,filled ellipse 200x150 alpha,,2163174.6,315,0,304
+bench,gfx3,esp32s3@240MHz,draw,rounded rectangle 200x150 r24x18,,69743.5,10235,0,88
+bench,gfx3,esp32s3@240MHz,draw,filled rounded rect 200x150 r24x18,,231217.2,2555,0,88
+bench,gfx3,esp32s3@240MHz,draw,arc quarter 100x75,,101349.0,5115,0,359
+bench,gfx3,esp32s3@240MHz,draw,filled arc quarter 100x75,,111143.7,5115,0,280
+bench,gfx3,esp32s3@240MHz,draw,polygon star 10pt,,213275.9,2555,0,24
+bench,gfx3,esp32s3@240MHz,draw,filled polygon star 10pt evenodd,,656058.8,1275,0,367
+bench,gfx3,esp32s3@240MHz,draw,copy 565 to 565 64x40,,22932.9,40955,0,79
+bench,gfx3,esp32s3@240MHz,draw,copy 888 to 565 64x40,,279778.9,2555,0,0
+bench,gfx3,esp32s3@240MHz,draw,copy rgba8888 to 565 64x40 alpha,,468254.9,1275,0,223
+bench,gfx3,esp32s3@240MHz,draw,copy scroll 300x200 within,,353526.4,2555,0,0
+bench,gfx3,esp32s3@240MHz,pixel,convert rgb888 to rgb565 x1024,,90074.3,10235,0,0
+bench,gfx3,esp32s3@240MHz,pixel,convert rgba8888 over rgb565 x1024,,363005.9,2555,0,0
+bench,gfx3,esp32s3@240MHz,pixel,bitmap fill 320x240,,322047.0,2555,0,0
+bench,gfx3,esp32s3@240MHz,pixel,bitmap clear 320x240,,256252.4,2555,0,0
+bench,gfx3,esp32s3@240MHz,text,text fon label,,306790.6,2555,0,1187
+bench,gfx3,esp32s3@240MHz,text,text fon label,cached,227970.6,2555,6985,1743
+bench,gfx3,esp32s3@240MHz,text,text vlw label,,640776.5,1275,0,1199
+bench,gfx3,esp32s3@240MHz,text,text vlw label,cached,287135.0,2555,7731,1539
+bench,gfx3,esp32s3@240MHz,text,text fon paragraph,,7427066.7,75,0,1152
+bench,gfx3,esp32s3@240MHz,text,text fon paragraph,cached,5526838.7,155,9010,1619
+bench,gfx3,esp32s3@240MHz,text,text vlw paragraph,,16516000.0,35,0,1264
+bench,gfx3,esp32s3@240MHz,text,text vlw paragraph,cached,6567387.1,155,13041,1539
+bench,gfx3,esp32s3@240MHz,text,text fon paragraph alpha,,10236600.0,75,0,1471
+bench,gfx3,esp32s3@240MHz,text,text fon paragraph alpha,cached,8317866.7,75,9010,1743
+bench,gfx3,esp32s3@240MHz,text,text vlw paragraph alpha,,17707714.3,35,0,1455
+bench,gfx3,esp32s3@240MHz,text,text vlw paragraph alpha,cached,7720333.3,75,13041,1635
+bench,gfx3,esp32s3@240MHz,text,text vlw paragraph clipped 100x60,,10008733.3,75,0,1199
+bench,gfx3,esp32s3@240MHz,text,text vlw paragraph clipped 100x60,cached,1979063.5,315,9611,1539
+bench,gfx3,esp32s3@240MHz,text,text ttf label,,5999387.1,155,0,3359
+bench,gfx3,esp32s3@240MHz,text,text ttf label,cached,315050.9,2555,7830,3791
+bench,gfx3,esp32s3@240MHz,text,text otf label,,7663533.3,75,0,2895
+bench,gfx3,esp32s3@240MHz,text,text otf label,cached,322426.6,2555,12914,3375
+bench,gfx3,esp32s3@240MHz,text,text ttf paragraph,,104319000.0,15,0,3359
+bench,gfx3,esp32s3@240MHz,text,text ttf paragraph,cached,5699967.7,155,13377,3791
+bench,gfx3,esp32s3@240MHz,text,text otf paragraph,,160302666.7,15,0,2943
+bench,gfx3,esp32s3@240MHz,text,text otf paragraph,cached,10290466.7,75,18442,3375
+bench,gfx3,esp32s3@240MHz,gfx3,text ttf outlines,,116630000.0,15,0,3231
+bench,gfx3,esp32s3@240MHz,gfx3,text ttf outlines,cached,81021333.3,15,1044,2863
+bench,gfx3,esp32s3@240MHz,gfx3,text ttf outlines rotated 10deg,cached,125302666.7,15,1184,3123
+bench,gfx3,esp32s3@240MHz,gfx3,text ttf text_edges,cached,231612333.3,15,32768,3103
+bench,gfx3,esp32s3@240MHz,gfx3,text ttf text_edges flattened,cached,78681333.3,15,32768,1471
+bench,gfx3,esp32s3@240MHz,gfx3,text fon paragraph no wrap,,6197516.1,155,0,1168
+bench,gfx3,esp32s3@240MHz,gfx3,text fon paragraph no wrap,cached,4999516.1,155,9010,1635
+bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped at words,,16987857.1,35,0,1359
+bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped at words,cached,6620838.7,91,13041,1759
+bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped centered,,21827428.6,35,0,1359
+bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped centered,cached,7174533.3,75,13041,1743
+bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped r90,,17796142.9,35,0,1359
+bench,gfx3,esp32s3@240MHz,gfx3,text vlw wrapped r90,cached,5864935.5,155,13041,1683
+bench,gfx3,esp32s3@240MHz,gfx3,text fon resized 13 to 18,,108463000.0,15,0,1359
+bench,gfx3,esp32s3@240MHz,gfx3,text fon resized 13 to 18,cached,10754266.7,75,18174,1699
+bench,gfx3,esp32s3@240MHz,gfx3,text vlw resized 16 to 12,,41773333.3,15,0,1407
+bench,gfx3,esp32s3@240MHz,gfx3,text vlw resized 16 to 12,cached,5817548.4,155,11373,1663
+bench,gfx3,esp32s3@240MHz,gfx3,text vlw gradient,,43573666.7,15,0,1935
+bench,gfx3,esp32s3@240MHz,gfx3,text vlw gradient,cached,46404000.0,15,13553,1935
+bench,gfx3,esp32s3@240MHz,gfx3,arc 270deg 200x150,,234671.2,2555,0,280
+bench,gfx3,esp32s3@240MHz,gfx3,filled arc 270deg 200x150,,249387.5,2555,0,359
+bench,gfx3,esp32s3@240MHz,gfx3,filled arc 30deg 200x150,,145611.9,5115,0,375
+bench,gfx3,esp32s3@240MHz,gfx3,polyline zigzag 32pt,,664117.6,1275,0,335
+bench,gfx3,esp32s3@240MHz,gfx3,polygon star 10pt alpha,,424007.8,1275,0,207
+bench,gfx3,esp32s3@240MHz,gfx3,filled polygon star 10pt nonzero,,656062.7,1275,0,367
+bench,gfx3,esp32s3@240MHz,aa,filled rrect 24x24 r6,aa,137018.6,5115,0,1511
+bench,gfx3,esp32s3@240MHz,aa,filled rrect 24x24 r6,aa+cache,136942.3,5115,512,1511
+bench,gfx3,esp32s3@240MHz,aa,filled rrect 200x150 r24,aa,1164244.1,635,0,1471
+bench,gfx3,esp32s3@240MHz,aa,filled rrect 200x150 r24,aa+cache,852661.4,635,9912,1511
+bench,gfx3,esp32s3@240MHz,aa,filled circle r8,aa,129229.7,5115,0,1415
+bench,gfx3,esp32s3@240MHz,aa,filled circle r8,aa+cache,138431.1,5115,512,1519
+bench,gfx3,esp32s3@240MHz,aa,filled circle r100,aa,3020365.1,315,0,1519
+bench,gfx3,esp32s3@240MHz,aa,filled circle r100,aa+cache,1542126.0,635,11984,1423
+bench,gfx3,esp32s3@240MHz,aa,filled arc 270deg r60,aa,1676730.2,315,0,1335
+bench,gfx3,esp32s3@240MHz,aa,filled arc 270deg r60,aa+cache,790858.3,635,10512,1431
+bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt,aa,2048523.8,315,0,1519
+bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt,aa+cache,1558409.4,635,12964,1415
+bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt evenodd,aa,2077349.2,315,0,1519
+bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt evenodd,aa+cache,1599349.2,315,12964,1415
+bench,gfx3,esp32s3@240MHz,aa,line w1 290x190,aa,1362543.3,635,0,1759
+bench,gfx3,esp32s3@240MHz,aa,line w1 290x190,aa+cache,1092842.5,635,13700,1647
+bench,gfx3,esp32s3@240MHz,aa,line w5 290x190,aa,1700095.2,315,0,1759
+bench,gfx3,esp32s3@240MHz,aa,line w5 290x190,aa+cache,1482511.8,635,15488,1499
+bench,gfx3,esp32s3@240MHz,aa,line w3 short 20x6,aa,98385.1,5115,0,1631
+bench,gfx3,esp32s3@240MHz,aa,line w3 short 20x6,aa+cache,98307.9,5115,512,1631
+bench,gfx3,esp32s3@240MHz,aa,polyline 32pt w3 round,aa,53375000.0,15,0,1823
+bench,gfx3,esp32s3@240MHz,aa,polyline 32pt w3 round,aa+cache,9081333.3,75,119832,1967
+bench,gfx3,esp32s3@240MHz,aa,graph 101pt w4 bevel alpha,aa,15471428.6,35,0,1855
+bench,gfx3,esp32s3@240MHz,aa,graph 101pt w4 bevel alpha,aa+cache,2938269.8,315,102804,1695
+bench,gfx3,esp32s3@240MHz,aa,graph tail 5pt clipped,aa,145991.2,5115,0,1695
+bench,gfx3,esp32s3@240MHz,aa,graph tail 5pt clipped,aa+cache,151744.9,5115,512,1567
+bench,gfx3,esp32s3@240MHz,aa,polygon star w2 miter,aa,5165871.0,155,0,1775
+bench,gfx3,esp32s3@240MHz,aa,polygon star w2 miter,aa+cache,2167095.2,315,34680,1839
+bench,gfx3,esp32s3@240MHz,aa,rrect stroke 200x150 r24 w3,aa,3003428.6,315,0,1999
+bench,gfx3,esp32s3@240MHz,aa,rrect stroke 200x150 r24 w3,aa+cache,1166488.2,635,27440,1803
+bench,gfx3,esp32s3@240MHz,aa,arc 270deg r60 w4,aa,4460258.1,155,0,1967
+bench,gfx3,esp32s3@240MHz,aa,arc 270deg r60 w4,aa+cache,1053440.9,635,20188,1935
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 linear,aa,21617857.1,35,0,2287
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 linear,aa+cache,12811466.7,75,11448,2447
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 radial,aa,30408714.3,35,0,2303
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 radial,aa+cache,21736714.3,35,11448,2399
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture,aa,15646571.4,35,0,1983
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture,aa+cache,15350714.3,35,9912,2079
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 radial focal,aa,40490000.0,15,0,2303
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 radial focal,aa+cache,31349000.0,35,11448,2399
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 conic,aa,28245571.4,35,0,2127
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 conic,aa+cache,19094857.1,35,11448,2223
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture rotated 30deg bilinear,aa,76541000.0,15,0,2223
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture rotated 30deg bilinear,aa+cache,76307000.0,15,9912,2319
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture rotated 30deg nearest,aa,17306714.3,35,0,2111
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 texture rotated 30deg nearest,aa+cache,16989142.9,35,9912,2207
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 linear repeat 5 stops,aa,22822857.1,35,0,2351
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 200x150 linear repeat 5 stops,aa+cache,13570466.7,75,11448,2447
+bench,gfx3,esp32s3@240MHz,aa,paint circle r100 linear alpha,aa,28348285.7,35,0,2015
+bench,gfx3,esp32s3@240MHz,aa,paint circle r100 linear alpha,aa+cache,17199571.4,35,14032,2175
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 24x24 linear,aa,802133.9,635,0,2251
+bench,gfx3,esp32s3@240MHz,aa,paint rrect 24x24 linear,aa+cache,684000.0,1275,1536,2251
+bench,gfx3,esp32s3@240MHz,aa,paint stroke rrect 200x150 w8 linear,aa,7871133.3,75,0,2016
+bench,gfx3,esp32s3@240MHz,aa,paint stroke rrect 200x150 w8 linear,aa+cache,4599354.8,155,36064,2127
+bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 nearest,aa,15290571.4,35,0,2447
+bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 nearest,aa+cache,15438428.6,35,9336,2543
+bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 bicubic,aa,221822000.0,15,0,2607
+bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 bicubic,aa+cache,221996666.7,15,9336,2703
+bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 bilinear,aa,67575000.0,15,0,2480
+bench,gfx3,esp32s3@240MHz,aa,paint stretch 32x32 to 200x150 bilinear,aa+cache,67732000.0,15,9336,2655
+bench,gfx3,esp32s3@240MHz,aa,stroke circle r100 w3,aa,7455266.7,75,0,1743
+bench,gfx3,esp32s3@240MHz,aa,stroke circle r100 w3,aa+cache,1984127.0,315,27508,1451
+bench,gfx3,esp32s3@240MHz,aa,stroke polyline 32pt w3 dashed 8 4,aa,283040000.0,15,0,2047
+bench,gfx3,esp32s3@240MHz,aa,stroke polyline 32pt w3 dashed 8 4,aa+cache,22806000.0,35,177672,1983
+bench,gfx3,esp32s3@240MHz,aa,stroke path heart 2 cubics w3,aa,8588666.7,75,0,2495
+bench,gfx3,esp32s3@240MHz,aa,stroke path heart 2 cubics w3,aa+cache,2379968.3,315,26108,2383
+bench,gfx3,esp32s3@240MHz,aa,filled path heart 2 cubics,aa,3982741.9,155,0,2047
+bench,gfx3,esp32s3@240MHz,aa,filled path heart 2 cubics,aa+cache,1248393.7,635,14300,1887
+bench,gfx3,esp32s3@240MHz,aa,filled path circle r100 2 arcs,aa,3426806.5,155,0,2063
+bench,gfx3,esp32s3@240MHz,aa,filled path circle r100 2 arcs,aa+cache,1775777.8,315,12488,1903
+bench,gfx3,esp32s3@240MHz,aa,filled path cloud 7 quads,aa,1698444.4,315,0,1903
+bench,gfx3,esp32s3@240MHz,aa,filled path cloud 7 quads,aa+cache,925685.0,635,11144,1783
+bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt alpha,aa+cache,2781793.7,315,12964,1391
+bench,gfx3,esp32s3@240MHz,aa,filled circle r100 alpha,aa+cache,4080871.0,155,11984,1567
+bench,gfx3,esp32s3@240MHz,aa,filled path heart 2 cubics geometryr,aa+cache,1264905.5,635,14300,1935
+bench,gfx3,esp32s3@240MHz,aa,filled path circle r100 2 arcs prerecorded,aa+cache,1579307.1,635,12488,1471
+bench,gfx3,esp32s3@240MHz,aa,filled circle r100 clipped to rrect,aa+cache,1141047.2,635,21064,1279
+bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt rotated 30deg,aa+cache,1642904.8,315,13104,1463
+bench,gfx3,esp32s3@240MHz,aa,filled rrect 200x150 r24 rotated 30deg,aa+cache,1684984.1,315,13772,1567
+bench,gfx3,esp32s3@240MHz,aa,filled rrect 200x150 r24 rotated 30.5deg matrixr,aa+cache,1672555.6,315,13816,1535
+bench,gfx3,esp32s3@240MHz,aa,filled polygon star 10pt clipped to circle,aa+cache,1214559.1,635,18976,1311
+bench,gfx3,esp32s3@240MHz,shadow,button 120x40 r8 b16,aa,3237774.2,155,0,1743
+bench,gfx3,esp32s3@240MHz,shadow,button 120x40 r8 b16,aa+cache,2675000.0,315,696,1567
+bench,gfx3,esp32s3@240MHz,shadow,button 120x40 r8 b16 cutout,aa,4376129.0,155,0,3247
+bench,gfx3,esp32s3@240MHz,shadow,button 120x40 r8 b16 cutout,aa+cache,3388032.3,155,12768,2623
+bench,gfx3,esp32s3@240MHz,shadow,button 120x40 r8 b8 inset,aa,2260127.0,315,0,2991
+bench,gfx3,esp32s3@240MHz,shadow,button 120x40 r8 b8 inset,aa+cache,1717158.7,315,6864,2943
+bench,gfx3,esp32s3@240MHz,shadow,button 120x40 r8 b0 (hard),aa,6911066.7,75,0,3224
+bench,gfx3,esp32s3@240MHz,shadow,button 120x40 r8 b0 (hard),aa+cache,1517732.3,635,23320,2719
+bench,gfx3,esp32s3@240MHz,shadow,card 240x160 r12 b8,aa,4441419.4,155,0,1743
+bench,gfx3,esp32s3@240MHz,shadow,card 240x160 r12 b8,aa+cache,3272096.8,155,1120,1679
+bench,gfx3,esp32s3@240MHz,shadow,card 240x160 r12 b24,aa,8804866.7,75,0,1743
+bench,gfx3,esp32s3@240MHz,shadow,card 240x160 r12 b24,aa+cache,7687133.3,75,1000,1679
+bench,gfx3,esp32s3@240MHz,shadow,card 240x160 r12 b24 in 5 strips,aa,8954466.7,75,0,1711
+bench,gfx3,esp32s3@240MHz,shadow,card 240x160 r12 b24 in 5 strips,aa+cache,7935266.7,75,1000,1775
+bench,gfx3,esp32s3@240MHz,shadow,ellipse 120x120 b16,aa,8842066.7,75,0,1791
+bench,gfx3,esp32s3@240MHz,shadow,ellipse 120x120 b16,aa+cache,9820600.0,75,528,1791
+bench,gfx3,esp32s3@240MHz,shadow,path heart 2 cubics b16,aa,142299000.0,15,0,3359
+bench,gfx3,esp32s3@240MHz,shadow,path heart 2 cubics b16,aa+cache,13847200.0,75,54388,2815
+bench,gfx3,esp32s3@240MHz,gfx3,surface filled ellipse 200x150,,292953.0,2555,0,147
+bench,gfx3,esp32s3@240MHz,gfx3,math isqrt x1024,,726490.2,1275,0,63
+bench,gfx3,esp32s3@240MHz,gfx3,math fx_mul 16.16 x1024,,111585.5,5115,0,0
+bench,gfx3,esp32s3@240MHz,gfx3,math fx_div 16.16 x1024,,592784.3,1275,0,79
+bench,gfx3,esp32s3@240MHz,gfx3,math trunc_div int64 fits32 x1024,,72930.1,10235,0,0
+bench,gfx3,esp32s3@240MHz,gfx3,math trunc_div int64 wide x1024,,710451.0,1275,0,95
+bench,gfx3,esp32s3@240MHz,gfx3,math sin_deg x1024,,148553.3,5115,0,0
+bench,gfx3,esp32s3@240MHz,image,photo jpg 320x240,,59132333.3,15,8372,1359
+bench,gfx3,esp32s3@240MHz,image,photo jpg at 1/2,,28435857.1,35,7220,1359
+bench,gfx3,esp32s3@240MHz,image,photo jpg at 1/8,,7942000.0,75,6860,991
+bench,gfx3,esp32s3@240MHz,image,photo jpg clipped to 100x60,,10260666.7,75,8372,1311
+bench,gfx3,esp32s3@240MHz,image,photo jpg in 5 strips,,69091666.7,15,8372,1343
+bench,gfx3,esp32s3@240MHz,image,photo png 320x240,,49205666.7,15,38528,1135
+bench,gfx3,esp32s3@240MHz,image,photo png clipped to 100x60,,27760428.6,35,38528,855
+bench,gfx3,esp32s3@240MHz,image,sprite png 64x64 alpha,,3389516.1,155,37120,840
+bench,gfx3,esp32s3@240MHz,image,photo jpg dimensions,,15667.7,40955,0,99
+bench,gfx3,esp32s3@240MHz,image,photo png dimensions,,13263.5,40955,0,115
+bench,gfx3,esp32s3@240MHz,image,photo jpg at 0.4,,39842000.0,15,13364,1359
+bench,gfx3,esp32s3@240MHz,image,photo png at 0.4,,64772000.0,15,40832,912
+bench,gfx3,esp32s3@240MHz,image,photo jpg turned 90,,45648666.7,15,8372,1280
+bench,gfx3,esp32s3@240MHz,image,photo png turned 90,,69461333.3,15,38528,919
+bench,gfx3,esp32s3@240MHz,image,photo jpg fit to 200x200,,92075333.3,15,27332,2223
+bench,gfx3,esp32s3@240MHz,image,photo jpg fit to 200x200 bilinear,,92074666.7,15,27332,2223
+bench,gfx3,esp32s3@240MHz,image,photo png fit to 200x200,,82084000.0,15,42128,1999
+bench,gfx3,esp32s3@240MHz,image,photo jpg matrix 1/2 turned 90,,28514285.7,35,7220,2223
+bench,gfx3,esp32s3@240MHz,image,photo jpg rotated 10deg,,331493333.3,15,27444,3039
+bench,gfx3,esp32s3@240MHz,image,photo jpg rotated 10deg nearest,,137854666.7,15,25524,2911
+bench,gfx3,esp32s3@240MHz,image,photo jpg in an ellipse,,80224666.7,15,49636,3119
+bench,gfx3,esp32s3@240MHz,image,photo jpg dithered bayer,,112126000.0,15,37584,3519
+bench,gfx3,esp32s3@240MHz,image,photo jpg either kind,,59130666.7,15,8372,1423
+bench,gfx3,esp32s3@240MHz,fmt,1bpp filled rectangle 200x150,,64594.0,10235,0,0
+bench,gfx3,esp32s3@240MHz,fmt,1bpp filled ellipse 200x150,,228101.8,2555,0,67
+bench,gfx3,esp32s3@240MHz,fmt,1bpp text fon paragraph,,9659933.3,75,0,1407
+bench,gfx3,esp32s3@240MHz,fmt,1bpp line diagonal 290x190,,163134.9,5115,0,39
+bench,gfx3,esp32s3@240MHz,fmt,rgb888 filled rectangle 200x150,,338551.9,2555,0,191
+bench,gfx3,esp32s3@240MHz,fmt,rgb888 filled ellipse 200x150,,459627.5,1275,0,131
+bench,gfx3,esp32s3@240MHz,gfx3,ega 4bpp filled ellipse 200x150,,885126.0,635,0,272
+bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to ega floyd-steinberg,,52593333.3,15,11888,2495
+bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to ega nearest,,40978666.7,15,0,223
+bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to ega bayer,,99963666.7,15,18288,2463
+bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to 1bpp floyd-steinberg,,21231142.9,35,9328,2255
+bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to 1bpp bayer,,19135428.6,35,7536,2207
+bench,gfx3,esp32s3@240MHz,dither,photo 160x120 to rgb565 bayer,,14759285.7,35,7536,2191
+bench,gfx3,esp32s3@240MHz,dither,linear rrect 200x150 rgb565 plain,,12798666.7,75,11448,2303
+bench,gfx3,esp32s3@240MHz,dither,linear rrect 200x150 rgb565 bayer,,19089571.4,35,12472,2639
+bench,gfx3,esp32s3@240MHz,dither,linear rrect 200x150 1bpp bayer,,25888142.9,35,12472,2639
+bench,gfx3,esp32s3@240MHz,dither,linear rrect 200x150 ega bayer,,54947666.7,15,22712,2863
+bench,gfx3,esp32s3@240MHz,dither,color rrect 200x150 ega bayer,,22903857.1,35,9912,2111

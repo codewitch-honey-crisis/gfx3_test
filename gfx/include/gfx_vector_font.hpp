@@ -47,6 +47,7 @@ struct vector_glyph final {
 /// with 8 fraction bits, y upward from the baseline. Each move starts a new
 /// contour, and contours are closed for you. A call that returns false means
 /// stop: no more is wanted.
+// TODO: change to vector_outline_sink
 class outline_sink {
    protected:
     ~outline_sink() = default;

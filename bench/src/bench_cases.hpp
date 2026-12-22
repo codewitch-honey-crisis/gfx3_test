@@ -15,6 +15,9 @@
 //           .otf, with no caches and with a font_draw_cache and font_measure_cache ("cached"); the
 //           strip's are in sram. gfx3 writes the same text in the same fonts
 //           with fast_text.
+//   image : draw::image of a photo (jpg and png, 320x240) and a sprite with
+//           alpha. Each call opens the file too. gfx3 draws the same files with
+//           fast_image
 //   aa    : 2.x only: the aa_ distance-field routines (with and without a
 //           mask_draw_cache) against the canvas, on the same shapes
 #ifndef GFX_BENCH_CASES_HPP
@@ -28,6 +31,15 @@
 #ifndef BENCH_SRAM_ONLY  // (no RAM to spare for the fonts on an ESP8266)
 #include "bench_text.hpp"
 #include "bench_photo.hpp"
+#include "../../test_images/test_images.hpp"
+#endif
+
+#ifdef BENCH_WRAP_MALLOC  // on a device: esp32/src/heap_count.cpp
+extern "C" {
+size_t bench_heap_live(void);
+size_t bench_heap_peak(void);
+void bench_heap_reset_peak(void);
+}
 #endif
 
 namespace bench {
@@ -355,7 +367,7 @@ static const aa_case k_aa_cases[] = {
 template <typename Ctx, typename OnImage>
 bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
     init_geometry();
-#ifdef BENCH_COUNT_MALLOC
+#if defined(BENCH_COUNT_MALLOC) || defined(BENCH_WRAP_MALLOC)
     ram_source() = ram_counter{bench_heap_live, bench_heap_peak, bench_heap_reset_peak};
 #endif
     const px_t white = color<px_t>::white;
@@ -788,6 +800,44 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                 run_canvas(pc.name, [&] { return pc.fn(cvs); });
             }
         }
+    }
+
+    // image: a file in flash, opened and drawn by each call, so its memory is too
+    {
+        using namespace test_images;
+        auto jpg = [](jpg_scale scale, auto draw_it) {
+            const_buffer_stream in(photo_jpg, sizeof(photo_jpg));
+            const jpg_image i(in, scale, true);
+            draw_it(i);
+        };
+        auto png = [](const uint8_t* data, size_t size, auto draw_it) {
+            const_buffer_stream in(data, size);
+            const png_image i(in, true);
+            draw_it(i);
+        };
+        const srect16 full(0, 0, 319, 239), middle(110, 90, 209, 149);
+        auto run = [&](const char* name, auto fn) {
+            bmp.fill(bmp.bounds(), white);
+            ctx.run("image", name, "", fn);
+            image(name, "", fn);
+        };
+        run("photo jpg 320x240", [&] { jpg(jpg_scale::scale_1_1, [&](const auto& i) { draw::image(bmp, full, i); }); });
+        run("photo jpg at 1/2", [&] { jpg(jpg_scale::scale_1_2, [&](const auto& i) { draw::image(bmp, srect16(0, 0, 159, 119), i); }); });
+        run("photo jpg at 1/8", [&] { jpg(jpg_scale::scale_1_8, [&](const auto& i) { draw::image(bmp, srect16(0, 0, 39, 29), i); }); });
+        run("photo jpg clipped to 100x60", [&] { jpg(jpg_scale::scale_1_1, [&](const auto& i) { draw::image(bmp, full, i, i.bounds(), &middle); }); });
+        run("photo jpg in 5 strips", [&] {
+            jpg(jpg_scale::scale_1_1, [&](const auto& i) {
+                for (int16_t y = 0; y < 240; y = int16_t(y + 48)) {
+                    const srect16 clip(0, y, 319, int16_t(y + 47));
+                    draw::image(bmp, full, i, i.bounds(), &clip);
+                }
+            });
+        });
+        run("photo png 320x240", [&] { png(photo_png, sizeof(photo_png), [&](const auto& i) { draw::image(bmp, full, i); }); });
+        run("photo png clipped to 100x60", [&] { png(photo_png, sizeof(photo_png), [&](const auto& i) { draw::image(bmp, full, i, i.bounds(), &middle); }); });
+        run("sprite png 64x64 alpha", [&] { png(sprite_png, sizeof(sprite_png), [&](const auto& i) { draw::image(bmp, srect16(100, 80, 163, 143), i); }); });
+        ctx.run("image", "photo jpg dimensions", "", [&] { jpg(jpg_scale::scale_1_1, [](const auto& i) { sink() = sink() + i.dimensions().width; }); });
+        ctx.run("image", "photo png dimensions", "", [&] { png(photo_png, sizeof(photo_png), [](const auto& i) { sink() = sink() + i.dimensions().width; }); });
     }
 
     // fmt: other pixel formats, over the same memory (last: they reuse it)

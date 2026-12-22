@@ -1392,68 +1392,85 @@ gfx_result raster_run_edges(const Source& source, const srect16& area, fill_rule
     return raster_run_edges_core(make_raster_source(source), area, rule, mem, bytes, make_raster_renderer(renderer), res);
 }
 
-// Rasterizes an edge source clipped to clip (pixels, inclusive), with the
-// cells in cache, or on the stack when cache is null or too small.
-// the area (already clipped) through the paths that fit the memory
+// the area (already clipped) through the paths that fit the memory: the
+// cache's, or stack when that's bigger (null: there's none, and the cache has
+// more than GFX_DRAW_CACHE_STACK_SIZE bytes)
+struct raster_memory final {
+    GFX_NOINLINE static gfx_result in(const raster_source_ref& source, const srect16& area, fill_rule rule, draw_cache* cache, void* stack, size_t stack_bytes,
+                                      const raster_renderer_ref& renderer) {
+        void* mem = stack;
+        size_t bytes = stack_bytes;
+        if (cache != nullptr) {
+            // a cache that can grow starts at least as big as the stack buffer
+            (void)cache->reserve(GFX_DRAW_CACHE_STACK_SIZE);
+            if (cache->size() > bytes) {
+                mem = cache->data();
+                bytes = cache->size();
+            }
+        }
+        // the edge list and one dense row first, in what's there: no counting
+        // walk, and nothing cleared but one row
+        raster_edges_result er;
+        gfx_result r = raster_run_edges_core(source, area, rule, mem, bytes, renderer, &er);
+        if (er == raster_edges_result::done) return r;
+        // too many edges for that, but a shape small enough for one band of
+        // dense rows: one walk (the band is cleared, so the edge list goes first)
+        {
+            const int32_t total = int32_t(area.y2) - int32_t(area.y1) + 1;
+            if (raster_dense_rows(int32_t(area.x2) - int32_t(area.x1) + 1, bytes) >= total) return raster_run_dense_bands_core(source, area, rule, mem, bytes, renderer);
+        }
+        raster_estimate_sink est;
+        est.cells = source.estimate(source.src);
+        if (est.cells == 0) return gfx_result::success;
+        const int total_h = area.y2 - area.y1 + 1;
+        if (cache != nullptr) {
+            // one band can't hold more than 65534 cells, so ask for no more than that
+            const uint32_t want = raster_cells::bytes_for(total_h, est.cells > 0xFFFEu ? 0xFFFEu : est.cells);
+            size_t w = size_t(want);
+            if constexpr (sizeof(size_t) < sizeof(uint32_t)) {
+                if (want > 0xFFFFu) w = size_t(0xFFFFu);  // 16-bit size_t (AVR)
+            }
+            const size_t had = bytes;
+            (void)cache->reserve(w);
+            // its memory may have moved, or be gone, even when it couldn't grow
+            mem = stack;
+            bytes = stack_bytes;
+            if (cache->size() > bytes) {
+                mem = cache->data();
+                bytes = cache->size();
+            }
+            if (stack == nullptr && bytes < GFX_DRAW_CACHE_STACK_SIZE) return on_stack(source, area, rule, nullptr, renderer);
+            if (bytes > had) {
+                // more memory now: the edge list may fit
+                r = raster_run_edges_core(source, area, rule, mem, bytes, renderer, &er);
+                if (er == raster_edges_result::done) return r;
+            }
+        }
+        // bands of dense rows when they're as tall as the cells' (the cells'
+        // plan: about half the estimate's cells per row): the same walks, cheaper
+        // rows
+        const int32_t dense_h = raster_dense_rows(int32_t(area.x2) - int32_t(area.x1) + 1, bytes);
+        if (dense_h >= 1) {
+            const uint32_t per_row = (est.cells / 2u) / uint32_t(total_h) + 1u;
+            const uint32_t cells_h = uint32_t(bytes) / (2u * uint32_t(sizeof(uint16_t)) + per_row * uint32_t(sizeof(raster_cell)));
+            if (uint32_t(dense_h) >= cells_h || dense_h >= total_h) return raster_run_dense_bands_core(source, area, rule, mem, bytes, renderer);
+        }
+        return raster_run_core(source, area, rule, mem, bytes, est.cells, renderer);
+    }
+    GFX_NOINLINE static gfx_result on_stack(const raster_source_ref& source, const srect16& area, fill_rule rule, draw_cache* cache, const raster_renderer_ref& renderer) {
+        alignas(max_align) uint8_t stack[GFX_DRAW_CACHE_STACK_SIZE];
+        return in(source, area, rule, cache, stack, sizeof(stack), renderer);
+    }
+};
+// Rasterizes an edge source clipped to area (pixels, inclusive), with the
+// cells in cache, or on the stack when cache is null or too small. Only a draw
+// that needs the stack buffer has it in a frame.
 inline gfx_result raster_rasterize_core(const raster_source_ref& source, const srect16& area, fill_rule rule, draw_cache* cache, const raster_renderer_ref& renderer) {
-    alignas(max_align) uint8_t stack[GFX_DRAW_CACHE_STACK_SIZE];
-    void* mem = stack;
-    size_t bytes = sizeof(stack);
     if (cache != nullptr) {
-        // a cache that can grow starts at least as big as the stack buffer
         (void)cache->reserve(GFX_DRAW_CACHE_STACK_SIZE);
-        if (cache->size() > bytes) {
-            mem = cache->data();
-            bytes = cache->size();
-        }
+        if (cache->size() > GFX_DRAW_CACHE_STACK_SIZE) return raster_memory::in(source, area, rule, cache, nullptr, 0, renderer);
     }
-    // the edge list and one dense row first, in what's there: no counting
-    // walk, and nothing cleared but one row
-    raster_edges_result er;
-    gfx_result r = raster_run_edges_core(source, area, rule, mem, bytes, renderer, &er);
-    if (er == raster_edges_result::done) return r;
-    // too many edges for that, but a shape small enough for one band of
-    // dense rows: one walk (the band is cleared, so the edge list goes first)
-    {
-        const int32_t total = int32_t(area.y2) - int32_t(area.y1) + 1;
-        if (raster_dense_rows(int32_t(area.x2) - int32_t(area.x1) + 1, bytes) >= total) return raster_run_dense_bands_core(source, area, rule, mem, bytes, renderer);
-    }
-    raster_estimate_sink est;
-    est.cells = source.estimate(source.src);
-    if (est.cells == 0) return gfx_result::success;
-    const int total_h = area.y2 - area.y1 + 1;
-    if (cache != nullptr) {
-        // one band can't hold more than 65534 cells, so ask for no more than that
-        const uint32_t want = raster_cells::bytes_for(total_h, est.cells > 0xFFFEu ? 0xFFFEu : est.cells);
-        size_t w = size_t(want);
-        if constexpr (sizeof(size_t) < sizeof(uint32_t)) {
-            if (want > 0xFFFFu) w = size_t(0xFFFFu);  // 16-bit size_t (AVR)
-        }
-        const size_t had = bytes;
-        (void)cache->reserve(w);
-        // its memory may have moved, or be gone, even when it couldn't grow
-        mem = stack;
-        bytes = sizeof(stack);
-        if (cache->size() > bytes) {
-            mem = cache->data();
-            bytes = cache->size();
-        }
-        if (bytes > had) {
-            // more memory now: the edge list may fit
-            r = raster_run_edges_core(source, area, rule, mem, bytes, renderer, &er);
-            if (er == raster_edges_result::done) return r;
-        }
-    }
-    // bands of dense rows when they're as tall as the cells' (the cells'
-    // plan: about half the estimate's cells per row): the same walks, cheaper
-    // rows
-    const int32_t dense_h = raster_dense_rows(int32_t(area.x2) - int32_t(area.x1) + 1, bytes);
-    if (dense_h >= 1) {
-        const uint32_t per_row = (est.cells / 2u) / uint32_t(total_h) + 1u;
-        const uint32_t cells_h = uint32_t(bytes) / (2u * uint32_t(sizeof(uint16_t)) + per_row * uint32_t(sizeof(raster_cell)));
-        if (uint32_t(dense_h) >= cells_h || dense_h >= total_h) return raster_run_dense_bands_core(source, area, rule, mem, bytes, renderer);
-    }
-    return raster_run_core(source, area, rule, mem, bytes, est.cells, renderer);
+    return raster_memory::on_stack(source, area, rule, cache, renderer);
 }
 template <typename Source, typename Renderer>
 gfx_result rasterize(const Source& source, fill_rule rule, const srect16& clip, draw_cache* cache, Renderer& renderer) {
@@ -1723,6 +1740,11 @@ uint32_t raster_estimate(const Source& source) {
     }
 }
 
+GFX_NOINLINE inline gfx_result raster_clipped_on_stack(const raster_source_ref& sr, fill_rule rule, uint32_t est_d, const raster_source_ref& cr, fill_rule clip_rule, uint32_t est_c,
+                                                       const srect16& area, const raster_renderer_ref& rr, raster_clip_side side) {
+    alignas(max_align) uint8_t stack[GFX_DRAW_CACHE_STACK_SIZE];
+    return raster_run_clipped_core(sr, rule, est_d, cr, clip_rule, est_c, area, stack, sizeof(stack), rr, side);
+}
 // a shape through one side of a clip shape, over an area cropped already
 inline gfx_result raster_rasterize_clipped_core(const raster_source_ref& sr, fill_rule rule, const raster_source_ref& cr, fill_rule clip_rule, const srect16& area,
                                                 draw_cache* cache, const raster_renderer_ref& rr, raster_clip_side side) {
@@ -1743,8 +1765,7 @@ inline gfx_result raster_rasterize_clipped_core(const raster_source_ref& sr, fil
             return raster_run_clipped_core(sr, rule, est_d, cr, clip_rule, est_c, area, cache->data(), cache->size(), rr, side);
         }
     }
-    alignas(max_align) uint8_t stack[GFX_DRAW_CACHE_STACK_SIZE];
-    return raster_run_clipped_core(sr, rule, est_d, cr, clip_rule, est_c, area, stack, sizeof(stack), rr, side);
+    return raster_clipped_on_stack(sr, rule, est_d, cr, clip_rule, est_c, area, rr, side);
 }
 // rasterize() with a clip shape: the area is also cropped to the clip
 // shape's bounds, and the cache is asked for both shapes' cells

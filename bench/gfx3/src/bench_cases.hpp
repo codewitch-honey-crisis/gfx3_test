@@ -15,9 +15,16 @@
 //   text  : fast_text with a .fon (1 bit), a .vlw (8 bits) and 16 pixel .ttf and
 //           .otf, with no caches and with a font_glyph_cache and text_layout_cache ("cached"), head
 //           to head with 2.x's draw::text; the strip's are in sram
+//   image : draw::fast_image of a photo (jpg and png, 320x240) and a sprite
+//           with alpha, head to head with 2.x's draw::image, then what only
+//           gfx3 does: any scale, turns, transforms, clip shapes, dithering.
+//           Each call opens the file too
 //   shadow: gfx3 only: draw::shadow() of boxes, an ellipse and a path, with no
 //           cache ("aa") and with one ("aa+cache"); the strip's are in sram
 //   gfx3  : gfx3 only: text wrapped, turned, resized and painted, arcs, polyline, an indexed target, a surface, gfx::math
+//
+// BENCH_NO_IMAGES leaves the image group out, and BENCH_IMAGES_ONLY everything
+// else: a Teensy 4.1 runs code from RAM, and all of it at once doesn't fit.
 #ifndef GFX_BENCH_CASES_HPP
 #define GFX_BENCH_CASES_HPP
 #include <gfx.hpp>
@@ -29,6 +36,7 @@
 #ifndef BENCH_SRAM_ONLY  // (no RAM to spare for the fonts on an ESP8266)
 #include "bench_text.hpp"
 #include "bench_photo.hpp"
+#include "../../../test_images/test_images.hpp"
 #endif
 
 namespace bench {
@@ -415,6 +423,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
     ram_source() = heap_counter;
     const px_t white = color<px_t>::white;
 
+#ifndef BENCH_IMAGES_ONLY
     // sram: the strip, first
     if (sram_mem != nullptr) {
         bmp_t strip(k_sram_dim, sram_mem);
@@ -483,6 +492,10 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
 #endif
     }
 
+#else
+    (void)sram_mem;
+#endif  // BENCH_IMAGES_ONLY
+
     if (mem == nullptr) return true;  // no room for the 320x240 bitmap: the sram group only
 #ifndef BENCH_SRAM_ONLY  // boards that can never hold the 320x240 bitmap (ESP8266) leave the rest out
     bmp_t bmp(k_dim, mem);
@@ -492,6 +505,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         on_image(name, variant, bmp);
     };
 
+#ifndef BENCH_IMAGES_ONLY
     // draw: head to head
     for (const draw_case& dc : k_draw_cases) {
         bmp.fill(bmp.bounds(), white);
@@ -859,6 +873,78 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         });
     }
 
+#endif  // BENCH_IMAGES_ONLY
+#ifndef BENCH_NO_IMAGES
+    // image: a file in flash, opened and drawn by each call, so its memory is too
+    {
+        using namespace test_images;
+        struct opened final {
+            const_buffer_stream in;
+            auto_image_decoder decoder;
+            raster_image img;
+            opened(const uint8_t* data, size_t size) : in(data, size), decoder(in, heap()), img(decoder, heap()) { (void)decoder.initialize(); }
+        };
+        // (each names its decoder, so the time is that decoder's)
+        auto jpg = [](auto draw_it) {
+            const_buffer_stream in(photo_jpg, sizeof(photo_jpg));
+            jpg_image_decoder d(in, heap());
+            if (d.initialize() == gfx_result::success) draw_it(raster_image(d, heap()));
+        };
+        auto png = [](const uint8_t* data, size_t size, auto draw_it) {
+            const_buffer_stream in(data, size);
+            png_image_decoder d(in, heap());
+            if (d.initialize() == gfx_result::success) draw_it(raster_image(d, heap()));
+        };
+        const spoint16 o(0, 0);
+        const srect16 middle(110, 90, 209, 149);
+        auto run = [&](const char* name, auto fn) {
+            bmp.fill(bmp.bounds(), white);
+            ctx.run("image", name, "", fn);
+            image(name, "", fn);
+        };
+        run("photo jpg 320x240", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i); }); });
+        run("photo jpg at 1/2", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 0.5f); }); });
+        run("photo jpg at 1/8", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 0.125f); }); });
+        run("photo jpg clipped to 100x60", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::r0, middle); }); });
+        run("photo jpg in 5 strips", [&] {
+            jpg([&](const raster_image& i) {
+                for (int16_t y = 0; y < 240; y = int16_t(y + 48)) (void)draw::fast_image(bmp, o, i, 1, rotation::r0, srect16(0, y, 319, int16_t(y + 47)));
+            });
+        });
+        run("photo png 320x240", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i); }); });
+        run("photo png clipped to 100x60", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::r0, middle); }); });
+        run("sprite png 64x64 alpha", [&] { png(sprite_png, sizeof(sprite_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, spoint16(100, 80), i); }); });
+        ctx.run("image", "photo jpg dimensions", "", [&] { jpg([](const raster_image& i) { sink() = sink() + i.dimensions().width; }); });
+        ctx.run("image", "photo png dimensions", "", [&] { png(photo_png, sizeof(photo_png), [](const raster_image& i) { sink() = sink() + i.dimensions().width; }); });
+        // gfx3 only
+        run("photo jpg at 0.4", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 0.4f); }); });
+        run("photo png at 0.4", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 0.4f); }); });
+        run("photo jpg turned 90", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::r90); }); });
+        run("photo png turned 90", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::r90); }); });
+        const matrix fit = matrix::create_fit_preserve(ssize16(320, 240), srect16(0, 0, 199, 199)), side = matrix::create_scale(0.5f, 0.5f) * matrix::create_rotate(90) * matrix::create_translate(120, 0);
+        run("photo jpg fit to 200x200", [&] { jpg([&](const raster_image& i) { (void)draw::image(bmp, o, i, fit); }); });
+        run("photo jpg fit to 200x200 bilinear", [&] { jpg([&](const raster_image& i) { (void)draw::image(bmp, o, i, fit, resample_mode::bilinear); }); });
+        run("photo png fit to 200x200", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::image(bmp, o, i, fit); }); });
+        run("photo jpg matrix 1/2 turned 90", [&] { jpg([&](const raster_image& i) { (void)draw::image(bmp, o, i, side); }); });
+        const matrix tilt = matrix::create_rotate(10, spoint16(160, 120));
+        run("photo jpg rotated 10deg", [&] { jpg([&](const raster_image& i) { (void)draw::image(bmp, o, i, tilt); }); });
+        run("photo jpg rotated 10deg nearest", [&] { jpg([&](const raster_image& i) { (void)draw::image(bmp, o, i, tilt, resample_mode::nearest); }); });
+        static draw_cache scratch(heap(), 0, 32768);
+        const ram_kept kept([&] { scratch.release(); });
+        run("photo jpg in an ellipse", [&] {
+            jpg([&](const raster_image& i) {
+                (void)draw::image(bmp, o, i, matrix::identity, resample_mode::automatic, scratch, draw::clip_to(ellipse_edges(srect16(20, 10, 299, 229)), fill_rule::non_zero));
+            });
+        });
+        run("photo jpg dithered bayer", [&] { jpg([&](const raster_image& i) { (void)draw::image(bmp, o, dither(i), matrix::identity, resample_mode::automatic, scratch); }); });
+        run("photo jpg either kind", [&] {
+            const opened f(photo_jpg, sizeof(photo_jpg));
+            (void)draw::fast_image(bmp, o, f.img);
+        });
+    }
+
+#endif  // BENCH_NO_IMAGES
+#ifndef BENCH_IMAGES_ONLY
     // fmt: other pixel formats, over the same memory (last: they reuse it)
     {
         bitmap<gsc_pixel<1>> b1(k_dim, mem);
@@ -921,6 +1007,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         ctx.run("dither", "color rrect 200x150 ega bayer", "", [&] { draw::filled_rounded_rectangle(ega, r, dither(rgb_pixel<24>(200, 120, 40)), 24, scratch); });
         free(photo_mem);
     }
+#endif  // BENCH_IMAGES_ONLY
 #endif  // BENCH_SRAM_ONLY
     return true;
 }

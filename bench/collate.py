@@ -9,11 +9,13 @@ Rows join on (group, case, variant). There is one column per library. When
 the same library and target appear in more than one input (a run before and
 after a change, say), each input gets its own column, named lib:file. With
 exactly two columns a ratio column is added: first / second, so above 1 means
-the second column is faster.
+the second column is faster. Files that have no case in common are parts of
+one run, and share a column.
 
 Runs that counted memory have a ram column per library too: the most heap one
 call takes, its caches included. 0 is a draw that needs no heap; an empty cell
-wasn't counted (older files, and gfx 2.x on a device).
+wasn't counted (older files). Runs that measured the stack have a column for
+that too.
 
 usage: collate.py [-o out.md] [--order a,b] INPUT...
   --order  column order by name or prefix, e.g. --order gfx2,gfx3 (default:
@@ -24,7 +26,7 @@ import csv
 import os
 import sys
 
-GROUP_ORDER = ["sram", "draw", "text", "dither", "fmt", "pixel", "gfx3", "shadow", "aa"]
+GROUP_ORDER = ["sram", "draw", "text", "image", "dither", "fmt", "pixel", "gfx3", "shadow", "aa"]
 
 
 def read_rows(path):
@@ -36,12 +38,13 @@ def read_rows(path):
             if at < 0:
                 continue
             fields = next(csv.reader([line[at:]]))
-            if len(fields) not in (8, 9) or fields[1] == "lib":  # 8: before there was a ram field
+            if len(fields) not in (8, 9, 10) or fields[1] == "lib":  # 8: before there was a ram field, 9: or a stack one
                 continue
             _, lib, target, group, case, variant, ns, calls = fields[:8]
             ram = fields[8] if len(fields) > 8 else ""
+            stack = fields[9] if len(fields) > 9 else ""
             try:
-                yield lib, target, group, case, variant, float(ns), int(ram) if ram else None
+                yield lib, target, group, case, variant, float(ns), int(ram) if ram else None, int(stack) if stack else None
             except ValueError:
                 continue
 
@@ -117,6 +120,7 @@ def main():
     data = {}
     # (target, column) -> (group, case, variant) -> bytes
     rams = {}
+    stacks = {}
     # (target, lib) -> files that hold it, to name columns
     files_for = {}
     rows_by_file = []
@@ -129,11 +133,18 @@ def main():
             files_for.setdefault((target, lib), [])
             if path not in files_for[(target, lib)]:
                 files_for[(target, lib)].append(path)
+    # the same library on the same target in several files is one run in parts
+    # when no case is in two of them (a Teensy's images are a build of their own)
+    cases = {}
+    for path, rows in rows_by_file:
+        for lib, target, group, case, variant, *_ in rows:
+            cases.setdefault((target, lib), {}).setdefault(path, set()).add((group, case, variant))
+    in_parts = {k for k, by_file in cases.items() if sum(map(len, by_file.values())) == len(set().union(*by_file.values()))}
     col_order = {}
     for path, rows in rows_by_file:
         stem = os.path.splitext(os.path.basename(path))[0]
-        for lib, target, group, case, variant, ns, ram in rows:
-            col = lib if len(files_for[(target, lib)]) == 1 else f"{lib}:{stem}"
+        for lib, target, group, case, variant, ns, ram, stack in rows:
+            col = lib if (target, lib) in in_parts else f"{lib}:{stem}"
             cols = data.setdefault(target, {})
             col_order.setdefault(target, [])
             if col not in col_order[target]:
@@ -141,6 +152,8 @@ def main():
             cols.setdefault(col, {})[(group, case, variant)] = ns
             if ram is not None:
                 rams.setdefault((target, col), {})[(group, case, variant)] = ram
+            if stack is not None:
+                stacks.setdefault((target, col), {})[(group, case, variant)] = stack
 
     out = []
     for target in data:
@@ -165,13 +178,17 @@ def main():
         head = ["group", "case", "variant"] + cols + ([f"{cols[0]} / {cols[1]}"] if ratio else [])
         ram_cols = [c for c in cols if (target, c) in rams]
         head += [f"{c} ram" for c in ram_cols]
+        stack_cols = [c for c in cols if (target, c) in stacks]
+        head += [f"{c} stack" for c in stack_cols]
         out.append(f"## {target}\n")
         if ratio:
             out.append(f"Time per call, lower is better. The last column is {cols[0]} time over {cols[1]} time: above 1 means {cols[1]} is faster.\n")
         else:
             out.append("Time per call, lower is better.\n")
         if ram_cols:
-            out.append("ram is the most heap one call takes, its caches included (0 B: none; the stack isn't counted).\n")
+            out.append("ram is the most heap one call takes, its caches included (0 B: none).\n")
+        if stack_cols:
+            out.append("stack is the most stack one call takes, measured by running it.\n")
         out.append("| " + " | ".join(head) + " |")
         out.append("|" + "|".join(["---"] * 3 + ["---:"] * (len(head) - 3)) + "|")
         for k in keys:
@@ -181,6 +198,7 @@ def main():
                 a, b = vals
                 cells.append(f"{a / b:.2f}x" if a and b else "")
             cells += [fmt_ram(rams[(target, c)].get(k)) for c in ram_cols]
+            cells += [fmt_ram(stacks[(target, c)].get(k)) for c in stack_cols]
             out.append("| " + " | ".join(cells) + " |")
         out.append("")
         out.extend(aa_table(data[target], cols))

@@ -39,6 +39,7 @@ on group + case + variant.
 | `sram` | The same kinds of draw into a 320x48 RGB565 strip (30 KiB, a uix back buffer's size), plus the per-pixel fallback: points and ellipses on a 4-bit EGA indexed strip (a palette search per point) and points on a 1-bit strip. On ESP32 the strip is always in internal RAM, so it shows draw speed where the big bitmap's results are capped by PSRAM bandwidth. Runs first. | both |
 | `draw` | 2.x's aliased draws against gfx3's `fast_*`: points, lines, rectangles, ellipses, rounded rectangles, quarter arcs and polygons, opaque, translucent and clipped. | both |
 | `text` | 2.x's `draw::text` against `fast_text`: a label and a paragraph in a 1-bit `.fon`, an 8-bit `.vlw`, and a `.ttf` and `.otf` at 16 pixels to the em, solid, translucent and clipped. The plain rows have no caches; `cached` has each library's two (2.x: `font_draw_cache` and `font_measure_cache`; gfx3: `font_glyph_cache` and `text_layout_cache`), warm. The strip's are in `sram`, one 1-bit bitmap case is in `fmt`, and what 2.x can't do (word wrap, centering, rotation, resizing, a gradient, outlines and `text_edges`) is in `gfx3`. The `.otf` kerns 216 different pairs in the paragraph, more than the 128-slot layout cache remembers: with 1024 slots its cached time drops by a third. | both |
+| `image` | 2.x's `draw::image` against `fast_image`: a 320x240 photo as a jpg (whole, at 1/2 and 1/8, clipped, a 48 line strip at a time) and a png, and a png sprite with alpha. Then what only gfx3 does: any scale, quarter turns, a fit through a matrix, rotation, a clip shape, dithering. Each call opens the file as well, so its memory is counted. The files are in `../test_images/`. | both |
 | `dither` | A 160x120 rgb888 picture (worked out in `common/bench_photo.hpp`) onto EGA, 1-bit and rgb565: 2.x's `draw::dithered` (Floyd-Steinberg) against `draw::copy` with `dither()`, and gfx3's Bayer, with gradients and a color for comparison. It needs 58 KB of heap besides the bitmap. The tests save pictures of all of it (`out/dither_*.bmp`). | both |
 | `fmt` | The same draws into 1-bit and 24-bit bitmaps. | both |
 | `pixel` | Pixel conversion (plain, and composited over a background) and bitmap fill and clear. | both |
@@ -63,10 +64,15 @@ round (other load, the OS, an ISR) only adds time, so the fastest round is the s
 
 RAM: before a case is timed, every cache is released and the case runs once. The `ram` column is the
 most heap it had at any moment, so a cached case counts its cache, at the size that case needs. `0 B`
-is a draw that needs no heap (stack isn't counted: gfx3's draws without a cache use a 512-byte stack
-buffer, shadows up to two). gfx3 counts with its `stats_allocator`, on devices too. gfx 2.x is counted
-on the desktop only, by compiling it with a counting `malloc()` (`common/bench_malloc.h`), and on
-devices its cells are empty. The bitmaps drawn into and the fonts aren't included.
+is a draw that needs no heap. gfx3 counts with its `stats_allocator`, on devices too. gfx 2.x is counted
+on the desktop by compiling it with a counting `malloc()` (`common/bench_malloc.h`), and on devices by
+having the linker wrap `malloc()` (`../esp32/src/heap_count.cpp`), which sees the sizes the heap gave
+rather than those asked for, so a little more. The bitmaps drawn into, the fonts and static buffers
+(2.x's jpg decoder has 1.5 KB) aren't included.
+
+Stack: in that same run, the memory below the case is filled with a pattern first, and the `stack`
+column is how far down it changed (`common/bench_stack.hpp`). A 64-bit desktop's frames are bigger than a
+microcontroller's. On a device an interrupt in the middle can add a little.
 
 ## Desktop
 
@@ -116,6 +122,7 @@ python ../bench/collate.py gfx2-esp01.log gfx3-esp01.log
 - **The `sram` group:** its strip (30 KiB) is allocated in internal RAM first, before the big bitmap. On a classic ESP32 with PSRAM (Core2, WROVER), that's the group that shows draw speed, since the big bitmap's results top out at PSRAM bandwidth.
 - **Anti-aliased draws in the strip (`sram` cases named `aa ...`):** lines, the 32-point polyline, the star outline, a rounded-rectangle stroke, a 270 degree arc, a small filled circle and a filled rounded rectangle, drawn the way UI code draws on SPI panels (into an internal-RAM back buffer). Variants: `aa`, with no cache (2.x needs none; gfx3 uses its `GFX_DRAW_CACHE_STACK_SIZE` stack buffer), and `aa+cache` (2.x: its `mask_draw_cache`; gfx3: a draw_cache over a static `BENCH_SRAM_CACHE_BYTES` buffer, 8 KiB, or 4 KiB under `BENCH_SRAM_ONLY`, so internal RAM). The `aa` group's draws into the big bitmap mostly measure PSRAM on boards that have it, and on the Core2 gfx3's heap cache lands in PSRAM too.
 - **Stack use:** builds use `-fstack-usage`, so each function's frame size is in a `.su` file under `.pio/build/<env>/`, next to its object file.
+- **Teensy 4.1:** it runs its code from RAM1, 512 KB shared with its variables, and all of gfx3's cases don't fit at once. Run `gfx3-teensy41` (everything but the `image` group) and `gfx3-teensy41-images`, and give `collate.py` both logs with gfx2's.
 - **USB-CDC S3 boards:** add `-DARDUINO_USB_CDC_ON_BOOT=1` to the board's `board_flags`.
 
 ## collate.py
@@ -126,7 +133,8 @@ python collate.py [-o out.md] [--order gfx2,gfx3] INPUT...
 
 - **Inputs** are any mix of the CSV files and serial logs. You get one markdown table per target, with one column per library.
 - **Ratio column:** with exactly two columns there is a ratio (first / second; above 1 means the second is faster).
+- **A run in parts:** files for the same library and target with no case in common share a column (the Teensy's two gfx3 builds).
 - **Before and after:** two runs of the same library on the same target become separate columns named `lib:file`. So `collate.py before.csv after.csv` shows a regression or an improvement directly.
 
-The CSV row format is `bench,lib,target,group,case,variant,ns_per_call,calls,ram` (bytes; empty when it wasn't
-counted). Files from before the `ram` field still work.
+The CSV row format is `bench,lib,target,group,case,variant,ns_per_call,calls,ram,stack` (bytes; empty when
+they weren't counted). Files from before the `ram` and `stack` fields still work.

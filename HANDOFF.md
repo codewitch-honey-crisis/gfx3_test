@@ -1,26 +1,20 @@
-# gfx 3.0 handoff (2026-12-21, sessions 2-22)
+# gfx 3.0 handoff (2026-12-21, sessions 2-23)
 
 ## NOTES from user after review. (remove what's no longer pertinent in successive handoffs)
 
-I definitely want the benchmarks to report the amount of memory used for each bench. use stats_allocators where necessary to get me RAM perf info basically.
+I don't like gfx3's stack usage compared to 2. 2 used like 1.3KB max and relied more heavily on the heap (which in gfx 3 case would mean allocators)
 
-In tests i got this C:\Users\gazto\Documents\gfx3_test\gfx\include\gfx_dither.hpp(159,1): warning C4702: unreachable code [C:\Users\gazto\Documents\gfx3_test\tests\build\gfx3_test.vcxproj]
+can you look at the benchmark data (*_new.md in the root) and clean up the ones that have an allocator and use a lot of stack - see about shifting it.
+
+In the cases where there's no allocator flag it for me before you change it, i'd almost prefer you use a default allocator for those, because a stack overflow crashes but i want to see and decide case by case potentially. try to keep the stack usage roughly parity with gfx2 wherever possible.
+
+I also noticed you removed the timing/performance ratios w/ 2 compared to 3. I'd like them back please.
+
+Once done, start on the tvg_decoder. I think it should use the same fixed point the TVG file uses if it's not unreasonable to support it. Otherwise stick to converting it to the rasterizer native or whatever is fastest/most efficient.
+
+(Session 23 did png and jpg images, the C4702 in `gfx_dither.hpp`, and the benches' stack column and 2.x's RAM on devices. What's left of the image notes is the vector half:)
 
 As far as images, i want a decoder framework like fonts have. I want decoders for png jpg tvg and svg - you can use gfx 2 as a reference, but remember use allocators and no dynamic allocation
-
-fast_image should be more or less like draw::image is in gfx 2, taking a destination, an image* and a clip rectangle, although with gfx 3 it looks like we're not doing that in the API anymore (not using rects to resize, and making ot more explicit? that's fine but keep it consistent. if so even fast_image should take some kind of scaling. maybe a fixed 16_16?
-
-*I'm not sure if i want an image class or to just take a stream and a format indicator or encoder off draw::image and the like. 
-
-I would perhaps like it to autodetect which kind of image it is like an automatic setting if you don't choose jpg, png or whatever explicitly. not sure it's worth it.
-
-i would definitely like to get the `dimensions` without loading the entire image, which sort of leans towards having an image class.
-
-I want image decoding to early out when the clipping allows for it.
-
-rotation would be nice. TFT_eSPI style rotation on fast_image would be nice. matrix on draw::image if possible. clip region support as well on that, and dithering hopefully. basically i want it to support everything a standard rich draw would, within reason.
-
-The bitch with scaling is jpgs mostly. they would need some kind of row cache to even consider doing it inline on embedded for sizeable jpgs. you can scale by certain fixed increments, but i'd like it to work similarly to how raster fonts resize: choose a close scale and size from there. still, it would need to be able to do it as it's loading, chunking. I'm not sure how possible that is, and what it would require so let me know. I think pngs? can be scaled more readily and of course vector images can.
 
 Now, with vector images, gfx 2 has code for it, and the latest ml_reader is a peephole parser that can handle XML. Pay close attention to the fact that that SVG parser chunks literally everything. It's a peephole parser, it remembers as little as possible, and fires and forgets when rendering shapes. This is what i want. fast and lean. TVG is similer. the geometry class can handle the shapes, although you may be able to do things like draw::rectangle for example? but the coordinates systems are slightly different.
 
@@ -32,6 +26,7 @@ It's unfortunate that the fast_text is slower than gfx 2 as it's a hot item in t
 (Sessions 19 and 20 did the font ids, the text benches and images, and vector fonts, from the notes here; 21 did dithering, 22 shadows and the benches' RAM column.)
 
 Standing rules from the notes and from session 18:
+- **Share major code where possible** (Huffman decoding, say): one copy in flash. (Session 23.)
 - First-class (anti-aliased) draws take fixed point wherever the rasterizer can use it, unless an int makes more sense. Ints go in where fixed does, not the reverse.
 - Nothing in this library is thread safe. A cache used on several threads is several caches. (Fonts can be made on several threads at once, since session 19.)
 - Character sets are mapped through `text_encoder`s.
@@ -58,7 +53,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits)
 ```
 
-Expect 211 tests, 235,736 checks, 0 failures in the normal build (212 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 209 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.` and `10 passed, 0 failed.` from the AVR test (ten programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 227 tests, 240,487 checks, 0 failures in the normal build (228 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 225 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -87,7 +82,8 @@ What the cloud workspace allowed in session 5:
 | 8+ Vector fonts (session 20) | Done: `ttf_font_decoder` (.ttf, .otf, .ttc), `vector_font`, `glyph_edges`, `text_edges`, strokes of text. |
 | Dithering (session 21) | Done: `dither()` over any paint, Bayer and Floyd-Steinberg (`gfx_dither.hpp`). |
 | Shadows (session 22) | Done: `draw::shadow()` for every anti-aliased shape, outset and inset (`gfx_draw_shadow.hpp`). Device runs pending. |
-| 8+ Images, WOFF, WOFF2 | Not started. WOFF2 has a plan: see "WOFF and WOFF2". |
+| 9 Raster images (session 23) | Done: png and jpg decoders, `raster_image`, `draw::fast_image`, `draw::image`. Device runs pending. |
+| 9 Vector images (tvg, svg), WOFF, WOFF2 | Not started. See Session 23 for how tvg and svg fit in, and "WOFF and WOFF2". |
 | Focal radial perf (session 16) | 6.1 ms to 0.53 ms on desktop (0.03x to 0.28x the canvas's hardware-float sqrt). Device runs pending. |
 
 | Rasterizer perf (session 11) | Thin strokes reach 2.x `aa_` with a cache (the polyline 1.3-1.5x, Espmon's graph 1.2-4.3x); no-cache wide strokes and tiny shapes still lose. See Session 11. |
@@ -987,6 +983,41 @@ Decided with the user: shadows are for the first-class draws only, no `fast_` on
 
 **Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `-m32`, ASan/UBSan, gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` with `GFX_STRICT` (no warnings from gfx), the ten AVR programs, both benches on the desktop, and the gfx3 device case list compiled as 32-bit with `BENCH_SRAM_ONLY` and for the Cortex-M7. On a Cortex-M0 at `-Os` the source is 6.4 KB, with 64-bit math only twice a mask tile. Not checked: MSVC (the `/FI` in `bench/CMakeLists.txt` included), xtensa, PlatformIO, hardware.
 
+## Session 23: raster images, stack and device RAM in the benches
+
+Decided with the user: an `image` base over decoders, as fonts have; `fast_image` takes one 16.16 scale, and 0 fits the image to the destination, centered; progressive jpgs are `not_supported`; the benches get image cases, a stack column, and 2.x's RAM on devices. Mid-session: `draw::image` has to be fast through a matrix that only scales or makes quarter turns (`matrix::create_fit_preserve` is the common case).
+
+**Shared code (`gfx_compression.hpp`, internal).** `huffman_table` is one table builder and one decode loop for JPEG (bits from the top of each byte) and DEFLATE (from the bottom); its symbols go to 4095, enough for Brotli. `inflate_reader` is a pull-style zlib/raw decompressor over any source of bytes, so WOFF can use it as it is. `byte_reader` buffers a stream. `GFX_HUFFMAN_BITS` (9; 6 on AVR) and `GFX_STREAM_BUFFER_SIZE` trade RAM for speed.
+
+**Framework (`gfx_image.hpp`).** `image` is what apps pass around: `dimensions()` (from the headers alone) and `raster()`, null for other kinds, as `font::outlines()` is. `raster_image` is over a `raster_image_decoder`, which pushes pieces of the picture (`image_block`) to an `image_sink` from the top down, only the window that's wanted, and stops after its last row. `detect_image()` looks at a stream's first bytes. `auto_image_decoder` (`gfx_auto_image.hpp`) reads either kind; it's opt-in, since it links both.
+- **`raster_image::render(size, window, sink)`** is the streaming resizer both draws use: the decoder halves the picture as far as it can without distorting it, then pixels are averaged (or enlarged bilinearly) through a few rows. `block_height()` returning 0 means pieces are as wide as the window. A decoder that gets that wrong overruns a buffer.
+- **`jpg_image_decoder`:** baseline and extended Huffman, 8 bits, gray, YCbCr and RGB, any 1/2/4 subsampling, restart markers. Not: progressive, arithmetic, 12 bits, CMYK, a scan for each component, more than two tables of a kind. The 4, 2 and 1 point transforms weaken each coefficient by what averaging would have done to it; without that they alias (rms error at 1/8: 3.4 without, 0.9 with). Chroma is decoded larger when the picture is halved, so 4:2:0 at 1/2 has full color detail.
+- **`png_image_decoder`:** all types and depths, tRNS, interlacing (the window is held whole). DEFLATE's window is cut down when the picture is small. No CRC or Adler checks.
+- EXIF orientation isn't applied; an app can pass a `rotation`. Not asked for, but phone photos have it.
+
+**Draws (`gfx_draw_image.hpp`).**
+- **`fast_image(dst, location, img, scale = 1, rotation = r0, clip)`:** any size, eight turns, alpha, any destination (a display's `copy_from()` gets stack-buffered tiles). A scale of 0 fits and centers in the box from `location` to the destination's far edges; the clip has no effect on the size, so redrawing in strips works. An animation that scales down to exactly 0 has to skip that frame.
+- **`image(dst, location, img, [opacity], m, interpolation, [cache], clip)`, and with `dither(img)`.** A matrix that only scales, flips or turns by quarter turns goes the `fast_image` way (`image_upright()`), unless there's a clip shape or dithering. Its edges round to whole pixels: `create_fit_preserve` often centers on half a pixel (320x240 in 100x100 lands at y 12.5). `bilinear`, `bicubic` or a fractional location keep the fraction, by way of strips.
+- **Strips:** anything else keeps 16 rows or so of the picture, plus the overlap sampling needs, and rasterizes the whole rectangle painted with one strip at a time. A pixel's strip depends on its position alone, so there are no seams: tests compare it with `draw::copy` of the whole picture, pixel for pixel, through rotations, skews, clip shapes and Bayer. One renderer lasts the draw, so Floyd-Steinberg carries across strips; it can't be turned or flipped upside down (`not_supported`).
+
+**In the rasterizer:** the 512 byte stack buffer is in a frame only when it's used (`raster_memory`), so a cached draw takes 512 bytes less stack. Same pixels (every AVR hash holds), same speed (101 `aa` and `sram` cases, median 0.99x).
+
+**Speed (desktop gcc, no device runs), against 2.x, opening the file on each call:** photo jpg 320x240 1.2-1.3x, at 1/2 2x, clipped to 100x60 6x, in 5 strips 3.9x; png 8.7x, clipped 9.8x, a 64x64 alpha sprite 11x. The matrix fast way is 1.2x to 4.6x faster than strips.
+
+**Memory:** jpg 8.4 KB of heap at any size (2.x: 5.4 KB, and 1.5 KB of statics that aren't counted), png 38 KB for a 320x240 picture, `image` through a rotation about 27 KB. On the ATmega1284, 5.0 KB for a jpg and 3.8 KB for a 48x36 png. **Stack: 1.8 KB for `fast_image` and 3.9 to 4.9 KB for `draw::image` through strips on x86-64**, less on 32-bit parts (not measured): mind an ESP32 task's 8 KB.
+
+**Flash:** on a Cortex-M0 at `-Os`: compression 3.1 KB, jpg 6.0, png 3.3, the resizer 2.9. No 64-bit math. On an ATmega1284 `draw::image` with both decoders doesn't fit in 128 KB; `fast_image` with both is 55 KB.
+
+**Benches.** `bench_stack.hpp` paints the memory below the frame, runs the case once, and looks for the lowest byte that changed. The CSV has a tenth field, `stack`; `collate.py` reads old files. On devices 2.x's `malloc()` is counted through the linker's `--wrap` (`esp32/src/heap_count.cpp`), only while a case is measured, not while it's timed. New group `image`. `test_images/` has the files, as arrays too.
+
+**The Teensy 4.1 bench outgrew RAM1** (the user's build: "program exceeds memory space"). Code runs from RAM1 there, in 32 KB banks, out of the same 512 KB as the variables; the linker doesn't notice an overflow, only `teensy_size` does. Session 22's was already about 9 KB over by the numbers here. Now the test fonts and images stay in flash (`TEST_FONTS_DATA`, `TEST_IMAGES_DATA`: a Teensy copies plain constants to RAM1), so text timings there aren't strictly comparable with older runs; the strip's buffer is 32 KB, not 48; and gfx3 is two builds, `gfx3-teensy41` (`BENCH_NO_IMAGES`) and `gfx3-teensy41-images` (`BENCH_IMAGES_ONLY`), which `collate.py` joins. The first has 386,060 bytes of code in twelve banks (393,216), and about 48 KB left for the stack: one more bank takes that to 15. After linking for a Teensy, add up `.text.itcm` (rounded up to 32 KB), `.data` and `.bss` against 524,288.
+
+**Checked against others:** png against libpng (272 combinations of type, depth, interlacing, transparency and window: identical); jpg against libjpeg-turbo (7 samplings, 5 sizes, restart markers: identical at full size); resizing against exact weights. About 126,000 damaged files under ASan/UBSan: the third seed found a real overrun (a jpg that isn't subsampled, drawn at under 1/8), fixed, with a test. The harness for this isn't committed.
+
+**Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `-m32`, ASan/UBSan (the whole suite), gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` with `GFX_STRICT`, eleven AVR programs, both desktop benches, and both Teensy 4.1 runners compiled and linked against Teensy's core. **Not checked:** MSVC (the C4702 fix included), xtensa, PlatformIO, hardware. The stack and heap counting on the ESP32 and ESP8266 has never been compiled: `heap_caps_get_allocated_size`, `pxTaskGetStackStart` and `g_pcont` are from memory.
+
+**Next: vector images.** `image` needs a `vector_image` beside `raster_image`, and a virtual for it like `raster()`. A tvg or svg decoder would push shapes (a geometry, a paint, a stroke) to a sink as it reads them, as `outline_sink` does for glyphs. tvg first: it's binary, its coordinates are fixed point, and it settles that interface before svg's parser (htcw_ml 0.3.0). `detect_image()` already knows both. Open: what `fast_image` does with one, and memory for svg's group opacity.
+
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 
 For SVG's `@font-face`, where fonts arrive as base64 in the file. Order: images, then WOFF with them (it shares PNG's zlib), then WOFF2 when the SVG renderer needs it.
@@ -1023,7 +1054,8 @@ So Inter takes about 2.1 MB at its peak to produce 605 KB: over half of a 4 MB P
 
 ## Next steps
 
-0. **Text, if wanted:** PE .fon files; a vertical (top to bottom) layout; fractional glyph positions in the glyph cache; GSUB ligatures. Then images (phase 9), with WOFF, and later WOFF2 (see the section above).
+0. **Text, if wanted:** PE .fon files; a vertical (top to bottom) layout; fractional glyph positions in the glyph cache; GSUB ligatures.
+0. **Images (phase 9):** tvg, then svg (see the end of Session 23), then WOFF (`helpers::inflate_reader` is ready for it), and later WOFF2 (see the section above). Rerun the devices for the `image` group and the stack column.
 1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
 2. **Drop shadows:** done (session 22). Rerun the devices for the `shadow` group and the new ram column.
 3. **Paint perf:** device runs of the paint cases, the focal radial above all (session 16 made it about 12x faster on desktop; the Core2 and S3 numbers predate it), and the first Teensy 4.1 run (`gfx2-teensy41`, `gfx3-teensy41`). The plain radial is 0.98x the canvas on the Core2, 0.54x on desktop. If the focal radial still loses on devices: entry tracking (as the plain radial does, testing t against an entry's bound with A t^2 - 2 B t + C instead of taking a root) is the next step.
@@ -1072,7 +1104,10 @@ When convenient, not blocking:
 ## Gotchas
 
 - **MSVC compiles both branches of an `if constexpr`** in a non-template member of a class template. Guard type-dependent code with `if constexpr` inside the function body, or use always-valid indices.
+- **MSVC C2131: `if constexpr` in a `[&]` lambda can't read a `constexpr` local** of the enclosing function ("read of a variable outside its lifetime", "see usage of 'this'"). Test the template parameter itself, or make it a static member. gcc and clang take either.
 - **MSVC C4101 on `$S3`:** a temporary MSVC makes for a bit-field aggregate built from a runtime value inside another initializer. Build it in a function.
+- **MSVC C2660 / C2664 on a call that's right: a template's names are looked up again where it's instantiated** (its default, permissive mode). In `gfx::draw`, a class with the same name as a draw declared later has to be written `gfx::image`, not `image`. (Diagnosed from the log, not reproduced here.)
+- **MSVC C4324 (padded due to alignment specifier):** any `alignas` that pads a class, even storage for an object built in place. Use a union of the types, which aligns itself.
 - **MSVC C4702:** code after an `if constexpr` branch that always returns is "unreachable" in that instantiation. Put it in an `else`, or end with one shared return.
 - **`fx_mul<Frac, uint32_t>` is a 64-bit multiply.** Use `fx_mul_narrow` when the product fits. Check hot paths with `arm-none-eabi-g++ -mcpu=cortex-m0 -Os -S` and grep for `__aeabi_lmul` / `uldivmod`.
 - **Fold expressions:** don't pass a runtime counter (`i++`) to a constexpr helper; `-Os` won't fold it. Count a local down instead.

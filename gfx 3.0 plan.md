@@ -555,7 +555,7 @@ I want to support TTF/OTF out of the box like GFX does currently. there's code i
 
 Decoders should report monospaced or not, em, ascent, descent, line height, and any other things pertinent to laying out the text. the font class itself uses font decoders to relay this information through it's own api and the text_layout engines use THAT to decide where to plot glyphs. Layout engines themselves will have a cache attached to them that can be set to cache kerning computations (for monospace this isn't necessary).
 
-9. Images and vector documents. PNG and JPG ported, then SVG and TVG as clients of the float overloads.
+9. Images and vector documents. PNG and JPG are done (session 23, written fresh: an `image` base, `raster_image` over decoders; see the handoff). SVG and TVG next.
 
 To be determined. I may actually make draw::image take a stream and an allocator, or i may make an image class, with different image docoders similar to how font works.
 maybe even a vector_image, and raster_image and go whole hog with it.

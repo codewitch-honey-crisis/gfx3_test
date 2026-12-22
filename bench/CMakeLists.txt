@@ -31,7 +31,7 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../gfx2" "${CMAKE_CURRENT_BINARY_D
 
 # the headers are listed so the editor knows how to parse them (CMake Tools only
 # answers for files that belong to a target)
-add_executable(gfx2_bench src/main.cpp src/bench_malloc.cpp src/bench_cases.hpp common/bench_report.hpp common/bench_ram.hpp common/bench_malloc.h common/bench_desktop.hpp)
+add_executable(gfx2_bench src/main.cpp src/bench_malloc.cpp src/bench_cases.hpp common/bench_report.hpp common/bench_ram.hpp common/bench_stack.hpp common/bench_malloc.h common/bench_desktop.hpp)
 # every malloc() in 2.x and its cases is counted, for the ram column
 foreach(t htcw_gfx gfx2_bench)
     if(MSVC)

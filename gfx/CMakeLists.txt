@@ -14,11 +14,16 @@ FetchContent_Declare(htcw_io
 FetchContent_MakeAvailable(htcw_io)
 
 add_library(htcw_gfx STATIC
+    source/gfx_compression.cpp
     source/gfx_core.cpp
     source/gfx_draw_cache.cpp
+    source/gfx_draw_image.cpp
     source/gfx_draw_shadow.cpp
     source/gfx_encoding.cpp
     source/gfx_font.cpp
+    source/gfx_image.cpp
+    source/gfx_jpg_image.cpp
+    source/gfx_png_image.cpp
     source/gfx_text.cpp
     source/gfx_ttf_font.cpp
     source/gfx_vector_font.cpp
@@ -28,8 +33,10 @@ add_library(htcw_gfx STATIC
     # how to parse files that belong to a target. Unlisted, a header loses its
     # include path as soon as CMake has configured. They aren't compiled.
     include/gfx.hpp
+    include/gfx_auto_image.hpp
     include/gfx_bitmap.hpp
     include/gfx_color.hpp
+    include/gfx_compression.hpp
     include/gfx_core.hpp
     include/gfx_dither.hpp
     include/gfx_draw_cache.hpp
@@ -37,6 +44,7 @@ add_library(htcw_gfx STATIC
     include/gfx_draw_copy.hpp
     include/gfx_draw_fast.hpp
     include/gfx_draw_icon.hpp
+    include/gfx_draw_image.hpp
     include/gfx_draw_paint.hpp
     include/gfx_draw_raster.hpp
     include/gfx_draw_shadow.hpp
@@ -47,11 +55,14 @@ add_library(htcw_gfx STATIC
     include/gfx_encoding.hpp
     include/gfx_font.hpp
     include/gfx_geometry.hpp
+    include/gfx_image.hpp
+    include/gfx_jpg_image.hpp
     include/gfx_math.hpp
     include/gfx_matrix.hpp
     include/gfx_memory.hpp
     include/gfx_palette.hpp
     include/gfx_pixel.hpp
+    include/gfx_png_image.hpp
     include/gfx_positioning.hpp
     include/gfx_surface.hpp
     include/gfx_target.hpp

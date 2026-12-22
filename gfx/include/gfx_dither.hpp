@@ -56,6 +56,19 @@ struct dithered_paint final {
     /// @brief What happens at edges.
     dither_edges edges;
 };
+namespace helpers {
+// an image (gfx_image.hpp), which dither() has a form of its own for
+template <typename T, typename = void>
+struct is_image {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct is_image<T, void_t<decltype(T::is_image)>> {
+    static constexpr bool value = true;
+};
+template <typename T>
+inline constexpr bool is_image_v = is_image<T>::value;
+}  // namespace helpers
 /// @brief Dithers a color.
 /// @tparam Mode how: bayer unless you say
 /// @param color the color, in any pixel type that isn't indexed
@@ -73,7 +86,7 @@ helpers::enable_if_t<is_pixel_v<Paint>, dithered_paint<solid_paint<Paint>, Mode>
 /// @param edges what to do at anti-aliased edges
 /// @return the paint
 template <dither_mode Mode = dither_mode::bayer, typename Paint>
-helpers::enable_if_t<!is_pixel_v<Paint>, dithered_paint<Paint, Mode>> dither(const Paint& paint, dither_edges edges = dither_edges::blend) {
+helpers::enable_if_t<!is_pixel_v<Paint> && !helpers::is_image_v<Paint>, dithered_paint<Paint, Mode>> dither(const Paint& paint, dither_edges edges = dither_edges::blend) {
     return dithered_paint<Paint, Mode>{paint, edges};
 }
 
@@ -155,8 +168,12 @@ class dither_quantizer final {
         if constexpr (ch<N>::bit_depth < 8) {
             out->template channel_in_place<N>(typename ch<N>::int_type(level));
             return (level * 255 + top / 2) / top;
+        } else {
+            // (in an else: MSVC calls it unreachable after the return)
+            (void)out;
+            (void)level;
+            return v;
         }
-        return v;
     }
 
    public:

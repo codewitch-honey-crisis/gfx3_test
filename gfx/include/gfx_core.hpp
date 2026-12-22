@@ -26,6 +26,14 @@
 #else
 #define GFX_FORCE_INLINE inline
 #endif
+// for functions with a big frame, so their callers don't carry it
+#if defined(_MSC_VER) && !defined(__clang__)
+#define GFX_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define GFX_NOINLINE __attribute__((noinline))
+#else
+#define GFX_NOINLINE
+#endif
 
 // gfx's own defines carry no HTCW_ prefix. htcw_bits still reads its own
 // HTCW_BIG_ENDIAN / HTCW_LITTLE_ENDIAN, so the gfx overrides are forwarded.

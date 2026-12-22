@@ -18,6 +18,12 @@
 using namespace gfx;
 #define BENCH_PRINTF Serial.printf
 #include "bench_cases.hpp"
+#ifdef ESP8266
+extern "C" {
+#include <cont.h>
+extern cont_t* g_pcont;
+}
+#endif
 
 #ifndef BENCH_BUDGET_MS
 #define BENCH_BUDGET_MS 500
@@ -27,6 +33,8 @@ using namespace gfx;
 // ESP8266: one heap of internal RAM (about 50 KB free), no PSRAM. Only the
 // sram group's strip fits; the env defines BENCH_SRAM_ONLY so the rest isn't
 // built. The software watchdog needs a yield() at least every ~3 s.
+// where the sketch's own 4 KB stack ends, for the stack column
+static const void* stack_end() { return g_pcont->stack; }
 static void* alloc_internal(size_t bytes) { return malloc(bytes); }
 [[maybe_unused]] static void* alloc_psram(size_t) { return nullptr; }
 static void free_mem(void* p) { free(p); }
@@ -43,7 +51,9 @@ static void pause_task() { yield(); }
 // in DTCM, the fastest RAM, and the 320x240 bitmap is a malloc() in RAM2
 // (the target name says "ram2"), playing PSRAM's part on the ESP32s.
 // EXTMEM (the 4.1's optional PSRAM chips) isn't used.
-static uint8_t g_dtcm_strip[48 * 1024] __attribute__((aligned(32)));
+extern unsigned long _ebss;  // the stack grows down to it
+static const void* stack_end() { return &_ebss; }
+static uint8_t g_dtcm_strip[32 * 1024] __attribute__((aligned(32)));
 static bool g_dtcm_strip_used = false;
 static void* alloc_internal(size_t bytes) {
     if (!g_dtcm_strip_used && bytes <= sizeof(g_dtcm_strip)) {
@@ -79,6 +89,7 @@ static int64_t now_us() {
 }
 static void pause_task() { yield(); }
 #else
+static const void* stack_end() { return pxTaskGetStackStart(nullptr); }
 static void* alloc_internal(size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
 static void* alloc_psram(size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
 static void free_mem(void* p) { heap_caps_free(p); }
@@ -90,6 +101,7 @@ static void pause_task() { vTaskDelay(1); }
 #endif
 
 static void run() {
+    bench::stack_floor() = stack_end;
     // the sram group's strip goes in internal RAM, allocated first so the big
     // bitmap can't take that memory on boards where it would fit internally
     void* sram_mem = alloc_internal(bench::sram_buffer_bytes());

@@ -4,10 +4,10 @@
 // Output is collatable: besides the readable table printed as cases run,
 // csv() emits one line per result:
 //
-//   bench,<lib>,<target>,<group>,<case>,<variant>,<ns_per_call>,<calls>,<ram>
+//   bench,<lib>,<target>,<group>,<case>,<variant>,<ns_per_call>,<calls>,<ram>,<stack>
 //
 // ram is the most heap one call takes, in bytes (see bench_ram.hpp), empty
-// where it isn't counted.
+// where it isn't counted. stack is the most stack it takes (bench_stack.hpp).
 //
 // Every line starts with "bench," so collate.py can pull them out of a CSV
 // file or straight out of a serial monitor log. Rows from different libraries
@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "bench_ram.hpp"
+#include "bench_stack.hpp"
 
 // the device build routes output to its serial port
 #ifndef BENCH_PRINTF
@@ -32,7 +33,7 @@ namespace bench {
 // lower it with -DBENCH_MAX_RESULTS=n; later results still print, but the CSV
 // leaves them out, and says so.
 #ifndef BENCH_MAX_RESULTS
-#define BENCH_MAX_RESULTS 288
+#define BENCH_MAX_RESULTS 320
 #endif
 static constexpr size_t k_max_results = BENCH_MAX_RESULTS;
 
@@ -42,7 +43,8 @@ struct result {
     const char* variant;
     double ns;
     long calls;
-    long ram;  // bytes, -1: not counted
+    long ram;    // bytes, -1: not counted
+    long stack;  // the same
 };
 
 class reporter final {
@@ -59,13 +61,14 @@ class reporter final {
     const char* target() const { return m_target; }
     void begin(const char* description) const {
         BENCH_PRINTF("%s on %s: %s\nns per call, lower is better\n\n", m_lib, m_target, description);
-        BENCH_PRINTF("%-6s %-38s %-9s %12s %9s %9s\n", "group", "case", "variant", "ns", "calls", "ram");
+        BENCH_PRINTF("%-6s %-38s %-9s %12s %9s %9s %7s\n", "group", "case", "variant", "ns", "calls", "ram", "stack");
     }
-    void add(const char* group, const char* name, const char* variant, double ns, long calls, long ram = -1) {
-        char mem[24] = "-";
+    void add(const char* group, const char* name, const char* variant, double ns, long calls, long ram = -1, long stack = -1) {
+        char mem[24] = "-", deep[24] = "-";
         if (ram >= 0) snprintf(mem, sizeof(mem), "%ld", ram);
-        BENCH_PRINTF("%-6s %-38s %-9s %12.0f %9ld %9s\n", group, name, variant, ns, calls, mem);
-        if (m_count < k_max_results) m_rows[m_count++] = result{group, name, variant, ns, calls, ram};
+        if (stack >= 0) snprintf(deep, sizeof(deep), "%ld", stack);
+        BENCH_PRINTF("%-6s %-38s %-9s %12.0f %9ld %9s %7s\n", group, name, variant, ns, calls, mem, deep);
+        if (m_count < k_max_results) m_rows[m_count++] = result{group, name, variant, ns, calls, ram, stack};
         else ++m_lost;
     }
     // calls line(text) once for the header and once per result. Each text
@@ -73,7 +76,7 @@ class reporter final {
     template <typename Line>
     void csv(Line line) const {
         char buf[200];
-        line("bench,lib,target,group,case,variant,ns_per_call,calls,ram");
+        line("bench,lib,target,group,case,variant,ns_per_call,calls,ram,stack");
         for (size_t i = 0; i < m_count; ++i) {
             const result& r = m_rows[i];
             snprintf(buf, sizeof(buf), "bench,%s,%s,%s,%s,%s,%.1f,%ld,", m_lib, m_target, r.group, r.name, r.variant, r.ns, r.calls);
@@ -81,6 +84,9 @@ class reporter final {
                 const size_t n = strlen(buf);
                 snprintf(buf + n, sizeof(buf) - n, "%ld", r.ram);
             }
+            const size_t n = strlen(buf);
+            if (r.stack >= 0) snprintf(buf + n, sizeof(buf) - n, ",%ld", r.stack);
+            else snprintf(buf + n, sizeof(buf) - n, ",");
             line(buf);
         }
         if (m_lost != 0) BENCH_PRINTF("%u results didn't fit and aren't in the CSV: raise BENCH_MAX_RESULTS\n", (unsigned)m_lost);
@@ -133,10 +139,13 @@ struct context {
     template <typename Fn>
     void run(const char* group, const char* name, const char* variant, Fn fn) {
         if (skips(group, name)) return;
-        const long ram = ram_of(fn);
+        long stack = -1;
+        auto once = [&] { stack = stack_of(fn); };
+        const long ram = ram_of(once);
+        if (stack < 0) once();  // (nothing counts the heap)
         long calls = 0;
         const double ns = time_ns_per_call(now_ns, budget_ns, fn, &calls);
-        rep.add(group, name, variant, ns, calls, ram);
+        rep.add(group, name, variant, ns, calls, ram, stack);
         idle();
     }
 };

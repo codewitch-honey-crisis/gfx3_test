@@ -17,7 +17,7 @@ if(NOT TARGET htcw_gfx)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../gfx" gfx3)
 endif()
 
-add_executable(gfx3_bench src/main.cpp src/bench_cases.hpp ../common/bench_report.hpp ../common/bench_ram.hpp ../common/bench_desktop.hpp)
+add_executable(gfx3_bench src/main.cpp src/bench_cases.hpp ../common/bench_report.hpp ../common/bench_ram.hpp ../common/bench_stack.hpp ../common/bench_desktop.hpp)
 if(MSVC)
     target_compile_options(gfx3_bench PRIVATE /Zc:__cplusplus)
     target_compile_definitions(gfx3_bench PRIVATE _CRT_SECURE_NO_WARNINGS)

@@ -1,0 +1,762 @@
+#ifndef GFX_DRAW_IMAGE_HPP
+#define GFX_DRAW_IMAGE_HPP
+/// @file gfx_draw_image.hpp
+/// Drawing images: draw::fast_image() at whole pixels, scaled and turned by
+/// quarter turns, and draw::image() through any transform and clip, dithered
+/// if you like.
+///
+/// The picture is decoded as it's drawn, from the top down. What's outside the
+/// clip isn't converted or resized, and nothing below it is decoded at all.
+///
+/// Memory, on top of the decoder's own, comes from the raster_image's allocator
+/// for the length of the draw:
+/// - None for fast_image() at the image's size, or a JPEG's at 1/2, 1/4 or 1/8.
+/// - A few rows for fast_image() at any other size.
+/// - The same for draw::image() through a matrix that only scales, flips and
+///   turns by quarter turns (matrix::create_fit_preserve(), say), unless it has
+///   a clip shape or dithers: it's drawn as fast_image() would. See image().
+/// - A strip of the picture (16 rows or so, as wide as what's visible) for
+///   draw::image() when it resamples, clips to a shape or dithers. Every pixel
+///   is drawn from one strip, so there are no seams.
+#include "gfx_dither.hpp"
+#include "gfx_draw_icon.hpp"
+#include "gfx_image.hpp"
+
+/// The stack buffer image pixels are converted in for a destination with a
+/// copy_from() of its own (a display driver's), in bytes.
+#ifndef GFX_IMAGE_STACK_SIZE
+#ifdef __AVR__
+#define GFX_IMAGE_STACK_SIZE 64
+#else
+#define GFX_IMAGE_STACK_SIZE 512
+#endif
+#endif
+
+namespace gfx {
+/// @brief An image to draw dithered. Make one with dither(img).
+/// @tparam Mode how
+template <dither_mode Mode>
+struct dithered_image final {
+    /// @brief The image.
+    const image& source;
+    /// @brief What happens at edges.
+    dither_edges edges;
+};
+/// @brief Dithers an image, for draw::image(). floyd_steinberg needs a draw cache,
+/// and an image that isn't turned or flipped upside down.
+/// @tparam Mode how: bayer unless you say
+/// @param source the image (it must outlive the draw)
+/// @param edges what to do at anti-aliased edges
+/// @return what to pass to draw::image()
+template <dither_mode Mode = dither_mode::bayer>
+dithered_image<Mode> dither(const image& source, dither_edges edges = dither_edges::blend) {
+    return dithered_image<Mode>{source, edges};
+}
+
+namespace helpers {
+// ---- whole pixels ----
+
+// a length scaled by a 16.16 factor, rounded; 0 for none, 65535 for too long
+inline uint32_t image_scaled(uint16_t length, int32_t factor) {
+    if (factor <= 0) return 0;
+    const uint32_t whole = uint32_t(factor) >> 16, part = uint32_t(factor) & 0xFFFFu;
+    const uint32_t n = uint32_t(length) * whole + ((uint32_t(length) * part + 32768u) >> 16);
+    return n > 32767 ? 65535u : n == 0 && length != 0 ? 1u : n;
+}
+
+// the largest size with a picture's proportions that fits in room; {0, 0} for no room
+inline size16 image_fitted(size16 size, int32_t width, int32_t height) {
+    if (width <= 0 || height <= 0 || size.width == 0 || size.height == 0) return size16(0, 0);
+    const uint32_t w = size.width, h = size.height, rw = uint32_t(width > 65535 ? 65535 : width), rh = uint32_t(height > 65535 ? 65535 : height);
+    const bool tall = w * rh <= h * rw;  // it runs out of height first
+    const uint32_t fw = tall ? w * rh / h + (w * rh % h >= h - h / 2 ? 1u : 0u) : rw, fh = tall ? rh : h * rw / w + (h * rw % w >= w - w / 2 ? 1u : 0u);
+    return size16(uint16_t(fw == 0 ? 1 : fw), uint16_t(fh == 0 ? 1 : fh));
+}
+
+// Puts an image's pieces on a destination, turned, converted and blended.
+template <typename Destination>
+class image_put final : public image_sink {
+    using D = typename Destination::pixel_type;
+    using row_rgb = rgb_pixel<24>;
+    static constexpr bool mem = D::byte_aligned && has_span_v<Destination>;
+    static constexpr bool readable = is_draw_source_v<Destination>;
+    Destination& m_dst;
+    srect16 m_clip;  // inside the destination
+    spoint16 m_location;
+    size16 m_size;  // upright
+    rotation m_rotation;
+    uint8_t m_opacity;
+    // the last color, for destinations where converting one is a search
+    uint32_t m_last;
+    D m_last_out;
+    bool m_have;
+
+    GFX_FORCE_INLINE gfx_result color(uint32_t r, uint32_t g, uint32_t b, D* out) {
+        const row_rgb c{uint8_t(r), uint8_t(g), uint8_t(b)};
+        if constexpr (D::is_indexed) {
+            const uint32_t key = r << 16 | g << 8 | b;
+            if (!m_have || key != m_last) {
+                const gfx_result res = convert_palette_from(m_dst, c, &m_last_out);
+                if (res != gfx_result::success) return res;
+                m_last = key;
+                m_have = true;
+            }
+            *out = m_last_out;
+        } else {
+            *out = convert<D>(c);
+        }
+        return gfx_result::success;
+    }
+    // a run of the destination's row y from x: s is its first pixel, and the next is step on
+    gfx_result opaque(int x, int y, int count, const uint8_t* s, ptrdiff_t step, unsigned g, unsigned b) {
+        row_writer<Destination, mem> wr{m_dst, nullptr};
+        if (!wr.begin(x, y)) return gfx_result::invalid_state;
+        for (int i = 0; i < count; ++i, s += step) {
+            D px;
+            gfx_result r = color(s[0], s[g], s[b], &px);
+            if (r == gfx_result::success) r = wr.put(x + i, y, i, px);
+            if (r != gfx_result::success) return r;
+        }
+        return gfx_result::success;
+    }
+    gfx_result blended(int x, int y, int count, const uint8_t* s, ptrdiff_t step, unsigned g, unsigned b, bool alpha) {
+        row_writer<Destination, mem> wr{m_dst, nullptr};
+        if (!wr.begin(x, y)) return gfx_result::invalid_state;
+        for (int i = 0; i < count; ++i, s += step) {
+            uint32_t a = alpha ? s[3] : 255u;
+            if (m_opacity != 255) a = div255(a * m_opacity);
+            if (a == 0) continue;
+            D px;
+            gfx_result r = gfx_result::success;
+            if constexpr (!readable) {
+                if (a < 128) continue;
+                r = color(s[0], s[g], s[b], &px);
+            } else if constexpr (D::is_indexed) {
+                rgba_pixel<32> c(s[0], s[g], s[b], 255);
+                if (a < 255) {
+                    rgba_pixel<32> under;
+                    r = convert_palette_to(m_dst, wr.get(x + i, y, i), &under);
+                    if (r != gfx_result::success) return r;
+                    c = c.blend8(under, uint8_t(a));
+                }
+                r = convert_palette_from(m_dst, c, &px);
+            } else {
+                r = color(s[0], s[g], s[b], &px);
+                if (a < 255) px = blend_px(typename blend_tag<Destination>::type{}, px, wr.get(x + i, y, i), a);
+            }
+            if (r == gfx_result::success) r = wr.put(x + i, y, i, px);
+            if (r != gfx_result::success) return r;
+        }
+        return gfx_result::success;
+    }
+    // through the destination's own copy_from(), a stack buffer at a time
+    static constexpr bool by_copy() {
+        if constexpr (D::is_indexed || !D::byte_aligned || mem) {
+            return false;
+        } else {
+            return has_copy_from_v<Destination, const_bitmap<D>>;
+        }
+    }
+    gfx_result copied(int x1, int y1, int x2, int y2, const image_block& b, ptrdiff_t across, unsigned gi, unsigned bi) {
+        constexpr int room = int(GFX_IMAGE_STACK_SIZE / D::packed_size);
+        alignas(uint32_t) uint8_t buffer[GFX_IMAGE_STACK_SIZE];
+        for (int x = x1; x <= x2; x += room) {
+            const int w = x2 - x + 1 < room ? x2 - x + 1 : room, rows = room / w;
+            for (int y = y1; y <= y2; y += rows) {
+                const int h = y2 - y + 1 < rows ? y2 - y + 1 : rows;
+                uint8_t* d = buffer;
+                for (int j = 0; j < h; ++j) {
+                    const uint8_t* s = from(b, x, y + j);
+                    for (int i = 0; i < w; ++i, s += across, d += D::packed_size) {
+                        D px;
+                        (void)color(s[0], s[gi], s[bi], &px);
+                        pixel_store<D>::store(d, px);
+                    }
+                }
+                const gfx_result r = draw::copy(m_dst, spoint16(int16_t(x), int16_t(y)), const_bitmap<D>(size16(uint16_t(w), uint16_t(h)), buffer), copy_mode::replace);
+                if (r != gfx_result::success) return r;
+            }
+        }
+        return gfx_result::success;
+    }
+    // where in a piece the pixel for (x, y) is
+    const uint8_t* from(const image_block& b, int x, int y) const {
+        const icon_walk w = icon_locate(m_rotation, m_size.width, m_size.height, int32_t(x) - m_location.x, int32_t(y) - m_location.y);
+        return b.data + ptrdiff_t(w.sy - b.bounds.y1) * ptrdiff_t(b.stride) + ptrdiff_t(w.sx - b.bounds.x1) * ptrdiff_t(b.pixels);
+    }
+
+   public:
+    image_put(Destination& destination, spoint16 location, size16 size, rotation rot, uint8_t opacity)
+        : m_dst(destination), m_clip(), m_location(location), m_size(size), m_rotation(rot), m_opacity(opacity), m_last(0), m_last_out(), m_have(false) {}
+    // the part of the upright picture that shows; false for none
+    bool window(const srect16* clip, rect16* out) {
+        srect16 c;
+        if (!draw_clip(m_dst, clip, &c)) return false;
+        // (a surface can hang off its target)
+        const rect16 dv = reachable_bounds(m_dst);
+        if (dv.x1 > dv.x2 || dv.y1 > dv.y2 || !c.intersects((srect16)dv)) return false;
+        c = c.crop((srect16)dv);
+        int x1, y1, x2, y2;
+        if (!icon_visible(m_location, rotate_size(m_size, m_rotation), c, &x1, &y1, &x2, &y2)) return false;
+        m_clip = srect16(int16_t(x1), int16_t(y1), int16_t(x2), int16_t(y2));
+        const icon_walk a = icon_locate(m_rotation, m_size.width, m_size.height, int32_t(x1) - m_location.x, int32_t(y1) - m_location.y);
+        const icon_walk b = icon_locate(m_rotation, m_size.width, m_size.height, int32_t(x2) - m_location.x, int32_t(y2) - m_location.y);
+        *out = rect16(uint16_t(a.sx), uint16_t(a.sy), uint16_t(b.sx), uint16_t(b.sy)).normalize();
+        return true;
+    }
+    gfx_result block(const image_block& b) override {
+        // the piece's corners, turned
+        const int32_t w = m_size.width, h = m_size.height;
+        auto turn = [&](int32_t x, int32_t y, int32_t* ox, int32_t* oy) {
+            if ((uint8_t(m_rotation) & 4) != 0) x = w - 1 - x;
+            switch (uint8_t(m_rotation) & 3) {
+                case 0: *ox = x; *oy = y; break;
+                case 1: *ox = h - 1 - y; *oy = x; break;
+                case 2: *ox = w - 1 - x; *oy = h - 1 - y; break;
+                default: *ox = y; *oy = w - 1 - x; break;
+            }
+            *ox += m_location.x;
+            *oy += m_location.y;
+        };
+        int32_t ax, ay, bx, by;
+        turn(b.bounds.x1, b.bounds.y1, &ax, &ay);
+        turn(b.bounds.x2, b.bounds.y2, &bx, &by);
+        int32_t x1 = ax < bx ? ax : bx, x2 = ax < bx ? bx : ax, y1 = ay < by ? ay : by, y2 = ay < by ? by : ay;
+        if (x1 < m_clip.x1) x1 = m_clip.x1;
+        if (y1 < m_clip.y1) y1 = m_clip.y1;
+        if (x2 > m_clip.x2) x2 = m_clip.x2;
+        if (y2 > m_clip.y2) y2 = m_clip.y2;
+        if (x1 > x2 || y1 > y2) return gfx_result::success;
+        const icon_walk wk = icon_locate(m_rotation, w, h, 0, 0);  // (its steps are the same everywhere)
+        const ptrdiff_t step = ptrdiff_t(wk.dx) * ptrdiff_t(b.pixels) + ptrdiff_t(wk.dy) * ptrdiff_t(b.stride);
+        // gray is a color whose channels are all in one place
+        const unsigned g = b.pixels == image_pixels::gray8 ? 0 : 1, bl = g * 2;
+        const bool alpha = b.pixels == image_pixels::rgba8888;
+        if constexpr (by_copy()) {
+            if (!alpha && m_opacity == 255) return copied(int(x1), int(y1), int(x2), int(y2), b, step, g, bl);
+        }
+        for (int32_t y = y1; y <= y2; ++y) {
+            const uint8_t* const s = from(b, int(x1), int(y));
+            const int n = int(x2 - x1 + 1);
+            const gfx_result r = alpha || m_opacity != 255 ? blended(int(x1), int(y), n, s, step, g, bl, alpha) : opaque(int(x1), int(y), n, s, step, g, bl);
+            if (r != gfx_result::success) return r;
+        }
+        return gfx_result::success;
+    }
+};
+template <typename Destination>
+gfx_result image_put_all(Destination& destination, spoint16 location, const raster_image& source, size16 size, rotation rot, uint8_t opacity, const srect16* clip,
+                         resample_mode how) {
+    image_put<Destination> put(destination, location, size, rot, opacity);
+    rect16 window;
+    return put.window(clip, &window) ? source.render(size, window, put, how) : gfx_result::success;
+}
+
+// ---- strips ----
+
+// the part of a picture that's in memory, and the part of that to draw from
+struct image_strip final {
+    const uint8_t* data;  // held's top left, 3 or 4 bytes to a pixel
+    size_t stride;
+    rect16 held;
+    size16 size;       // the whole picture's
+    int32_t from, to;  // the rows whose pixels it draws, 16.16: from <= v < to
+};
+// it as a draw source the size of the picture, for a texture to sample
+template <typename PixelType>
+class image_strip_source final {
+    const image_strip* m_strip;
+
+   public:
+    using type = image_strip_source;
+    using pixel_type = PixelType;
+    using palette_type = palette_none<PixelType>;
+    explicit image_strip_source(const image_strip& strip) : m_strip(&strip) {}
+    size16 dimensions() const { return m_strip->size; }
+    rect16 bounds() const { return dimensions().bounds(); }
+    gfx_cspan cspan(point16 at) const {
+        const image_strip& s = *m_strip;
+        const uint16_t x = at.x < s.held.x1 ? s.held.x1 : at.x > s.held.x2 ? s.held.x2 : at.x;
+        const uint16_t y = at.y < s.held.y1 ? s.held.y1 : at.y > s.held.y2 ? s.held.y2 : at.y;
+        return gfx_cspan{s.data + size_t(y - s.held.y1) * s.stride + size_t(x - s.held.x1) * PixelType::packed_size, size_t(s.held.x2 - x + 1) * PixelType::packed_size};
+    }
+    gfx_result point(point16 at, pixel_type* out_pixel) const {
+        *out_pixel = pixel_store<PixelType>::load(cspan(at).cdata);
+        return gfx_result::success;
+    }
+};
+// a paint of the strip's own pixels, transparent everywhere else
+template <typename PixelType>
+struct image_strip_paint final {
+    static constexpr bool is_paint = true;
+    using pixel_type = PixelType;
+    using palette_type = palette_none<PixelType>;
+    const image_strip_source<PixelType>& source;
+    const image_strip& strip;
+    matrix placement;
+    resample_mode interpolation;
+    uint8_t opacity;
+};
+template <typename W, typename PixelType>
+class image_strip_context final {
+    const image_strip& m_strip;
+    paint_mapper m_map;
+    texture_context<W, image_strip_source<PixelType>> m_texture;
+
+    // Which strip a pixel is drawn from depends on the pixel alone, not on the
+    // run it comes in, so strips neither overlap nor leave gaps.
+    int32_t row_at(int x, int y) const {
+        int32_t u, v;
+        m_map.at(x, y, &u, &v);
+        return v;
+    }
+
+   public:
+    template <typename Xf>
+    image_strip_context(const image_strip_paint<PixelType>& p, const Xf& m)
+        : m_strip(p.strip), m_map(), m_texture(texture<image_strip_source<PixelType>>(p.source, p.placement, spread_method::pad, p.interpolation, p.opacity), m) {
+        matrix inv;
+        if (paint_inverse(p.placement, m, &inv)) m_map.set(inv);
+    }
+    bool valid() const { return m_texture.valid(); }
+    void fill(int x, int y, int n, W* px, uint8_t* al) {
+        // rows go one way along a run: the pixels in this strip are together
+        auto mine = [&](int i) {
+            const int32_t v = row_at(x + i, y);
+            return v < m_strip.from ? -1 : v >= m_strip.to ? 1 : 0;
+        };
+        int a = 0, b = n;
+        const int first = mine(0), last = m_map.b == 0 || n == 1 ? first : mine(n - 1);
+        if (first != 0 || last != 0) {
+            if (first == last) {
+                b = 0;
+            } else {
+                const int up = first < last ? 1 : -1;
+                // the first pixel that's past the start, and the first past the end
+                auto search = [&](int past) {
+                    int lo = 0, hi = n;
+                    while (lo < hi) {
+                        const int mid = (lo + hi) / 2;
+                        if (mine(mid) * up >= past) hi = mid;
+                        else lo = mid + 1;
+                    }
+                    return lo;
+                };
+                a = search(0);
+                b = search(1);
+            }
+        }
+        for (int i = 0; i < a && i < n; ++i) al[i] = 0;
+        if (b > a) m_texture.fill(x + a, y, b - a, px + a, al + a);
+        for (int i = b > a ? b : 0; i < n; ++i) al[i] = 0;
+    }
+};
+template <typename W, typename PixelType>
+struct paint_context_select<W, image_strip_paint<PixelType>, void> {
+    using type = image_strip_context<W, PixelType>;
+    template <typename Xf>
+    static type make(const image_strip_paint<PixelType>& p, const Xf& m, draw_cache*) {
+        return type(p, m);
+    }
+};
+
+// Gathers an image's pieces into strips, and has each drawn.
+class image_strips : public image_sink {
+    allocator& m_alloc;
+    uint8_t* m_memory;
+    size_t m_size;
+    rect16 m_window;
+    uint32_t m_first, m_next;  // the rows held: m_first <= y < m_next
+    uint32_t m_rows;           // the most there's room for
+    uint8_t m_overlap;         // the rows sampling reaches past a pixel's own
+    uint8_t m_channels;
+    size_t m_scratch;  // what's left at the end for the rasterizer
+
+    void put(const image_block& b, const rect16& part, uint32_t y);
+    gfx_result flush(bool last);
+
+   protected:
+    image_strip m_strip;
+    ~image_strips();
+    virtual gfx_result draw_strip() = 0;
+    // memory for the rasterizer, after the rows
+    void* scratch(size_t* out_size) const {
+        *out_size = m_scratch;
+        return m_memory + (m_size - m_scratch);
+    }
+
+   public:
+    image_strips(allocator& alloc, size16 size);
+    image_strips(const image_strips&) = delete;
+    image_strips& operator=(const image_strips&) = delete;
+    bool reserve(const rect16& window, uint8_t channels, uint16_t block_height, uint8_t overlap, size_t scratch);
+    gfx_result block(const image_block& b) override;
+};
+
+struct image_plain final {
+    template <typename Paint>
+    Paint operator()(const Paint& p) const {
+        return p;
+    }
+    static constexpr bool dithers = false, in_order = false;
+};
+template <dither_mode Mode>
+struct image_dither final {
+    dither_edges edges;
+    template <typename Paint>
+    dithered_paint<Paint, Mode> operator()(const Paint& p) const {
+        return dithered_paint<Paint, Mode>{p, edges};
+    }
+    static constexpr bool dithers = true, in_order = Mode == dither_mode::floyd_steinberg;
+};
+
+// a transform as a matrix (rounded, for a float one)
+inline matrix image_matrix(const identity_matrix&) { return matrix::create_translate(0, 0); }
+inline matrix image_matrix(const matrix& m) { return m; }
+#ifndef GFX_NO_FLOATING_POINT
+inline matrix image_matrix(const matrixr& m) {
+    return matrix::from_raw(paint_float_raw(m.a), paint_float_raw(m.b), paint_float_raw(m.c), paint_float_raw(m.d), paint_float_raw(m.e), paint_float_raw(m.f));
+}
+#endif
+
+// Draws the strips: the picture's edges, painted with each in turn. One
+// renderer lasts the whole draw, so Floyd-Steinberg carries on from strip to strip.
+template <typename Destination, typename PixelType, typename Edges, typename Wrap, typename Clip>
+class image_strip_draw final : public image_strips {
+    using paint = image_strip_paint<PixelType>;
+    using wrapped = decltype(declval_helper<const Wrap&>()(declval_helper<const paint&>()));
+    const Edges& m_edges;
+    matrix m_forward;  // the picture's pixels to the destination's, near enough
+    draw_cache* m_cache;
+    const Clip& m_clip;
+    image_strip_source<PixelType> m_source;
+    span_renderer_t<Destination, wrapped> m_renderer;
+
+    static const srect16* rect_of(const Clip& clip) {
+        if constexpr (is_shape_clip<Clip>::value) {
+            return clip.rect_ptr();
+        } else {
+            return clip_rect(clip);
+        }
+    }
+    // the pixels a strip can reach
+    srect16 reach() const {
+        const srect16& all = m_renderer.clip();
+        const matrix& p = m_forward;
+        const uint32_t most = (math::uabs(p.a.raw) | math::uabs(p.b.raw) | math::uabs(p.c.raw) | math::uabs(p.d.raw)) >> 16;
+        if (most >= 64) return all;  // (the corners could overflow)
+        const raster_xform x(p);
+        const int32_t h = int32_t(m_strip.size.height) * raster_one;
+        const int32_t top = m_strip.from < 0 ? 0 : m_strip.from >> 8, bottom = m_strip.to >> 8 > h ? h : m_strip.to >> 8;
+        int32_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+        for (int i = 0; i < 4; ++i) {
+            int32_t u, v;
+            x.map((i & 1) != 0 ? int32_t(m_strip.size.width) * raster_one : 0, (i & 2) != 0 ? bottom : top, &u, &v);
+            if (i == 0 || u < x1) x1 = u;
+            if (i == 0 || u > x2) x2 = u;
+            if (i == 0 || v < y1) y1 = v;
+            if (i == 0 || v > y2) y2 = v;
+        }
+        // (and a pixel for rounding, another for the edges)
+        auto within = [](int32_t v, int32_t slack, int16_t lo, int16_t hi) {
+            v = (v >> raster_shift) + slack;
+            return v < lo ? lo : v > hi ? hi : int16_t(v);
+        };
+        const srect16 r(within(x1, -2, all.x1, all.x2), within(y1, -2, all.y1, all.y2), within(x2, 2, all.x1, all.x2), within(y2, 2, all.y1, all.y2));
+        return r;
+    }
+    gfx_result draw_strip() override {
+        // (with no cache to work in, it works beside the strip: the stack is the decoder's too)
+        size_t size;
+        void* const memory = scratch(&size);
+        draw_cache own(memory, size);
+        draw_cache* const cache = size != 0 ? &own : m_cache;
+        const srect16 area = reach();
+        if constexpr (is_shape_clip<Clip>::value) {
+            return rasterize_clipped(m_edges, fill_rule::non_zero, m_clip.shape, m_clip.rule, area, cache, m_renderer);
+        } else {
+            return rasterize(m_edges, fill_rule::non_zero, area, cache, m_renderer);
+        }
+    }
+
+   public:
+    template <typename Transform>
+    image_strip_draw(Destination& destination, size16 size, const Edges& edges, const matrix& placement, const Transform& m, resample_mode interpolation, uint8_t opacity,
+                     const Wrap& wrap, draw_cache* cache, const Clip& clip, allocator& alloc)
+        : image_strips(alloc, size), m_edges(edges), m_forward(placement * image_matrix(m)), m_cache(cache), m_clip(clip), m_source(m_strip),
+          m_renderer(destination, wrap(paint{m_source, m_strip, placement, interpolation, opacity}), rect_of(clip), m, cache) {}
+    // what's visible; false for nothing
+    bool visible(srect16* out) const {
+        srect16 b;
+        if (!m_renderer.visible() || !m_edges.bounds(&b)) return false;
+        b = b.normalize();
+        if (!b.intersects(m_renderer.clip())) return false;
+        b = b.crop(m_renderer.clip());
+        if constexpr (is_shape_clip<Clip>::value) {
+            srect16 c;
+            if (!m_clip.shape.bounds(&c)) return false;
+            c = c.normalize();
+            if (!b.intersects(c)) return false;
+            b = b.crop(c);
+        }
+        *out = b;
+        return true;
+    }
+};
+// what sampling through a mapping (the destination's pixels to the picture's)
+// needs: the picture's window behind area, and how many rows past a pixel's own
+void image_window(const matrix& inverse, size16 size, const srect16& area, resample_mode interpolation, rect16* out_window, uint8_t* out_overlap);
+// Where a picture lands through a transform that only scales, flips and makes
+// quarter turns, in whole pixels, and which way it's turned: m is the transform,
+// and corners are where it takes the picture's first and last corners (24.8).
+// False for any other transform, or when it's under half a pixel. out_exact: it
+// was on whole pixels to begin with
+bool image_upright(size16 size, const matrix& m, const int32_t* corners, srect16* out_bounds, rotation* out_rotation, bool* out_exact);
+// a size to shrink the picture to before a transform that would shrink it more
+size16 image_shrunk(size16 size, const matrix& m, resample_mode interpolation);
+// a shrunk picture's pixels to the full size one's, then moved
+matrix image_placement(size16 size, size16 shrunk, const coord_point& location);
+
+inline raster_xform image_xform(const identity_matrix& m) { return raster_xform(image_matrix(m)); }
+// the same type, doing nothing
+inline raster_xform image_still(const raster_xform&) { return raster_xform(matrix()); }
+#ifndef GFX_NO_FLOATING_POINT
+inline raster_xformf image_still(const raster_xformf&) { return raster_xformf(matrixr()); }
+#endif
+template <typename Transform>
+auto image_xform(const Transform& m) {
+    return make_raster_xform(m);
+}
+
+template <typename PixelType, typename Destination, typename Edges, typename Transform, typename Wrap, typename Clip>
+gfx_result image_draw_strips(Destination& destination, const raster_image& source, size16 size, const Edges& edges, const matrix& placement, const Transform& m,
+                             resample_mode interpolation, uint8_t opacity, const Wrap& wrap, draw_cache* cache, const Clip& clip) {
+    image_strip_draw<Destination, PixelType, Edges, Wrap, Clip> strips(destination, size, edges, placement, m, interpolation, opacity, wrap, cache, clip, source.memory());
+    srect16 area;
+    rect16 window;
+    uint8_t overlap;
+    matrix inverse;
+    if (!strips.visible(&area) || !paint_inverse(placement, m, &inverse)) return gfx_result::success;
+    image_window(inverse, size, area, interpolation, &window, &overlap);
+    // room for one row of the rasterizer's sums and a few edges, or for a clip shape's cells
+    const bool lent = cache != nullptr && (cache->size() != 0 || cache->can_grow());
+    const size_t scratch = lent ? 0 : size_t(area.width()) * (is_shape_clip<Clip>::value ? 32u : 4u) + 512u;
+    if (!strips.reserve(window, uint8_t(PixelType::packed_size), source.block_height(size), overlap, scratch)) return gfx_result::out_of_memory;
+    return source.render(size, window, strips);
+}
+// draw::image's body
+template <typename Destination, typename Location, typename Transform, typename Wrap, typename Clip>
+gfx_result image_draw(Destination& destination, const Location& location, const image& img, uint8_t opacity, const Transform& m, resample_mode interpolation,
+                      const Wrap& wrap, draw_cache* cache, const Clip& clip) {
+    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
+    const raster_image* const source = img.raster();
+    if (source == nullptr) return gfx_result::not_supported;
+    const size16 whole = source->dimensions();
+    if (whole.width == 0) return gfx_result::invalid_state;
+    if (opacity == 0) return gfx_result::success;
+    if constexpr (is_same<Transform, identity_matrix>::value && is_whole_point_v<Location> && is_rect_clip_v<Clip> && !Wrap::dithers) {
+        // whole pixels, as they come
+        return image_put_all(destination, (spoint16)location, *source, whole, rotation::r0, opacity, clip_rect(clip), interpolation);
+    } else {
+        if (whole.width > 32767 || whole.height > 32767) return gfx_result::not_supported;
+        const matrix mx = image_matrix(m);
+        if (Wrap::in_order && (mx.b.raw != 0 || mx.c.raw != 0 || mx.d.raw <= 0)) return gfx_result::not_supported;
+        const coord_point at(location);
+        coord_rect landing;
+        if (!copy_landing(at, whole.width, whole.height, &landing)) return gfx_result::success;
+        using xform_type = decltype(image_xform(m));
+        const xform_type x = image_xform(m);
+        if constexpr (is_rect_clip_v<Clip> && !Wrap::dithers) {
+            int32_t corners[4];
+            x.map(landing.x1.raw, landing.y1.raw, &corners[0], &corners[1]);
+            x.map(landing.x2.raw + raster_one, landing.y2.raw + raster_one, &corners[2], &corners[3]);
+            srect16 bounds;
+            rotation rot;
+            bool exact;
+            // Unless a fraction was asked for: by a location with one, or by
+            // naming how to sample between pixels
+            const bool smooth = interpolation == resample_mode::bilinear || interpolation == resample_mode::bicubic;
+            const bool whole_at = ((at.x.raw | at.y.raw) & (raster_one - 1)) == 0;
+            if (interpolation != resample_mode::bicubic && image_upright(whole, mx, corners, &bounds, &rot, &exact) && (exact || (!smooth && whole_at))) {
+                const size16 size = rotate_size(size16(uint16_t(int32_t(bounds.x2) - bounds.x1 + 1), uint16_t(int32_t(bounds.y2) - bounds.y1 + 1)), rot);
+                return image_put_all(destination, bounds.point1(), *source, size, rot, opacity, clip_rect(clip), interpolation);
+            }
+        }
+        const size16 size = image_shrunk(whole, mx, interpolation);
+        const matrix placement = image_placement(whole, size, at);
+        // (one type of edges for both kinds below, so there's one copy of the draw)
+        using edges_type = transformed_edges<rounded_rectangle_edges, xform_type>;
+        auto run = [&](const edges_type& edges, const matrix& place, const auto& through) {
+            if (source->pixels() == image_pixels::rgba8888) {
+                return image_draw_strips<rgba_pixel<32, endian::big>>(destination, *source, size, edges, place, through, interpolation, opacity, wrap, cache, clip);
+            }
+            return image_draw_strips<rgb_pixel<24, endian::big>>(destination, *source, size, edges, place, through, interpolation, opacity, wrap, cache, clip);
+        };
+        srect16 snapped;
+        if (copy_snap_bounds(x, landing, &snapped)) {
+            // it lands on whole pixels: exact edges, and exact pixels when it's already the right size
+            const edges_type edges(rounded_rectangle_edges(snapped, corner_radii()), image_still(x));
+            const int32_t w = int32_t(snapped.x2) - snapped.x1 + 1, h = int32_t(snapped.y2) - snapped.y1 + 1;
+            if (mx.a.raw > 0 && mx.d.raw > 0 && w == size.width && h == size.height) return run(edges, matrix::create_translate(snapped.x1, snapped.y1), identity_matrix());
+            return run(edges, placement * mx, identity_matrix());
+        }
+        return run(edges_type(rounded_rectangle_edges(landing, corner_radii()), x), placement, m);
+    }
+}
+}  // namespace helpers
+
+namespace draw {
+// (gfx::image, never image: MSVC looks a template's names up again when it's used,
+// and finds draw::image() instead of the class)
+
+/// @brief Draws an image at whole pixels, at a size of its own or scaled, and turned
+/// by quarter turns: the fast way for user interfaces. Its alpha blends.
+///
+/// Shrinking averages the pixels each new one covers (a JPEG is halved as it's
+/// decoded first, which is faster than drawing it whole), and enlarging is
+/// bilinear: raster_image::interpolation() can make it hard-edged instead.
+/// @param destination the draw destination
+/// @param location where the top left of the picture lands, once it's scaled and turned
+///   (or, for a scale of 0, the top left of the box it's fitted to)
+/// @param img the image
+/// @param scale how much to scale it by: any number type, held as 16.16. 0 fits it to
+///   the destination: as large as it can be in its own proportions, and centered, in the
+///   box from location to the destination's right and bottom edges (the clip makes no
+///   difference). That's what matrix::create_fit_preserve() does. Mind an animation that shrinks to 0: skip that frame. A negative scale
+///   draws nothing. image_size() gives the size it comes out
+/// @param rot which way to turn it (TFT_eSPI's 0 to 7)
+/// @param clip an optional clipping rectangle
+/// @return the result of the draw
+template <typename Destination, typename Clip = no_clip>
+helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip>>::value, gfx_result> fast_image(Destination& destination, spoint16 location, const gfx::image& img,
+                                                                                                              scalar scale = 1, rotation rot = rotation::r0,
+                                                                                                              const Clip& clip = Clip()) {
+    static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
+    const raster_image* const source = img.raster();
+    if (source == nullptr) return gfx_result::not_supported;
+    const size16 d = source->dimensions();
+    if (d.width == 0) return gfx_result::invalid_state;
+    uint32_t w = d.width, h = d.height;
+    if (scale.raw == 0) {
+        const size16 room = destination.dimensions();
+        const int32_t rw = int32_t(room.width) - location.x, rh = int32_t(room.height) - location.y;
+        const bool swap = rotation_swaps_axes(rot);
+        const size16 f = helpers::image_fitted(d, swap ? rh : rw, swap ? rw : rh);
+        w = f.width;
+        h = f.height;
+        if (w != 0) {
+            // centered (half a pixel goes right and down, as it does through a matrix)
+            location.x = int16_t(location.x + (rw - int32_t(swap ? h : w) + 1) / 2);
+            location.y = int16_t(location.y + (rh - int32_t(swap ? w : h) + 1) / 2);
+        }
+    } else if (scale.raw != 65536) {
+        w = helpers::image_scaled(d.width, scale.raw);
+        h = helpers::image_scaled(d.height, scale.raw);
+    }
+    if (w == 0 || h == 0) return gfx_result::success;
+    if (scale.raw != 65536 && (w > 32767 || h > 32767)) return gfx_result::not_supported;
+    return helpers::image_put_all(destination, location, *source, size16(uint16_t(w), uint16_t(h)), rot, uint8_t(255), helpers::clip_rect(clip), source->interpolation());
+}
+/// @brief The size fast_image() draws an image at, for placing it.
+/// @param img the image
+/// @param scale the scale (for 0, see the overload that takes a size)
+/// @param rot which way it's turned
+/// @return the size in pixels
+inline size16 image_size(const gfx::image& img, scalar scale = 1, rotation rot = rotation::r0) {
+    const size16 d = img.dimensions();
+    if (scale.raw == 65536) return rotate_size(d, rot);
+    return rotate_size(size16(uint16_t(helpers::image_scaled(d.width, scale.raw)), uint16_t(helpers::image_scaled(d.height, scale.raw))), rot);
+}
+/// @brief The size fast_image() fits an image to when its scale is 0.
+/// @param img the image
+/// @param room the destination's size, less the location
+/// @param rot which way it's turned
+/// @return the size in pixels
+inline size16 image_size(const gfx::image& img, size16 room, rotation rot = rotation::r0) {
+    const size16 r = rotate_size(room, rot);
+    return rotate_size(helpers::image_fitted(img.dimensions(), r.width, r.height), rot);
+}
+
+/// @brief Draws an image at its own size. Its alpha blends.
+/// @param destination the draw destination
+/// @param location where its top left lands, in any coordinate type (a fraction resamples)
+/// @param img the image
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Location = spoint16, typename Destination, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_point_v<Location> && helpers::is_draw_clip_v<Clip>, gfx_result> image(Destination& destination, const Location& location, const gfx::image& img,
+                                                                                                       const Clip& clip = Clip()) {
+    return helpers::image_draw(destination, location, img, uint8_t(255), identity_matrix(), resample_mode::automatic, helpers::image_plain(), nullptr, clip);
+}
+/// @brief Draws an image through a transform, which moves, scales and turns it (not the
+/// clip). Where the transform shrinks it, its pixels are averaged first.
+///
+/// A matrix that only scales, flips and turns by quarter turns takes a fast way,
+/// as fast_image() does, unless there's a clip shape. Its edges are rounded to
+/// whole pixels: matrix::create_fit_preserve() often centers a picture on half
+/// of one. To keep the fraction (a slow pan, say), pass bilinear or bicubic, or
+/// a location with a fraction.
+/// @param destination the draw destination
+/// @param location where its top left lands, in any coordinate type, before the transform
+/// @param img the image
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample (automatic: averaged shrinking and bilinear
+///   enlarging on the fast way; else bilinear, bicubic enlarging)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Location = spoint16, typename Destination, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_point_v<Location> && is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> image(
+    Destination& destination, const Location& location, const gfx::image& img, const Transform& m, resample_mode interpolation = resample_mode::automatic, const Clip& clip = Clip()) {
+    return helpers::image_draw(destination, location, img, uint8_t(255), m, interpolation, helpers::image_plain(), nullptr, clip);
+}
+/// @brief image() through a transform with a draw cache, which rounded clip shapes draw faster with.
+/// @param destination the draw destination
+/// @param location where its top left lands, in any coordinate type, before the transform
+/// @param img the image
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample
+/// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Location = spoint16, typename Destination, typename Transform, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_point_v<Location> && is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> image(
+    Destination& destination, const Location& location, const gfx::image& img, const Transform& m, resample_mode interpolation, draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::image_draw(destination, location, img, uint8_t(255), m, interpolation, helpers::image_plain(), &cache, clip);
+}
+/// @brief Draws an image at an opacity, through a transform.
+/// @param destination the draw destination
+/// @param location where its top left lands, in any coordinate type, before the transform
+/// @param img the image
+/// @param opacity 0 (invisible) to 255
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample
+/// @param cache scratch memory for the draw (draw_cache_none for none)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw
+template <typename Location = spoint16, typename Destination, typename Transform = identity_matrix, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_point_v<Location> && is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> image(
+    Destination& destination, const Location& location, const gfx::image& img, uint8_t opacity, const Transform& m = Transform(), resample_mode interpolation = resample_mode::automatic,
+    draw_cache& cache = draw_cache_none, const Clip& clip = Clip()) {
+    return helpers::image_draw(destination, location, img, opacity, m, interpolation, helpers::image_plain(), &cache, clip);
+}
+/// @brief Draws a dithered image: image(dst, location, dither(img)). Bayer's pattern
+/// takes any transform. Floyd-Steinberg takes one that moves and scales, and
+/// needs the cache.
+/// @param destination the draw destination
+/// @param location where its top left lands, in any coordinate type, before the transform
+/// @param img the image, from dither()
+/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how to resample
+/// @param cache scratch memory for the draw (draw_cache_none for none)
+/// @param clip an optional clipping rectangle or clip shape (see clip_to())
+/// @return the result of the draw: not_supported for floyd_steinberg through a turn or a
+///   flip upside down, out_of_memory for it without a cache
+template <typename Location = spoint16, typename Destination, dither_mode Mode, typename Transform = identity_matrix, typename Clip = no_clip>
+helpers::enable_if_t<helpers::is_point_v<Location> && is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> image(
+    Destination& destination, const Location& location, const dithered_image<Mode>& img, const Transform& m = Transform(), resample_mode interpolation = resample_mode::automatic,
+    draw_cache& cache = draw_cache_none, const Clip& clip = Clip()) {
+    return helpers::image_draw(destination, location, img.source, uint8_t(255), m, interpolation, helpers::image_dither<Mode>{img.edges}, &cache, clip);
+}
+}  // namespace draw
+}  // namespace gfx
+#endif  // GFX_DRAW_IMAGE_HPP
