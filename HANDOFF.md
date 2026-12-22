@@ -1,66 +1,27 @@
-# gfx 3.0 handoff (2026-12-22, sessions 2-24)
+# gfx 3.0 handoff (2026-12-22, sessions 2-25)
 
 
 ## New user notes (remove as necessary in successive handoffs)
 
-API notes:
+espmon zip test - create a separate bench project for it. For PC, Teensy41s and ESP32(x)
+profile it if you have to. it needs to beat gfx2 for both an empty and full screen and a scroll of a full screen graph so we need to find hot spots
+check to make sure rgb565 rgb565_be and rgb565_le are fast paths, as well as other common formats (all the way through)
+change the esp32 folder to embedded_bench
+take a look at all the performance metrics for the devices. Teensies and ESP32(x)s are particularly important but use them as a guide to decide what needs optimization.
+if small shapes are still a bottleneck maybe separate rasterizer handling for small shapes idk. last resort.
 
-I don't like the name shadow_bounds() because I don't understand it, and the doc comment isn't helping me understand it so I don't like that either. Explain.
-shadow() implies it only draws shadows for rectangles. what about other shapes?
-
-I'm not sure clip_to() or flatten() should be under draw:: (and flatten maybe? should be called flatten_edges()) while ellipse_edges and solid_paint (for example) don't seem to be. It makes it look awkward passing various arguments, and then you have to remember which are under draw:: and which aren't. I think? i prefer them outside of it (in gfx) unless one or more collides, in which case move them under gfx::draw::
-
-draw::text says it doesn't clip to its rectangle. all draw apis must clip to destination bounds. 
-
-change rotation::r0/r90/etc to rotation::none/rotate90/etc
-
-can draw::polygon accept a spath16? or does it have to be a coord_path currently? I'm not sure of the rules on C++ covariance or whatever it's called. if there's a way to do non-destructive casts like that on these objects that isn't there currently, let's add it. not just for spath16 if you can help it, for every pathx that isn't lossy, implicit, or that is lossy, explicit.
-
-My eyes are glazing over from staring at this all day, so please make sure that the fast_draws have first class (non-fast) draw equivs with all the usual parameters as applicable. might already be there. i'm just not sure.
-
-vector_paint doesn't have an obvious way to specify textures, which seems odd to me, but maybe it's fine? I'm just wondering if that might be quicker for those if anything idk it may be nothing worthwhile. i don't have a good handle on the plumbing yet. SVG impl will tell me more. Also, I'm not sure how it works totally, so this may be stupid but does vector_image_sink need both fill and stroke? isn't a stroke just basically a fill of a stroked region basically?
-
-you have read() on the font_decoders and decode() on vector image decoders and they appear to function quite differently? is there a way to make decoders work more consistently without sacrificing anything important like performance or significant flash space?
-
-Benchmarks:
-
-I can't complete the bench on the teensy because the CSV output halts before the end on the main gfx3 test. I don't really about the actual figures while running the tests. If instead, you simply replaced each line of THAT with the corresponding CSV line and didn't dump it at the end i'm betting that would solve this
-
-Performance I think has been slipping some across several areas, like line drawing. let's look at that, but after we get the SVG in place.
-
-I want you to take the espmon zip and adapt it to gfx2's bench and gfx 3's bench. I would be really interested in seeing what both an empty (no polylines yet) and full (polylines across the screen) look like on both. i don't need you to duplicate the interface handling and all that shit. just a test screen that could be one it would have rendered, if that makes sense.
-
-uix is at my codewitch-honey-crisis GitHub repo at that name. don't use it for the render, but use it if you need to understand its backbuffering and controls or rendering scheme for some reason.
-
-Tests:
-
-Add a test w/ output for a reasonably sized vector font with a drop shadow. I just want to see it mostly.
-
-Next:
-
-Work on the decoder for SVG. Again you can use gfx2 for reference. we aren't trying to get crazy here - basically we don't want to downgrade functionality from gfx2, but what would be nice is supporting text tags and embedded fonts (which usually would need psram on embedded). for now make it use TTF although here's my thought: if we can make it autodetect the font type from the stream like it does for images, among supported decoders. then we read the font from the base64 into an allocator (usually attached by the caller to a psram source). then we can autodetect it from the stream and load the fonts into it. woff2 would take at least twice the RAM space i think? but whatever, unless you have a good solution to the fact that it needs to be decompressed.
-
-Aside from some possible performance improvements I think that spells feature complete, unless I'm forgetting stuff.
+Lower priority
+Remember that the PC may lag a bit compared to 2 because it's not using floating point. I'm wondering if we shouldn't have an option to enable floating point internally, as it might benefit on something like an Arm Cortex-M7? we can test on the teensy.
 
 
-## Old notes (remove what's no longer pertinent in successive handoffs)
 
-I don't like gfx3's stack usage compared to 2. 2 used like 1.3KB max and relied more heavily on the heap (which in gfx 3 case would mean allocators). Try to keep the stack usage roughly parity with gfx2 wherever possible. (Session 24 did all of them, and tvg. TrueType text is still the furthest off.)
-
-(What's left of the image notes is svg:)
-
-As far as images, i want a decoder framework like fonts have. I want decoders for png jpg tvg and svg - you can use gfx 2 as a reference, but remember use allocators and no dynamic allocation
-
-Now, with vector images, gfx 2 has code for it, and the latest ml_reader is a peephole parser that can handle XML. Pay close attention to the fact that that SVG parser chunks literally everything. It's a peephole parser, it remembers as little as possible, and fires and forgets when rendering shapes. This is what i want. fast and lean. TVG is similer. the geometry class can handle the shapes, although you may be able to do things like draw::rectangle for example? but the coordinates systems are slightly different.
-
-
-Older notes:
-
-It's unfortunate that the fast_text is slower than gfx 2 as it's a hot item in these libs, esp when caching is used. I wonder why it's slower even with the cache?
+## Notes (remove what's no longer pertinent in successive handoffs)
 
 (Sessions 19 and 20 did the font ids, the text benches and images, and vector fonts, from the notes here; 21 did dithering, 22 shadows and the benches' RAM column.)
 
 Standing rules from the notes and from session 18:
+- **The SVG parser stays a peephole parser**, like 2.x's: renders are fire and forget wherever possible. (Session 25.)
+- **Really small differences don't matter** when avoiding them costs performance or API consistency. (Session 25.)
 - **Share major code where possible** (Huffman decoding, say): one copy in flash. (Session 23.)
 - First-class (anti-aliased) draws take fixed point wherever the rasterizer can use it, unless an int makes more sense. Ints go in where fixed does, not the reverse.
 - Nothing in this library is thread safe. A cache used on several threads is several caches. (Fonts can be made on several threads at once, since session 19.)
@@ -68,11 +29,12 @@ Standing rules from the notes and from session 18:
 - Text stays clipped to its rectangle in `fast_text`, overhang at a line's ends included: an app that wants more room gives it a bigger rectangle, or wraps.
 - Test fonts: `test_fonts/` has one clean file of each kind, and https://github.com/codewitch-honey-crisis/gfx_demo/ has a `fonts` folder full of .fon files and a few .ttf and .otf.
 
+
 ## Repositories
 
 - **gfx3 (this harness, with the library under `gfx/`):** https://github.com/codewitch-honey-crisis/gfx3_test
 - **gfx 2.x (the reference, htcw_gfx 2.11.9):** https://github.com/codewitch-honey-crisis/gfx, and since session 17 a patched copy in `gfx2/` that the bench builds
-- Dependencies, fetched by CMake: https://github.com/codewitch-honey-crisis/htcw_io (2.0.1 for gfx3, 1.4.9 for gfx2; both bring htcw_bits 1.4.7). 2.x also needs htcw_data and htcw_ml from the same account.
+- Dependencies, fetched by CMake: https://github.com/codewitch-honey-crisis/htcw_io (2.0.1 for gfx3, 1.4.9 for gfx2; both bring htcw_bits 1.4.7), and since session 25 https://github.com/codewitch-honey-crisis/htcw_ml (0.3.1), for svg. 2.x also needs htcw_data and htcw_ml from the same account.
 
 The user checks everything in before each clean session, so clone fresh. The plan doc (`gfx 3.0 plan.md`) is in gfx3_test: read it first, then this file. Comparisons and timings live in `bench/` (gfx_bench), never in the test program; see `bench/README.md`.
 
@@ -85,10 +47,10 @@ command to apply it from the gfx3_test folder) when files are removed.
 git clone https://github.com/codewitch-honey-crisis/gfx3_test.git && cd gfx3_test
 cmake -S tests -B tests/build -DCMAKE_BUILD_TYPE=Release && cmake --build tests/build -j && (cd tests/build && ./gfx3_test)
 cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --build tests/build_pgm -j && (cd tests/build_pgm && ./gfx3_test)
-test_avr/run.sh      # (Windows: powershell -ExecutionPolicy Bypass -File test_avr\run.ps1) after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits)
+test_avr/run.sh      # (Windows: powershell -ExecutionPolicy Bypass -File test_avr\run.ps1) after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits/htcw_ml)
 ```
 
-Expect 241 tests, 243,696 checks, 0 failures in the normal build (242 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 239 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 259 tests, 268,266 checks, 0 failures in the normal build (260 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 257 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -119,7 +81,8 @@ What the cloud workspace allowed in session 5:
 | Shadows (session 22) | Done: `draw::shadow()` for every anti-aliased shape, outset and inset (`gfx_draw_shadow.hpp`). Device runs pending. |
 | 9 Raster images (session 23) | Done: png and jpg decoders, `raster_image`, `draw::fast_image`, `draw::image`. Device runs pending. |
 | 9 Vector images: tvg, and the stack pass (session 24) | Done: `vector_image`, `tvg_image_decoder`. The stack is down where there's an allocator. Device runs, MSVC and AVR pending. |
-| 9 svg, WOFF, WOFF2 | Not started. svg plugs into `vector_image_decoder` (Session 24). See "WOFF and WOFF2". |
+| 9 Vector images: svg (session 25) | Done: `svg_image_decoder`, with text, embedded fonts and error locations. Device runs and MSVC pending. |
+| 9 WOFF, WOFF2 | Not started. See "WOFF and WOFF2". |
 | Focal radial perf (session 16) | 6.1 ms to 0.53 ms on desktop (0.03x to 0.28x the canvas's hardware-float sqrt). Device runs pending. |
 
 | Rasterizer perf (session 11) | Thin strokes reach 2.x `aa_` with a cache (the polyline 1.3-1.5x, Espmon's graph 1.2-4.3x); no-cache wide strokes and tiny shapes still lose. See Session 11. |
@@ -1119,7 +1082,48 @@ Decided with the user: `fast_image` draws them, anti-aliased, by the rules it ha
 
 **Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, ASan/UBSan (the whole suite, 2,000 damaged tvgs in it), gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` with `GFX_STRICT` (no warnings from gfx), both desktop benches. **Not checked: the AVR programs** (`test_avr/run.sh`, and `run.ps1`, new, the same for Windows and never run: there was no PowerShell here; simavr can be in WSL: the toolchain couldn't be installed this session, and this session changed the rasterizer, so **run them first**; the image one may be short of flash), `-m32`, the Cortex-M0 check for 64-bit math (a tvg radial gradient has one 64-bit root), MSVC, xtensa, PlatformIO, hardware. A Teensy 4.1's images build is a little bigger: watch RAM1.
 
-**Next: svg**, over htcw_ml 0.3.0. The renderer is there; it's the parser, styles and transforms.
+## Session 25: svg
+
+**Asked for:** what 2.x's SVG does, plus text and embedded fonts, with where it is when something can't be parsed; htcw_ml 0.3.1 for the XML; still a peephole parser.
+
+- **`svg_image_decoder`** (`gfx_svg_image.hpp`): one pass over the file for each draw. The markup comes 64 bytes at a time (`ml_reader_ex<64>`), a shape goes to the sink as its element ends and is forgotten, and left-aligned text goes a piece at a time. (Text that's centered, right-aligned or painted with a gradient waits for its end, as its width is needed first.)
+- **What it remembers** is what a file refers back to: gradients, style rules (as text, parsed again for each element they match), fonts, and a `style` (about 200 bytes) for each level of nesting. Names are kept as 32-bit hashes (FNV-1a), so there are no strings in flash; a `switch` over names won't compile if two collide.
+- **Order:** gradients, style sheets and fonts have to come before what uses them, as in 2.x.
+- **Beyond 2.x:** clipPath, use, symbol and embedded images (see below), text and tspan (anchors, dx/dy, letter-spacing, kerning), `@font-face`, tag, `*` and tag.class selectors, `font`, visibility, nested svg, every attribute through an href chain, em and rem.
+- **Not read:** mask, pattern, marker, filter (low hanging fruit only, the user says: this is embedded), textPath, linked files, or lists of x and y for each letter. A group's opacity goes on each of its shapes. 2.x's `dpi` is a setter.
+- **Errors:** `has_error()` and `error_location()` (htcw_io's `text_location`: line, column, character, byte), after `initialize()` or a draw. It's the character that can't be used, even far into a long path. A bad attribute stops the draw, with what's before it drawn. A bad declaration in a style sheet or a style attribute is left out and the rest read on, as CSS says. `vector_image` doesn't know about any of it: ask the decoder.
+- **No floats.** Numbers have 20 fraction bits in 64, transforms 20 in 32 (12 for the translation). A shape is kept so the picture's longer side is 512 to 1024 units (`fineness`), which holds a 1x1 viewBox and a potrace file's 0.01 scale alike.
+- **What's embedded is opt-in,** for flash: `enable_embedded_fonts()` and `enable_embedded_images()`. Each is in a source file of its own (`gfx_svg_fonts.cpp`, `gfx_svg_images.cpp`) and hands over a pair of functions, so a program that doesn't name one doesn't link its decoders. `enable_embedded_raster_fonts()` is a third (`gfx_svg_raster_fonts.cpp`). A small program linked at -Os for a Cortex-M4: 107 KB, fonts 10 KB more, raster fonts 8, images 27 (14 of that is drawing them tilted or skewed: leave out `draw_through()` if it's ever too much).
+- **Both are unpacked whole** into the `embed_allocator` (third constructor argument, for PSRAM) as they were in the file (a jpg stays a jpg), by doubling, then trimmed. They're kept until `deinitialize()`, and later draws **jump over their base64 in the file** (`tape::jump`), so drawing in strips doesn't read it each time. Working memory for a decode is the ordinary allocator's.
+- **Fonts:** `detect_font()` (new, `gfx_font.hpp`) says what one is, whatever the file calls it; only TrueType and OpenType have outlines, so others are skipped. `fallback_font()` is for text whose font isn't there.
+- **Raster fonts** go anywhere a font with outlines does: `fallback_font(font)`, and .fon, .fnt and .vlw in `@font-face`. A glyph is a mask on whatever paints it: the sink's `mask(vector_mask, paint)` has the renderer multiply coverage by it, so gradients and clips needed nothing new. It's rendered when it's placed, at the size it comes to on the destination, so the font does the resizing; upright, it's on whole pixels, as `draw::text()` has it, and otherwise it's sampled bilinearly. No strokes. font-size is the cell's height, as in all of gfx, where CSS means the em: raster decoders don't give one, so the text comes out a little smaller than a vector font's would. A glyph is read again for each draw: there's no glyph cache here.
+- **Images:** png and jpg, streamed at the size they're drawn, with preserveAspectRatio, clips, opacity and quarter turns. At any other angle, or skewed, one is sampled in strips by the same code `draw::image` uses (`image_strips`, `image_strip_context`), through `vector_picture::draw_through()`, which only what has pictures links. A damaged one shows as far as it goes and isn't an error.
+- **clipPath:** kept as one geometry, like a gradient. An upright rectangle (which exporters wrap everything in) is only a smaller clip rectangle, at whole pixels. **Clips don't nest** (decided with the user, for now): the innermost counts, and a shape inside an app's own `clip_to()` is `not_supported`. A clip's shapes share the first one's transform; objectBoundingBox ones are ignored.
+- **use** reads its element again from the file, with a reader of its own (about 1 KB of heap each level, 8 levels at most, 10,000 uses in a draw). The first draw of a file with a `use` goes over it twice more, once for what they name and once for where that is, so targets can come later. Only those are remembered, 40 bytes each, until `deinitialize()`.
+
+**The sink has four new calls,** which tvg never makes: `clip(geometry, rule)`, `mask(vector_mask, paint)`, `picture(vector_picture, from, to, opacity)`, and `transform(matrix, doublings)`, for the shapes, gradients and strokes after it. Strokes needed it: a pen is stretched as its shape is.
+
+**`shape_renderer`:** a picture drawn small cuts its curves coarser to match (`basic_geometry_view::tolerance_raw()`), and a gradient that runs straight up or down is one color a row (`gradient_context::level()`). Both help tvg too.
+
+**Checked against Chrome** (headless, screenshots) on twelve files: only edges' anti-aliasing differs, mean under 0.9 of 255. **Against 2.x, desktop:** `harbor.svg` about 1.4x as fast, `dial.svg` at 8x about even or a little better, and at 24x24 somewhat slower (small strokes, the known weak spot). Heap 8 to 23 KB (2.x: 16 to 44), stack 2.6 KB (2.x: 3.3). Parsing is about 65 of harbor's 400 us.
+**Flash:** 39 KB at -Os for a Cortex-M4, some of it shared with whatever else draws geometries.
+
+**Benches:** `BENCH_CSV_LIVE` (on in `esp32/src/main.cpp`) prints each result as its CSV line and keeps none, so nothing's dumped at the end.
+
+**Tests:** `test_svg.cpp`; 4,000 damaged files and every allocation failing in turn, under ASan and UBSan. `out/font_shadow.bmp` is the drop shadow on a vector font that was asked for; `out/svg.bmp` the svg one.
+
+**Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `-Wconversion -Wsign-conversion` with `GFX_STRICT` on gcc and clang, a header of Arduino's macros (`word()` was one), Cortex-M4 and M0 builds, all eleven AVR programs (which clears session 24's), the desktop benches. **Not checked:** MSVC, xtensa, PlatformIO, hardware, `run.ps1` (edited for htcw_ml, never run).
+
+### API changes (session 25, from the notes)
+
+- **Decoders work alike:** `stream_decoder` (`gfx_core.hpp`) is the base of every one, fonts and images, with `initialize()`, `initialized()` and `deinitialize()`; then a kind says what's in its file, and **`decode()`** gives one thing of it (it was `read()` for a raster font's glyph and `outline()` for a vector one's). Sinks are named for what they take: `vector_outline_sink` (was `outline_sink`), `raster_image_sink` (was `image_sink`), `vector_image_sink`. A raster font's `decode()` still fills a buffer and doesn't push to a sink: a glyph is small, its size is known, and what asks for it wants a window of it. Flash didn't change by a byte.
+- **`draw::text` may overhang its rectangle,** and says so (decided with the user); `fast_text` cuts it off. Pass the rectangle as the clip.
+- **Rotations** are `none`, `rotate90`, `rotate180`, `rotate270`, `mirror`, `mirror_rotate90`, `mirror_rotate180`, `mirror_rotate270`. No aliases: 3.0 isn't out.
+- **`gfx::draw` is only what draws.** `clip_to`, `transform`, `stroke`, `image_size` and `flatten_edges` (was `flatten`) are in `gfx`, and so is `shadow_dirty_rect` (was `draw::shadow_bounds`): what to redraw when a shadow changes.
+- **Answered, nothing to change:** every draw that takes a path takes a `coord_path`, which any pathx (spath16, pathf, pathfx, PROGMEM...) converts to by itself, with nothing copied. The `fast_` ones take int16 only. Every `fast_` draw has a first-class one but `fast_point`. `shadow()` takes any edge source, so any shape. The sink has both fill and stroke so that an outline never has to be built and kept.
+- Older sections of this file use the old names.
+
+**Next: Espmon** in both benches (the note at the top; the user means to do it in session 26), then the performance slip in lines, then WOFF. The session 25 notes are all done. Build on MSVC and PlatformIO first if that hasn't happened: nothing since session 24 has been, and session 25 touched nearly every header.
 
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 
@@ -1158,8 +1162,8 @@ So Inter takes about 2.1 MB at its peak to produce 605 KB: over half of a 4 MB P
 ## Next steps
 
 0. **Text, if wanted:** PE .fon files; a vertical (top to bottom) layout; fractional glyph positions in the glyph cache; GSUB ligatures.
-0. **Run `test_avr/run.sh`, or `run.ps1` on Windows** (neither was run in session 24), and rerun the devices.
-0. **Images (phase 9):** svg (see Session 24), then WOFF (`helpers::inflate_reader` is ready for it), and later WOFF2 (see the section above). Rerun the devices for the `image` group and the stack column.
+0. **Rerun the devices** (`test_avr/run.sh` passed in session 25; `run.ps1` hasn't been run).
+0. **Images (phase 9):** WOFF (`helpers::inflate_reader` is ready for it, and `gfx_svg_fonts.cpp` is where it goes), and later WOFF2 (see the section above). Rerun the devices for the `image` group and the stack column.
 1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
 2. **Drop shadows:** done (session 22). Rerun the devices for the `shadow` group and the new ram column.
 3. **Paint perf:** device runs of the paint cases, the focal radial above all (session 16 made it about 12x faster on desktop; the Core2 and S3 numbers predate it), and the first Teensy 4.1 run (`gfx2-teensy41`, `gfx3-teensy41`). The plain radial is 0.98x the canvas on the Core2, 0.54x on desktop. If the focal radial still loses on devices: entry tracking (as the plain radial does, testing t against an entry's bound with A t^2 - 2 B t + C instead of taking a root) is the next step.

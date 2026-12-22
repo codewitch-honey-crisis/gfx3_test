@@ -125,7 +125,7 @@ size_t png_image_decoder::block_size(uint32_t row, uint32_t out) const {
     // (0: more than a size_t holds)
     return total < out || size_t(total) != total ? 0 : size_t(total);
 }
-gfx_result png_image_decoder::decode(unsigned reduction, const rect16& window, image_sink& sink) const {
+gfx_result png_image_decoder::decode(unsigned reduction, const rect16& window, raster_image_sink& sink) const {
     if (!initialized()) return gfx_result::invalid_state;
     if (reduction != 0) return gfx_result::invalid_argument;
     if (!window.intersects(m_size.bounds())) return gfx_result::success;

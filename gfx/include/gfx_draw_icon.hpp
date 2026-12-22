@@ -146,7 +146,7 @@ gfx_result fast_icon_impl(Destination& dst, spoint16 loc, const Source& src, con
     const uint8_t alpha = wr.alpha();
     if constexpr (is_draw_source_v<Destination>) {
         if constexpr (icon_packed<Source>::value && icon_packed<Source>::bits < 8) {
-            // rows read forward (r0, mirror_r180) blend straight from the
+            // rows read forward (none, mirror_rotate180) blend straight from the
             // packed bits: runs of clear and solid pixels never expand
             const icon_walk w0 = icon_locate(rot, int32_t(sr.width()), int32_t(sr.height()), 0, 0);
             const uint8_t* const bits = icon_bits(src);
@@ -346,13 +346,13 @@ gfx_result icon_draw(Destination& destination, const Location& location, const S
         (void)interpolation;
         if constexpr (is_pixel_v<Paint>) {
             (void)cache;
-            return fast_icon_impl(destination, (spoint16)location, source, sr, paint, rotation::r0, invert, clip_rect(clip));
+            return fast_icon_impl(destination, (spoint16)location, source, sr, paint, rotation::none, invert, clip_rect(clip));
         } else {
             span_renderer_t<Destination, Paint> rn(destination, paint, clip_rect(clip), identity_matrix(), cache);
             if (!rn.visible()) return gfx_result::success;
             int x1, y1, x2, y2;
             if (!icon_visible((spoint16)location, sr.dimensions(), rn.clip(), &x1, &y1, &x2, &y2)) return gfx_result::success;
-            return icon_rows(source, sr, (spoint16)location, rotation::r0, invert, x1, y1, x2, y2,
+            return icon_rows(source, sr, (spoint16)location, rotation::none, invert, x1, y1, x2, y2,
                              [&](int x, int y, int n, const uint8_t* cov) { return rn.cover(x, y, n, cov); });
         }
     } else {
@@ -393,7 +393,7 @@ namespace draw {
 template <typename Destination, typename Source, typename PixelType, typename Clip = no_clip>
 helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip>>::value, gfx_result> fast_icon(Destination& destination, spoint16 location,
                                                                                                              const Source& source, PixelType color,
-                                                                                                             rotation rot = rotation::r0, bool invert = false,
+                                                                                                             rotation rot = rotation::none, bool invert = false,
                                                                                                              const Clip& clip = Clip()) {
     return helpers::fast_icon_impl(destination, location, source, source.bounds(), color, rot, invert, helpers::clip_rect(clip));
 }

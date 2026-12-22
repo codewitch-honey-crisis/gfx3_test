@@ -1927,7 +1927,7 @@ using span_renderer_t = typename span_renderer_select<Destination, Paint>::type;
 /// source: a generator such as rounded_rectangle_edges, or a polygon), and
 /// optionally inside a rectangle too. Coverage is the drawn shape's times the
 /// clip shape's, anti-aliased (like SVG clip-path). Make one with
-/// draw::clip_to(). The shape is held by value; a polygon's points are not
+/// clip_to(). The shape is held by value; a polygon's points are not
 /// copied, so they must outlive the draw.
 template <typename Shape>
 struct shape_clip {
@@ -2033,7 +2033,7 @@ struct has_scale_steps<T, void_t<decltype(declval_helper<T&>().scale_steps(uint3
 
 /// @brief An edge source drawn through a transform: the inner source's edges, each
 /// mapped as the rasterizer asks for it (nothing stored). Make one with
-/// draw::transform(). Holds the inner source by value (a polygon's points
+/// transform(). Holds the inner source by value (a polygon's points
 /// are not copied, so they must outlive the draw).
 template <typename Source, typename Xform>
 class transformed_edges final {
@@ -2157,7 +2157,7 @@ gfx_result raster_draw_plain(Destination& destination, const Source& source, Pai
 // draws a source through a transform (a matrix that is the identity: none,
 // after one check, reusing the plain draw's code). The transform moves the
 // drawn shape only: a clip rect or clip shape stays in destination
-// coordinates (place a clip shape with draw::transform()).
+// coordinates (place a clip shape with transform()).
 template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip>
 gfx_result rasterize_xf(Destination& destination, const Source& source, Paint paint, fill_rule rule, const Transform& m, draw_cache* cache, const Clip& clip) {
     const auto x = make_raster_xform(m);
@@ -2181,7 +2181,7 @@ gfx_result rasterize_xf(Destination& destination, const Source& source, Paint pa
 template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip>
 gfx_result raster_draw(Destination& destination, const Source& source, Paint paint, fill_rule rule, const Transform& m, draw_cache* cache, const Clip& clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
-    static_assert(is_draw_clip_v<Clip>, "clip must be an srect16 or a clip shape from draw::clip_to()");
+    static_assert(is_draw_clip_v<Clip>, "clip must be an srect16 or a clip shape from clip_to()");
     if constexpr (is_same<Transform, identity_matrix>::value) {
         (void)m;
         return raster_draw_plain(destination, source, paint, rule, cache, clip);
@@ -2324,6 +2324,7 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
     return helpers::raster_draw(destination, helpers::polygon_edges(path), paint, rule, m, &cache, clip);
 }
 
+}  // namespace draw
 /// @brief Makes a clip shape for the anti-aliased draws from any edge source.
 /// @param shape the clip shape (an edge source such as ellipse_edges or
 ///   rounded_rectangle_edges); copied into the clip
@@ -2427,6 +2428,5 @@ auto transform(const basic_path<PointT, Space>& path, const Transform& m) -> dec
     return transform(helpers::polygon_edges(coord_path(path)), m);
 }
 
-}  // namespace draw
 }  // namespace gfx
 #endif

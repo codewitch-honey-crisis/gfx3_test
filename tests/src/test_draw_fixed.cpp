@@ -250,17 +250,17 @@ TEST(polygon_clip_and_transform_take_any_path) {
     for (size_t i = 0; i < k_n; ++i) pf[i] = (pointfx)k_star[i];
     clear(g_a);
     clear(g_b);
-    CHECK(draw::filled_ellipse(g_a, srect16(5, 5, 110, 90), white, draw::clip_to(const_spath16(k_star))) == gfx_result::success);
-    CHECK(draw::filled_ellipse(g_b, srect16(5, 5, 110, 90), white, draw::clip_to(pathfx(pf), fill_rule::non_zero, srect16(0, 0, W - 1, H - 1))) == gfx_result::success);
+    CHECK(draw::filled_ellipse(g_a, srect16(5, 5, 110, 90), white, clip_to(const_spath16(k_star))) == gfx_result::success);
+    CHECK(draw::filled_ellipse(g_b, srect16(5, 5, 110, 90), white, clip_to(pathfx(pf), fill_rule::non_zero, srect16(0, 0, W - 1, H - 1))) == gfx_result::success);
     CHECK(total(g_a) > 0 && same());
     // an array, straight in
     clear(g_a);
     clear(g_b);
     CHECK(draw::filled_polygon(g_a, k_star, white) == gfx_result::success);
-    CHECK(draw::rasterize(g_b, draw::transform(const_pathfx(pf), matrix::identity), white) == gfx_result::success);
+    CHECK(draw::rasterize(g_b, transform(const_pathfx(pf), matrix::identity), white) == gfx_result::success);
     CHECK(total(g_a) > 0 && same());
     clear(g_b);
-    CHECK(draw::rasterize(g_b, draw::transform(coord_path(pf), matrix::create_translate(0, 0)), white) == gfx_result::success);
+    CHECK(draw::rasterize(g_b, transform(coord_path(pf), matrix::create_translate(0, 0)), white) == gfx_result::success);
     CHECK(same());
 }
 
@@ -370,6 +370,6 @@ TEST(filled_rectangle_fractions) {
     a.fill(a.bounds(), off);
     b.fill(b.bounds(), off);
     CHECK(draw::filled_rectangle(a, srect16(0, 0, 63, 47), on, srect16(9, 9, 20, 30)) == gfx_result::success);
-    CHECK(draw::filled_rectangle(b, srect16(0, 0, 63, 47), on, draw::clip_to(rounded_rectangle_edges(srect16(9, 9, 20, 30), corner_radii()))) == gfx_result::success);
+    CHECK(draw::filled_rectangle(b, srect16(0, 0, 63, 47), on, clip_to(rounded_rectangle_edges(srect16(9, 9, 20, 30), corner_radii()))) == gfx_result::success);
     CHECK(memcmp(am, bm, sizeof(am)) == 0 && am[9 * 64 + 9] == 255 && am[8 * 64 + 9] == 0);
 }

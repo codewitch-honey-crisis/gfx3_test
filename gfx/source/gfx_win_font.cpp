@@ -114,7 +114,7 @@ gfx_result win_font_decoder::default_glyph(size_t strike, raster_glyph* out_glyp
     if (strike >= m_count) return gfx_result::invalid_state;
     return character(m_tables[strike], m_tables[strike].fallback, out_glyph);
 }
-gfx_result win_font_decoder::read(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const {
+gfx_result win_font_decoder::decode(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const {
     if (strike >= m_count || (window.x1 & 7) != 0) return gfx_result::invalid_argument;
     // the picture is stored in columns a byte wide, each from top to bottom
     const uint32_t height = m_tables[strike].info.height;

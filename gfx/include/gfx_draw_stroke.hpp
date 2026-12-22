@@ -1215,7 +1215,7 @@ struct has_contour_scale_steps<T, void_t<decltype(declval_helper<T&>().scale_ste
 
 /// @brief A stroke as an edge source (see the file comment): the stroke of a
 /// contour source with stroke parameters, for draw::rasterize(),
-/// draw::clip_to() and draw::transform(). Draws make these themselves; a
+/// clip_to() and transform(). Draws make these themselves; a
 /// contour source is a helpers:: type (or a geometry's view).
 template <typename Contours>
 class stroke_edges final {
@@ -1321,7 +1321,7 @@ GFX_FORCE_INLINE stroke_edges<Contours> make_stroke(const Contours& c, const str
 //   then transformed, as SVG does (a scale widens it; an uneven scale gives an
 //   elliptical pen).
 // clip is optional: leave it off, or pass a clipping rectangle (srect16) or a
-// clip shape from draw::clip_to(). The integer shapes put the center line through pixel
+// clip shape from clip_to(). The integer shapes put the center line through pixel
 // centers (see the file comment).
 #define GFX_STROKE_CLIP_RESULT(Clip) helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result>
 #define GFX_STROKE_XF_RESULT(Transform, Clip) helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result>
@@ -2460,6 +2460,7 @@ filled_path(Destination& destination, const basic_geometry<Coord>& shape, Paint 
     return helpers::raster_draw(destination, shape.view(), paint, rule, m, &cache, clip);
 }
 
+}  // namespace draw
 /// @brief The stroke of a geometry as an edge source, for clip_to(), transform() or
 /// rasterize() (fill it with fill_rule::non_zero). The geometry must outlive
 /// it, and so must a dash array.
@@ -2470,7 +2471,6 @@ template <typename Coord>
 stroke_edges<basic_geometry_view<Coord>> stroke(const basic_geometry<Coord>& shape, const stroke_style& style) {
     return stroke_edges<basic_geometry_view<Coord>>(shape.view(), helpers::stroke_params(style));
 }
-}  // namespace draw
 #undef GFX_STROKE_CLIP_RESULT
 #undef GFX_STROKE_XF_RESULT
 }  // namespace gfx

@@ -85,20 +85,30 @@ struct raster_glyph final {
     uint32_t data;
 };
 
-/// @brief What every font decoder does.
-class font_decoder {
+/// @brief A kind of font file.
+enum struct font_format : uint8_t {
+    /// @brief Not one of these.
+    unknown = 0,
+    /// @brief TrueType or OpenType, one font or a collection: ttf_font_decoder reads it.
+    ttf,
+    /// @brief A Windows .fon or .fnt: win_font_decoder reads it.
+    win,
+    /// @brief A Processing .vlw: vlw_font_decoder reads it.
+    vlw,
+    /// @brief WOFF. (Nothing here reads it yet.)
+    woff,
+    /// @brief WOFF2. (Nothing here reads it yet.)
+    woff2
+};
+/// @brief Looks at a stream's first bytes for the kind of font it holds.
+/// @param source the stream (it must seek; it's left at its start)
+/// @return the format, or unknown
+font_format detect_font(stream& source);
+
+/// @brief What every font decoder is (see stream_decoder).
+class font_decoder : public stream_decoder {
    protected:
     ~font_decoder() = default;
-
-   public:
-    /// @brief Reads the file's headers. Call it before use.
-    /// @return the result: not_supported for a kind of file it can't read
-    [[nodiscard]] virtual gfx_result initialize() = 0;
-    /// @brief True once initialize() has succeeded.
-    /// @return true once initialize() has succeeded
-    virtual bool initialized() const = 0;
-    /// @brief Frees what initialize() took.
-    virtual void deinitialize() = 0;
 };
 /// @brief A decoder for fonts whose glyphs are pictures.
 class raster_font_decoder : public font_decoder {
@@ -124,7 +134,7 @@ class raster_font_decoder : public font_decoder {
     /// @param out_glyph receives the glyph
     /// @return the result
     virtual gfx_result default_glyph(size_t strike, raster_glyph* out_glyph) const = 0;
-    /// @brief Reads part of a glyph's picture: packed coverage at the strike's
+    /// @brief Decodes a glyph's picture, or part of it, into a buffer: packed coverage at the strike's
     /// depth, most significant bit first, each row starting on a byte.
     /// @param strike which strike
     /// @param glyph the glyph, from glyph() or default_glyph()
@@ -132,7 +142,7 @@ class raster_font_decoder : public font_decoder {
     /// @param out receives the rows
     /// @param stride the bytes from one row to the next in out
     /// @return the result
-    virtual gfx_result read(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const = 0;
+    virtual gfx_result decode(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const = 0;
 };
 
 /// @brief A font's glyph at a size, ready to place and render.
@@ -425,7 +435,7 @@ class font_glyph_cache final {
     /// @param glyph the glyph, from the font
     /// @param rot how it will be drawn
     /// @return the glyph, good until the next call that changes the cache; null if there's no room for it (or it couldn't be read)
-    const entry* get(const font& f, const font_glyph& glyph, rotation rot = rotation::r0);
+    const entry* get(const font& f, const font_glyph& glyph, rotation rot = rotation::none);
     /// @brief Whether glyphs are turned before they're kept (the default), so
     /// turned text draws as fast as upright, or kept upright and turned as
     /// they're drawn, so text at several rotations shares them.

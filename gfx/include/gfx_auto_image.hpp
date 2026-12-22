@@ -50,7 +50,7 @@ class auto_image_decoder final : public raster_image_decoder {
     image_pixels pixels() const override { return initialized() ? m_decoder->pixels() : image_pixels::gray8; }
     unsigned reductions() const override { return initialized() ? m_decoder->reductions() : 0; }
     uint16_t block_height(unsigned reduction) const override { return initialized() ? m_decoder->block_height(reduction) : uint16_t(0); }
-    [[nodiscard]] gfx_result decode(unsigned reduction, const rect16& window, image_sink& sink) const override {
+    [[nodiscard]] gfx_result decode(unsigned reduction, const rect16& window, raster_image_sink& sink) const override {
         return initialized() ? m_decoder->decode(reduction, window, sink) : gfx_result::invalid_state;
     }
 };

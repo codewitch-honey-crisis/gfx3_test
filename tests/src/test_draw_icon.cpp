@@ -216,19 +216,19 @@ void save(const char* name, const B& b) {
 }  // namespace
 
 TEST(icon_rotation_enum) {
-    CHECK_EQ(uint8_t(rotation::r0), 0);
-    CHECK_EQ(uint8_t(rotation::mirror_r270), 7);
-    CHECK(!rotation_swaps_axes(rotation::r0));
-    CHECK(rotation_swaps_axes(rotation::r90));
-    CHECK(rotation_swaps_axes(rotation::mirror_r270));
-    CHECK(!rotation_swaps_axes(rotation::mirror_r180));
-    CHECK(rotate_size(size16(13, 9), rotation::r90) == size16(9, 13));
-    CHECK(rotate_size(size16(13, 9), rotation::mirror_r180) == size16(13, 9));
+    CHECK_EQ(uint8_t(rotation::none), 0);
+    CHECK_EQ(uint8_t(rotation::mirror_rotate270), 7);
+    CHECK(!rotation_swaps_axes(rotation::none));
+    CHECK(rotation_swaps_axes(rotation::rotate90));
+    CHECK(rotation_swaps_axes(rotation::mirror_rotate270));
+    CHECK(!rotation_swaps_axes(rotation::mirror_rotate180));
+    CHECK(rotate_size(size16(13, 9), rotation::rotate90) == size16(9, 13));
+    CHECK(rotate_size(size16(13, 9), rotation::mirror_rotate180) == size16(13, 9));
     // r90 takes the top left corner to the top right; mirror_r0 to the top right too
     int u, v;
-    forward(rotation::r90, 13, 9, 0, 0, &u, &v);
+    forward(rotation::rotate90, 13, 9, 0, 0, &u, &v);
     CHECK(u == 8 && v == 0);
-    forward(rotation::mirror_r0, 13, 9, 0, 0, &u, &v);
+    forward(rotation::mirror, 13, 9, 0, 0, &u, &v);
     CHECK(u == 12 && v == 0);
     // the draw's inverse walk agrees with turning forward, for every pixel
     int bad = 0;
@@ -370,19 +370,19 @@ TEST(icon_fast_icon_sources_and_targets) {
         g8 a, b;
         noise(a, 5);
         memcpy(b.buffer().data, a.cbuffer().cdata, a.cbuffer().length);
-        CHECK(draw::fast_icon(a, spoint16(3, 4), one.bmp, gray(uint8_t(1)), rotation::r90, true) == gfx_result::success);
-        CHECK(draw::fast_icon(b, spoint16(3, 4), neg, gray(uint8_t(1)), rotation::r90) == gfx_result::success);
+        CHECK(draw::fast_icon(a, spoint16(3, 4), one.bmp, gray(uint8_t(1)), rotation::rotate90, true) == gfx_result::success);
+        CHECK(draw::fast_icon(b, spoint16(3, 4), neg, gray(uint8_t(1)), rotation::rotate90) == gfx_result::success);
         CHECK(same_bytes(a, b));
     }
     // write-only: at least half covered, opaque; nothing else touched
     {
         write_only wo;
-        CHECK(draw::fast_icon(wo, spoint16(2, 2), s.bmp, gray(uint8_t(99)), rotation::r270) == gfx_result::success);
+        CHECK(draw::fast_icon(wo, spoint16(2, 2), s.bmp, gray(uint8_t(99)), rotation::rotate270) == gfx_result::success);
         int bad = 0;
         for (int y = 0; y < s.h; ++y) {
             for (int x = 0; x < s.w; ++x) {
                 int u, v;
-                forward(rotation::r270, s.w, s.h, x, y, &u, &v);
+                forward(rotation::rotate270, s.w, s.h, x, y, &u, &v);
                 const uint8_t want = s.a8[y * s.w + x] >= 128 ? 99 : 7;
                 if (wo.v[(2 + v) * W + 2 + u] != want) ++bad;
             }
@@ -401,7 +401,7 @@ TEST(icon_fast_icon_sources_and_targets) {
         memcpy(b.buffer().data, a.cbuffer().cdata, a.cbuffer().length);
         CHECK(draw::fast_icon(a, spoint16(-100, 5), s.bmp, gray(uint8_t(1))) == gfx_result::success);
         CHECK(draw::fast_icon(a, spoint16(W, 5), s.bmp, gray(uint8_t(1))) == gfx_result::success);
-        CHECK(draw::fast_icon(a, spoint16(5, 5), s.bmp, gray(uint8_t(1)), rotation::r0, false, srect16(40, 40, 50, 50)) == gfx_result::success);
+        CHECK(draw::fast_icon(a, spoint16(5, 5), s.bmp, gray(uint8_t(1)), rotation::none, false, srect16(40, 40, 50, 50)) == gfx_result::success);
         CHECK(draw::fast_icon(a, spoint16(5, 5), s.bmp, rgba32(1, 2, 3, 0)) == gfx_result::success);
         CHECK(same_bytes(a, b));
     }
@@ -416,7 +416,7 @@ TEST(icon_draw_icon_identity) {
         noise(a, uint32_t(200 + k));
         memcpy(b.buffer().data, a.cbuffer().cdata, a.cbuffer().length);
         CHECK(draw::icon(a, spoint16(7, 9), s.bmp, rgba32(200, 100, 50, 180), k == 1) == gfx_result::success);
-        CHECK(draw::fast_icon(b, spoint16(7, 9), s.bmp, rgba32(200, 100, 50, 180), rotation::r0, k == 1) == gfx_result::success);
+        CHECK(draw::fast_icon(b, spoint16(7, 9), s.bmp, rgba32(200, 100, 50, 180), rotation::none, k == 1) == gfx_result::success);
         CHECK(same_bytes(a, b));
     }
     // a gradient through an opaque icon is the gradient through its rectangle
@@ -470,7 +470,7 @@ TEST(icon_draw_icon_transforms) {
         memcpy(b.buffer().data, a.cbuffer().cdata, a.cbuffer().length);
         CHECK(draw::icon(a, spoint16(2, 1), s.bmp, gray(uint8_t(250)), matrix::create_translate(int16_t(10), int16_t(7)), resample_mode::automatic, true,
                          cache) == gfx_result::success);
-        CHECK(draw::fast_icon(b, spoint16(12, 8), s.bmp, gray(uint8_t(250)), rotation::r0, true) == gfx_result::success);
+        CHECK(draw::fast_icon(b, spoint16(12, 8), s.bmp, gray(uint8_t(250)), rotation::none, true) == gfx_result::success);
         CHECK(same_bytes(a, b));
     }
     // the paint follows the matrix, like the other draws
@@ -510,7 +510,7 @@ TEST(icon_draw_icon_transforms) {
         memcpy(b.buffer().data, a.cbuffer().cdata, a.cbuffer().length);
         const matrix m = matrix::create_rotate(90) * matrix::create_translate(int16_t(20 + s.h), int16_t(15));
         CHECK(draw::icon(a, spoint16(0, 0), s.bmp, gray(uint8_t(255)), m, resample_mode::nearest, false, cache) == gfx_result::success);
-        CHECK(draw::fast_icon(b, spoint16(20, 15), s.bmp, gray(uint8_t(255)), rotation::r90) == gfx_result::success);
+        CHECK(draw::fast_icon(b, spoint16(20, 15), s.bmp, gray(uint8_t(255)), rotation::rotate90) == gfx_result::success);
         CHECK(close_pixels(a, b, 0));
     }
     // a clip shape: nothing outside it, the icon inside it
@@ -522,7 +522,7 @@ TEST(icon_draw_icon_transforms) {
         static_bitmap<alpha_pixel<8>, 60, 40> solid;
         (void)solid.fill(solid.bounds(), alpha_pixel<8>(255));
         const srect16 eb(10, 5, 69, 44);
-        CHECK(draw::icon(a, spoint16(10, 5), solid, gray(uint8_t(255)), false, cache, draw::clip_to(ellipse_edges(eb))) == gfx_result::success);
+        CHECK(draw::icon(a, spoint16(10, 5), solid, gray(uint8_t(255)), false, cache, clip_to(ellipse_edges(eb))) == gfx_result::success);
         CHECK(draw::filled_ellipse(b, eb, gray(uint8_t(255))) == gfx_result::success);
         CHECK(same_bytes(a, b));
     }

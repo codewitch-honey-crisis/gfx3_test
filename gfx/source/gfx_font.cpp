@@ -17,6 +17,30 @@
 #endif
 #endif
 namespace gfx {
+font_format detect_font(stream& source) {
+    uint8_t b[8];
+    if (!source.caps().read || !source.caps().seek || source.seek(0) != 0) return font_format::unknown;
+    const size_t n = source.read(b, sizeof(b));
+    (void)source.seek(0);
+    if (n != sizeof(b)) return font_format::unknown;
+    const uint32_t tag = uint32_t(b[0]) << 24 | uint32_t(b[1]) << 16 | uint32_t(b[2]) << 8 | b[3];
+    switch (tag) {
+        case 0x00010000u:  // TrueType
+        case 0x74727565u:  // true
+        case 0x4F54544Fu:  // OTTO
+        case 0x74746366u:  // ttcf
+            return font_format::ttf;
+        case 0x774F4646u: return font_format::woff;
+        case 0x774F4632u: return font_format::woff2;
+        default: break;
+    }
+    if (b[0] == 'M' && b[1] == 'Z') return font_format::win;
+    // a count of glyphs, then version 11
+    if (tag != 0 && tag <= 0x110000u && b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 11) return font_format::vlw;
+    // a bare .fnt starts with its version, then its size
+    if (b[0] == 0 && (b[1] == 2 || b[1] == 3) && (b[2] | b[3] | b[4]) != 0 && b[5] == 0) return font_format::win;
+    return font_format::unknown;
+}
 uint32_t font::next_id() {
     // (can't be the font's address: the next font made there would be taken for
     // this one by any cache still holding its glyphs)
@@ -73,7 +97,7 @@ struct native_reader final {
     const raster_glyph* glyph;
     static gfx_result load(const void* c, const rect16& window, uint8_t* out, size_t stride) {
         const native_reader& r = *static_cast<const native_reader*>(c);
-        return r.decoder->read(r.strike, *r.glyph, window, out, stride);
+        return r.decoder->decode(r.strike, *r.glyph, window, out, stride);
     }
 };
 // The glyph's coverage averaged over a box, whose edges are in 24.8. A box a
@@ -192,7 +216,7 @@ gfx_result raster_font::render(const font_glyph& glyph, const rect16& window, ui
     if (d == nullptr || out == nullptr || window.x2 >= glyph.dimensions.width || window.y2 >= glyph.dimensions.height) return gfx_result::invalid_argument;
     const raster_strike k = d->strike(strike);
     const raster_glyph& g = glyph.source;
-    if (glyph.size.raw == int32_t(k.height) * 256) return d->read(strike, g, window, out, stride);
+    if (glyph.size.raw == int32_t(k.height) * 256) return d->decode(strike, g, window, out, stride);
     return resized(*d, strike, glyph, window, out, stride);
 }
 // (not inlined: a glyph read as it is doesn't need the buffer)
@@ -312,7 +336,7 @@ GFX_NOINLINE gfx_result font_glyph_cache::fill_turned(const font& f, const font_
     return turn_in_pieces(f, glyph, rot, bits, stride);
 }
 const font_glyph_cache::entry* font_glyph_cache::get(const font& f, const font_glyph& glyph, rotation rot) {
-    if (!m_prerotate) rot = rotation::r0;
+    if (!m_prerotate) rot = rotation::none;
     const size_t table_bytes = m_bucket_count * sizeof(entry*);
     if (m_buckets == nullptr) {
         if (m_max_bytes != 0 && table_bytes >= m_max_bytes) return nullptr;
@@ -347,7 +371,7 @@ const font_glyph_cache::entry* font_glyph_cache::get(const font& f, const font_g
     uint8_t* const bits = static_cast<uint8_t*>(p) + sizeof(entry);
     gfx_result r = gfx_result::success;
     if (d.width != 0 && d.height != 0) {
-        r = rot == rotation::r0 ? fill(f, glyph, bits, stride) : fill_turned(f, glyph, rot, bits, stride);
+        r = rot == rotation::none ? fill(f, glyph, bits, stride) : fill_turned(f, glyph, rot, bits, stride);
     }
     if (r != gfx_result::success) {
         m_alloc->deallocate(m_alloc->state, p, n);

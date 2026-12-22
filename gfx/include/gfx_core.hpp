@@ -487,26 +487,51 @@ struct gfx_cspan final {
 /// height. draw::fast_icon takes one; any other angle is a matrix.
 enum struct rotation : uint8_t {
     /// @brief Upright.
-    r0 = 0,
+    none = 0,
     /// @brief A quarter turn clockwise: the top edge becomes the right edge.
-    r90 = 1,
+    rotate90 = 1,
     /// @brief Upside down.
-    r180 = 2,
+    rotate180 = 2,
     /// @brief A quarter turn counterclockwise: the top edge becomes the left edge.
-    r270 = 3,
+    rotate270 = 3,
     /// @brief Mirrored left to right.
-    mirror_r0 = 4,
+    mirror = 4,
     /// @brief Mirrored left to right, then a quarter turn clockwise.
-    mirror_r90 = 5,
+    mirror_rotate90 = 5,
     /// @brief Mirrored left to right, then upside down (the same as mirrored top to bottom).
-    mirror_r180 = 6,
+    mirror_rotate180 = 6,
     /// @brief Mirrored left to right, then a quarter turn counterclockwise.
-    mirror_r270 = 7
+    mirror_rotate270 = 7
 };
 /// @brief Whether r swaps width and height (an odd number of quarter turns).
 /// @param r the rotation
-/// @return true for r90, r270, mirror_r90 and mirror_r270
+/// @return true for rotate90, rotate270, mirror_rotate90 and mirror_rotate270
 constexpr bool rotation_swaps_axes(rotation r) { return (uint8_t(r) & 1) != 0; }
+
+/// @brief What every decoder does, for fonts and images alike. It reads a file from a stream:
+///
+/// 1. initialize() reads the headers. Until it succeeds, the rest gives nothing.
+/// 2. The kind of decoder says what's in the file: an image's dimensions(), a font's
+///    metrics and glyphs. None of that gives pixels or shapes.
+/// 3. decode() reads one thing whole or in part: a glyph, or the picture. It's const, and
+///    can be called again. What's too big to hold, or whose size isn't
+///    known, goes to a sink a piece at a time (vector_outline_sink, raster_image_sink,
+///    vector_image_sink), which stops it by returning false or anything but success. A raster
+///    font's glyph is small and its size is known, so it goes straight into a buffer.
+class stream_decoder {
+   protected:
+    ~stream_decoder() = default;
+
+   public:
+    /// @brief Reads the file's headers. Call it before use.
+    /// @return the result: not_supported for a kind of file it can't read
+    [[nodiscard]] virtual gfx_result initialize() = 0;
+    /// @brief True once initialize() has succeeded.
+    /// @return true once initialize() has succeeded
+    virtual bool initialized() const = 0;
+    /// @brief Forgets the file, and frees what was kept of it.
+    virtual void deinitialize() = 0;
+};
 
 enum struct resample_mode {
     /// @brief Do not resample: a raster_font draws its nearest size as it is.

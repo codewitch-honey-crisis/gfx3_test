@@ -1,4 +1,4 @@
-// session 18: flattened edges (edge_list, flattened_edges, draw::flatten)
+// session 18: flattened edges (edge_list, flattened_edges, flatten)
 #include <gfx.hpp>
 #include <stdio.h>
 #include <string.h>
@@ -39,7 +39,7 @@ void check_same(const Source& source, fill_rule rule = fill_rule::non_zero) {
     uint8_t cache_mem[600];
     draw_cache small(cache_mem, sizeof(cache_mem));
     edge_list list(g_mem, sizeof(g_mem));
-    const auto f = draw::flatten(source, list);
+    const auto f = flatten_edges(source, list);
     CHECK(f.kept());
     CHECK(!list.empty());
     clear(g_a);
@@ -66,8 +66,8 @@ void check_same(const Source& source, fill_rule rule = fill_rule::non_zero) {
     CHECK(list.flatten(source) == gfx_result::success);
     clear(g_a);
     clear(g_b);
-    CHECK(draw::filled_ellipse(g_a, srect16(20, 5, 120, 80), white, draw::clip_to(source, rule)) == gfx_result::success);
-    CHECK(draw::filled_ellipse(g_b, srect16(20, 5, 120, 80), white, draw::clip_to(list, rule)) == gfx_result::success);
+    CHECK(draw::filled_ellipse(g_a, srect16(20, 5, 120, 80), white, clip_to(source, rule)) == gfx_result::success);
+    CHECK(draw::filled_ellipse(g_b, srect16(20, 5, 120, 80), white, clip_to(list, rule)) == gfx_result::success);
     CHECK(same());
 }
 }  // namespace
@@ -97,14 +97,14 @@ TEST(edges_replay_the_shape) {
     clear(g_b);
     const matrix twice = matrix::create_scale(2, 2).translate(-20, -10);
     CHECK(draw::filled_path(g_a, g, white, fill_rule::non_zero, twice) == gfx_result::success);
-    CHECK(draw::rasterize(g_b, draw::flatten(g, list, 2), white, fill_rule::non_zero, twice) == gfx_result::success);
+    CHECK(draw::rasterize(g_b, flatten_edges(g, list, 2), white, fill_rule::non_zero, twice) == gfx_result::success);
     CHECK(!blank(g_a) && same());
     clear(g_b);
-    CHECK(draw::rasterize(g_b, draw::transform(list, twice), white) == gfx_result::success);
+    CHECK(draw::rasterize(g_b, transform(list, twice), white) == gfx_result::success);
     CHECK(same());
     const int16_t dashes[] = {9, 5};
-    check_same(draw::stroke(g, stroke_style(5, line_cap::round, line_join::round)));
-    check_same(draw::stroke(g, stroke_style(5, line_cap::round, line_join::round).dashed(dashes)));
+    check_same(stroke(g, stroke_style(5, line_cap::round, line_join::round)));
+    check_same(stroke(g, stroke_style(5, line_cap::round, line_join::round).dashed(dashes)));
 }
 
 TEST(edges_kept_once_and_streamed_when_too_big) {
@@ -113,7 +113,7 @@ TEST(edges_kept_once_and_streamed_when_too_big) {
     uint8_t mem[64 + 1];
     // too small: every draw streams from the shape, with the same pixels
     edge_list tiny(mem + 1, 64);
-    const auto s = draw::flatten(shape, tiny);
+    const auto s = flatten_edges(shape, tiny);
     CHECK(!s.kept() && tiny.empty());
     clear(g_a);
     clear(g_b);
@@ -124,7 +124,7 @@ TEST(edges_kept_once_and_streamed_when_too_big) {
     // it fits: the shape is walked once, however often it's drawn
     walks = 0;
     edge_list list(g_mem, sizeof(g_mem));
-    const auto f = draw::flatten(shape, list);
+    const auto f = flatten_edges(shape, list);
     for (int i = 0; i < 3; ++i) {
         clear(g_b);
         CHECK(draw::rasterize(g_b, f, white) == gfx_result::success);
@@ -140,7 +140,7 @@ TEST(edges_kept_once_and_streamed_when_too_big) {
     CHECK(draw::rasterize(g_b, f, white, fill_rule::non_zero, big) == gfx_result::success);
     CHECK(walks > 0 && same());
     // unless it was cut for that scale
-    const auto f3 = draw::flatten(shape, list, 3);
+    const auto f3 = flatten_edges(shape, list, 3);
     walks = 0;
     clear(g_b);
     CHECK(draw::rasterize(g_b, f3, white, fill_rule::non_zero, big) == gfx_result::success);

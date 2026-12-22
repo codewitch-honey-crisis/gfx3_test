@@ -3,6 +3,29 @@
 #include <gfx_draw_image.hpp>
 namespace gfx {
 namespace helpers {
+srect16 image_strip_reach(const image_strip& strip, const matrix& forward, const srect16& all) {
+    const matrix& p = forward;
+    const uint32_t most = (math::uabs(p.a.raw) | math::uabs(p.b.raw) | math::uabs(p.c.raw) | math::uabs(p.d.raw)) >> 16;
+    if (most >= 64) return all;  // (the corners could overflow)
+    const raster_xform x(p);
+    const int32_t h = int32_t(strip.size.height) * raster_one;
+    const int32_t top = strip.from < 0 ? 0 : strip.from >> 8, bottom = strip.to >> 8 > h ? h : strip.to >> 8;
+    int32_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+    for (int i = 0; i < 4; ++i) {
+        int32_t u, v;
+        x.map((i & 1) != 0 ? int32_t(strip.size.width) * raster_one : 0, (i & 2) != 0 ? bottom : top, &u, &v);
+        if (i == 0 || u < x1) x1 = u;
+        if (i == 0 || u > x2) x2 = u;
+        if (i == 0 || v < y1) y1 = v;
+        if (i == 0 || v > y2) y2 = v;
+    }
+    // (and a pixel for rounding, another for the edges)
+    auto within = [](int32_t v, int32_t slack, int16_t lo, int16_t hi) {
+        v = (v >> raster_shift) + slack;
+        return v < lo ? lo : v > hi ? hi : int16_t(v);
+    };
+    return srect16(within(x1, -2, all.x1, all.x2), within(y1, -2, all.y1, all.y2), within(x2, 2, all.x1, all.x2), within(y2, 2, all.y1, all.y2));
+}
 image_strips::image_strips(allocator& alloc, size16 size)
     : m_alloc(alloc), m_memory(nullptr), m_size(0), m_window(), m_first(0), m_next(0), m_rows(0), m_overlap(0), m_channels(0), m_scratch(0),
       m_strip{nullptr, 0, rect16(0, 0, 0, 0), size, -0x7FFFFFFF - 1, 0} {}

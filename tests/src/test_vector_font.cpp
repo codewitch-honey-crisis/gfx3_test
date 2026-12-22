@@ -200,7 +200,7 @@ TEST(vector_text_draws_agree) {
     clear(g_a);
     clear(g_b);
     const text_info t("Rg&", f.otf, 40);
-    const default_text_layout down(text_justify::top_left, text_wrap::none, rotation::r90);
+    const default_text_layout down(text_justify::top_left, text_wrap::none, rotation::rotate90);
     CHECK(draw::text(g_a, srect16(20, 10, 79, 109), t, down, white, scratch) == gfx_result::success);
     // (x, y) goes to (80 - y, 10 + x)
     CHECK(draw::text(g_b, srect16(0, 0, 99, 59), t, default_text_layout(text_justify::top_left, text_wrap::none), white, matrix(0, 1, -1, 0, 80, 10),
@@ -218,7 +218,7 @@ TEST(text_edges_uses) {
     const text_edges e(r, t, l);
     // kept lines draw the same
     edge_list lines(default_allocator());
-    const auto kept = draw::flatten(e, lines);
+    const auto kept = flatten_edges(e, lines);
     CHECK(kept.kept());
     clear(g_a);
     clear(g_b);
@@ -240,23 +240,23 @@ TEST(text_edges_uses) {
     CHECK_EQ(outside, 0L);
     // clipping a full rectangle to text is the text
     clear(g_b);
-    CHECK(draw::filled_ellipse(g_b, srect16(-400, -400, 600, 600), white, scratch, draw::clip_to(e)) == gfx_result::success);
+    CHECK(draw::filled_ellipse(g_b, srect16(-400, -400, 600, 600), white, scratch, clip_to(e)) == gfx_result::success);
     CHECK(worst() <= 1);
     // a copy through text as its clip, and a rectangle filled the same way
     clear(g_b);
-    CHECK(draw::filled_rectangle(g_b, r, white, scratch, draw::clip_to(e)) == gfx_result::success);
+    CHECK(draw::filled_rectangle(g_b, r, white, scratch, clip_to(e)) == gfx_result::success);
     CHECK(worst() <= 1);
     clear(g_b);
     static uint8_t photo_mem[W * H];
     bitmap<gray> photo(size16(W, H), photo_mem);
     photo.fill(photo.bounds(), white);
-    CHECK(draw::copy(g_b, spoint16(0, 0), photo, copy_mode::blend, draw::clip_to(e)) == gfx_result::success);
+    CHECK(draw::copy(g_b, spoint16(0, 0), photo, copy_mode::blend, clip_to(e)) == gfx_result::success);
     CHECK(worst() <= 1);
     // stroked: the same as its outlines recorded in a geometry and stroked
     {
         const text_info o("Oa&", f.otf, 60);
         const text_edges oe(r, o, l);
-        struct recorder final : outline_sink {
+        struct recorder final : vector_outline_sink {
             geometry& g;
             float s, x, y;
             recorder(geometry& g_) : g(g_), s(0), x(0), y(0) {}
@@ -281,7 +281,7 @@ TEST(text_edges_uses) {
                 state& s = *static_cast<state*>(v);
                 s.r->x = float(g.pen.x.raw);
                 s.r->y = float(g.pen.y.raw);
-                return s.d->outline(g.glyph.source.data, *s.r);
+                return s.d->decode(g.glyph.source.data, *s.r);
             }
         };
         geometry g(default_allocator());
@@ -296,13 +296,13 @@ TEST(text_edges_uses) {
             const stroke_style whole(3, line_cap::round, line_join::round), style = k ? whole.dashed(dashes) : whole;
             clear(g_a);
             clear(g_b);
-            CHECK(draw::rasterize(g_a, draw::stroke(oe, style), white, fill_rule::non_zero, scratch) == gfx_result::success);
-            CHECK(draw::rasterize(g_b, draw::stroke(g, style), white, fill_rule::non_zero, scratch) == gfx_result::success);
+            CHECK(draw::rasterize(g_a, stroke(oe, style), white, fill_rule::non_zero, scratch) == gfx_result::success);
+            CHECK(draw::rasterize(g_b, stroke(g, style), white, fill_rule::non_zero, scratch) == gfx_result::success);
             CHECK(total(g_a) > 0);
             CHECK(worst() <= 12);
             // in bands, the same pixels
             clear(g_b);
-            CHECK(draw::rasterize(g_b, draw::stroke(oe, style), white) == gfx_result::success);
+            CHECK(draw::rasterize(g_b, stroke(oe, style), white) == gfx_result::success);
             CHECK_EQ(worst(), 0);
         }
     }
@@ -394,10 +394,10 @@ TEST(vector_text_output_images) {
     const text_edges big(srect16(4, 150, 319, 239), text_info("Stripes", f.otf, f.otf.em_size(72)), line);
     for (int x = 0; x < 320; x += 12) {
         CHECK(draw::line(b, srect16(int16_t(x - 40), 240, int16_t(x + 50), 140), (x / 12) & 1 ? rgb(230, 120, 20) : rgb(20, 130, 120), 7, line_cap::butt, scratch,
-                         draw::clip_to(big)) == gfx_result::success);
+                         clip_to(big)) == gfx_result::success);
     }
     const text_edges outlined(srect16(176, 0, 319, 90), text_info("Stroke", f.ttf, f.ttf.em_size(36)), line);
-    CHECK(draw::rasterize(b, draw::stroke(outlined, stroke_style(fixed24_8(4), line_cap::butt, line_join::round)), rgb(20, 40, 90), fill_rule::non_zero, scratch) == gfx_result::success);
+    CHECK(draw::rasterize(b, stroke(outlined, stroke_style(fixed24_8(4), line_cap::butt, line_join::round)), rgb(20, 40, 90), fill_rule::non_zero, scratch) == gfx_result::success);
     CHECK(draw::rasterize(b, outlined, rgb(255, 210, 60), fill_rule::non_zero, scratch) == gfx_result::success);
     save("out/text_ttf_paint_clip.bmp");
 }

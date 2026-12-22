@@ -67,8 +67,8 @@ static bool sheet(D& b, const S& icon, P color, P faint) {
         ok &= draw::fast_icon(b, loc, icon, (r % 3) == 2 ? faint : color, rotation(r), (r & 1) != 0) == gfx_result::success;
     }
     // clipped, and hanging off the edges
-    ok &= draw::fast_icon(b, spoint16(55, 40), icon, color, rotation::r90, false, srect16(0, 0, 60, 45)) == gfx_result::success;
-    ok &= draw::fast_icon(b, spoint16(-5, -4), icon, color, rotation::mirror_r270) == gfx_result::success;
+    ok &= draw::fast_icon(b, spoint16(55, 40), icon, color, rotation::rotate90, false, srect16(0, 0, 60, 45)) == gfx_result::success;
+    ok &= draw::fast_icon(b, spoint16(-5, -4), icon, color, rotation::mirror_rotate270) == gfx_result::success;
     return ok;
 }
 static void report(bool ok, uint32_t h, uint32_t sum, uint32_t want_h, uint32_t want_s, const char* what) {
@@ -142,7 +142,7 @@ int main() {
         b.fill(g8(0));
         const matrix m = matrix::create_scale(fixed16_16(4), fixed16_16(4));
         const bool ok = draw::icon(b, spoint16(1, 1), p4, g8(255), m, resample_mode::nearest, true, cache,
-                                   draw::clip_to(ellipse_edges(srect16(4, 4, 59, 43)))) == gfx_result::success;
+                                   clip_to(ellipse_edges(srect16(4, 4, 59, 43)))) == gfx_result::success;
         const uint32_t h = hash(64u * 48u, &sum);
         report(ok, h, sum, 0x3C3EE200ul, 212691ul, "icon clip shape");
     }

@@ -47,10 +47,9 @@ struct vector_glyph final {
 /// with 8 fraction bits, y upward from the baseline. Each move starts a new
 /// contour, and contours are closed for you. A call that returns false means
 /// stop: no more is wanted.
-// TODO: change to vector_outline_sink
-class outline_sink {
+class vector_outline_sink {
    protected:
-    ~outline_sink() = default;
+    ~vector_outline_sink() = default;
 
    public:
     /// @brief Starts a contour.
@@ -89,11 +88,11 @@ class vector_font_decoder : public font_decoder {
         (void)right;
         return 0;
     }
-    /// @brief Reads a glyph's outline.
+    /// @brief Decodes a glyph's outline.
     /// @param index the glyph
     /// @param sink receives it
     /// @return the result (success if the sink stopped it)
-    virtual gfx_result outline(uint32_t index, outline_sink& sink) const = 0;
+    virtual gfx_result decode(uint32_t index, vector_outline_sink& sink) const = 0;
 };
 
 /// @brief A font whose glyphs are outlines: sharp at any size, fractions
@@ -146,7 +145,7 @@ class vector_font final : public font {
 };
 
 /// @brief One glyph's outline as an edge source, for draw::rasterize(),
-/// draw::clip_to(), draw::transform() and draw::flatten(). Fill it non-zero.
+/// clip_to(), transform() and flatten_edges(). Fill it non-zero.
 class glyph_edges final {
     const vector_font* m_font;
     uint32_t m_index;
@@ -163,7 +162,7 @@ class glyph_edges final {
     /// @param glyph the glyph, from the font
     /// @param pen the pen, on the baseline
     /// @param turned how it's turned about the pen
-    glyph_edges(const vector_font& f, const font_glyph& glyph, const coord_point& pen, rotation turned = rotation::r0);
+    glyph_edges(const vector_font& f, const font_glyph& glyph, const coord_point& pen, rotation turned = rotation::none);
     /// @brief The pixels the shape can touch.
     /// @param out receives the result
     /// @return false when there is nothing to draw
@@ -182,7 +181,7 @@ class glyph_edges final {
         walk(&r, nullptr, r.top, r.bottom);
     }
     /// @cond
-    // the contours, for strokes (see draw::stroke())
+    // the contours, for strokes (see stroke())
     bool raw_bounds(int32_t* x1, int32_t* y1, int32_t* x2, int32_t* y2) const {
         srect16 b;
         if (!bounds(&b)) return false;
@@ -197,14 +196,14 @@ class glyph_edges final {
 };
 
 /// @brief The outlines of laid out text as one edge source: fill it, stroke it
-/// with draw::stroke(), clip to it, move it through a matrix, or keep its lines
-/// with draw::flatten(). Nothing is held: glyphs stream from the font on every
+/// with stroke(), clip to it, move it through a matrix, or keep its lines
+/// with flatten_edges(). Nothing is held: glyphs stream from the font on every
 /// walk, only those in the band the rasterizer is on. Fill it non-zero. It needs a vector font (see status()). The text, its font and
 /// the layout must outlive it.
 ///
 ///   draw::rasterize(dst, text_edges(bounds, info, layout), paint);
-///   draw::rasterize(dst, draw::stroke(text_edges(bounds, info, layout), stroke_style(2)), paint);
-///   draw::copy(dst, spoint16(0, 0), photo, copy_mode::blend, draw::clip_to(text_edges(bounds, info, layout)));
+///   draw::rasterize(dst, stroke(text_edges(bounds, info, layout), stroke_style(2)), paint);
+///   draw::copy(dst, spoint16(0, 0), photo, copy_mode::blend, clip_to(text_edges(bounds, info, layout)));
 ///
 /// Each walk lays the text out again: a layout with a text_layout_cache
 /// helps, and so does flattening. Text streams, but the rasterizer adds up
@@ -248,7 +247,7 @@ class text_edges final {
         walk(&r, nullptr, r.top, r.bottom);
     }
     /// @cond
-    // the contours, for strokes (see draw::stroke())
+    // the contours, for strokes (see stroke())
     bool raw_bounds(int32_t* x1, int32_t* y1, int32_t* x2, int32_t* y2) const {
         srect16 b;
         if (!bounds(&b)) return false;
@@ -261,9 +260,8 @@ class text_edges final {
     void contours(const helpers::stroke_pen_ref& pen, int32_t top, int32_t bottom) const { walk(nullptr, &pen, top, bottom); }
     /// @endcond
 };
-namespace draw {
 /// @brief The stroke of text's outlines as an edge source, for rasterize(),
-/// clip_to(), transform() or flatten(). Fill it non-zero.
+/// clip_to(), transform() or flatten_edges(). Fill it non-zero.
 /// @param text the text; what it needs must outlive the result, and so must a dash array
 /// @param style the width, caps, joins and dashes
 /// @return the stroke
@@ -273,6 +271,5 @@ inline stroke_edges<text_edges> stroke(const text_edges& text, const stroke_styl
 /// @param style the width, caps, joins and dashes
 /// @return the stroke
 inline stroke_edges<glyph_edges> stroke(const glyph_edges& glyph, const stroke_style& style) { return stroke_edges<glyph_edges>(glyph, helpers::stroke_params(style)); }
-}  // namespace draw
 }  // namespace gfx
 #endif  // GFX_VECTOR_FONT_HPP

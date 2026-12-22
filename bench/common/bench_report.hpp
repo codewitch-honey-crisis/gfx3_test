@@ -13,6 +13,9 @@
 // file or straight out of a serial monitor log. Rows from different libraries
 // on the same target join on (group, case, variant). Names never contain
 // commas.
+//
+// With BENCH_CSV_LIVE defined (the devices), each result is printed as its CSV
+// line and nothing else: none are kept, so there's nothing to print at the end.
 #ifndef GFX_BENCH_REPORT_HPP
 #define GFX_BENCH_REPORT_HPP
 #include <stddef.h>
@@ -32,6 +35,10 @@ namespace bench {
 // most results one run keeps (static storage, not stack). Small-RAM boards
 // lower it with -DBENCH_MAX_RESULTS=n; later results still print, but the CSV
 // leaves them out, and says so.
+#ifdef BENCH_CSV_LIVE
+#undef BENCH_MAX_RESULTS
+#define BENCH_MAX_RESULTS 1
+#endif
 #ifndef BENCH_MAX_RESULTS
 #define BENCH_MAX_RESULTS 320
 #endif
@@ -52,6 +59,17 @@ class reporter final {
     char m_target[64];
     result m_rows[k_max_results];
     size_t m_count, m_lost;
+    static constexpr const char* k_header = "bench,lib,target,group,case,variant,ns_per_call,calls,ram,stack";
+
+    // a result as a line of CSV
+    void format(const result& r, char* buf, size_t size) const {
+        snprintf(buf, size, "bench,%s,%s,%s,%s,%s,%.1f,%ld,", m_lib, m_target, r.group, r.name, r.variant, r.ns, r.calls);
+        size_t n = strlen(buf);
+        if (r.ram >= 0) snprintf(buf + n, size - n, "%ld", r.ram);
+        n = strlen(buf);
+        if (r.stack >= 0) snprintf(buf + n, size - n, ",%ld", r.stack);
+        else snprintf(buf + n, size - n, ",");
+    }
 
    public:
     reporter(const char* lib, const char* target) : m_lib(lib), m_target(), m_rows(), m_count(0), m_lost(0) {
@@ -61,32 +79,34 @@ class reporter final {
     const char* target() const { return m_target; }
     void begin(const char* description) const {
         BENCH_PRINTF("%s on %s: %s\nns per call, lower is better\n\n", m_lib, m_target, description);
+#ifdef BENCH_CSV_LIVE
+        BENCH_PRINTF("%s\n", k_header);
+#else
         BENCH_PRINTF("%-6s %-38s %-9s %12s %9s %9s %7s\n", "group", "case", "variant", "ns", "calls", "ram", "stack");
+#endif
     }
     void add(const char* group, const char* name, const char* variant, double ns, long calls, long ram = -1, long stack = -1) {
+#ifdef BENCH_CSV_LIVE
+        char buf[200];
+        format(result{group, name, variant, ns, calls, ram, stack}, buf, sizeof(buf));
+        BENCH_PRINTF("%s\n", buf);
+#else
         char mem[24] = "-", deep[24] = "-";
         if (ram >= 0) snprintf(mem, sizeof(mem), "%ld", ram);
         if (stack >= 0) snprintf(deep, sizeof(deep), "%ld", stack);
         BENCH_PRINTF("%-6s %-38s %-9s %12.0f %9ld %9s %7s\n", group, name, variant, ns, calls, mem, deep);
         if (m_count < k_max_results) m_rows[m_count++] = result{group, name, variant, ns, calls, ram, stack};
         else ++m_lost;
+#endif
     }
     // calls line(text) once for the header and once per result. Each text
     // has no newline.
     template <typename Line>
     void csv(Line line) const {
         char buf[200];
-        line("bench,lib,target,group,case,variant,ns_per_call,calls,ram,stack");
+        line(k_header);
         for (size_t i = 0; i < m_count; ++i) {
-            const result& r = m_rows[i];
-            snprintf(buf, sizeof(buf), "bench,%s,%s,%s,%s,%s,%.1f,%ld,", m_lib, m_target, r.group, r.name, r.variant, r.ns, r.calls);
-            if (r.ram >= 0) {
-                const size_t n = strlen(buf);
-                snprintf(buf + n, sizeof(buf) - n, "%ld", r.ram);
-            }
-            const size_t n = strlen(buf);
-            if (r.stack >= 0) snprintf(buf + n, sizeof(buf) - n, ",%ld", r.stack);
-            else snprintf(buf + n, sizeof(buf) - n, ",");
+            format(m_rows[i], buf, sizeof(buf));
             line(buf);
         }
         if (m_lost != 0) BENCH_PRINTF("%u results didn't fit and aren't in the CSV: raise BENCH_MAX_RESULTS\n", (unsigned)m_lost);

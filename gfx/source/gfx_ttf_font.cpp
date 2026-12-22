@@ -220,7 +220,7 @@ gfx_result ttf_font_decoder::glyph(uint32_t index, vector_glyph* out_glyph) cons
         return gfx_result::success;
     }
     // CFF doesn't keep the box: run the outline for it
-    struct box_sink final : outline_sink {
+    struct box_sink final : vector_outline_sink {
         int32_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
         bool any = false;
         void add(int32_t x, int32_t y) {
@@ -248,7 +248,7 @@ gfx_result ttf_font_decoder::glyph(uint32_t index, vector_glyph* out_glyph) cons
     out_glyph->y_max = units((box.y2 + 255) >> 8);
     return gfx_result::success;
 }
-gfx_result ttf_font_decoder::outline(uint32_t index, outline_sink& sink) const {
+gfx_result ttf_font_decoder::decode(uint32_t index, vector_outline_sink& sink) const {
     if (index >= m_glyphs) return gfx_result::invalid_argument;
     if (m_cff) return cff_glyph(index, sink);
     gfx_result r = gfx_result::success;
@@ -486,7 +486,7 @@ bool ttf_font_decoder::locate(uint32_t index, uint32_t* out_offset, uint32_t* ou
     *out_size = to - from;
     return true;
 }
-bool ttf_font_decoder::glyf_outline(uint32_t index, const placing& at, int depth, int* budget, outline_sink& sink, gfx_result* result) const {
+bool ttf_font_decoder::glyf_outline(uint32_t index, const placing& at, int depth, int* budget, vector_outline_sink& sink, gfx_result* result) const {
     uint32_t offset, size;
     if (index >= m_glyphs || !locate(index, &offset, &size)) return true;
     const int contours = int16_t(u16(offset));
@@ -495,7 +495,7 @@ bool ttf_font_decoder::glyf_outline(uint32_t index, const placing& at, int depth
     // a glyph made of others
     return glyf_parts(offset + 10, offset + size, at, depth, budget, sink, result);
 }
-GFX_NOINLINE bool ttf_font_decoder::glyf_parts(uint32_t p, uint32_t end, const placing& at, int depth, int* budget, outline_sink& sink, gfx_result* result) const {
+GFX_NOINLINE bool ttf_font_decoder::glyf_parts(uint32_t p, uint32_t end, const placing& at, int depth, int* budget, vector_outline_sink& sink, gfx_result* result) const {
     for (;;) {
         if (--*budget < 0) return true;
         placing to;
@@ -591,7 +591,7 @@ GFX_NOINLINE bool ttf_font_decoder::glyf_lists(uint32_t first_flag, uint32_t end
     *out_y = *out_x + xs;
     return true;
 }
-GFX_NOINLINE bool ttf_font_decoder::glyf_simple(uint32_t position, uint32_t end, int contours, const placing& at, outline_sink& sink, gfx_result* result) const {
+GFX_NOINLINE bool ttf_font_decoder::glyf_simple(uint32_t position, uint32_t end, int contours, const placing& at, vector_outline_sink& sink, gfx_result* result) const {
     if (contours == 0) return true;
     // The points are three lists, flags, then x and y steps, whose lengths
     // depend on the flags: find where each starts, then read them side by side.
@@ -789,7 +789,7 @@ gfx_result ttf_font_decoder::open_cff(const table& t) {
 
 // a charstring being run
 struct ttf_font_decoder::cff_run final {
-    outline_sink& sink;
+    vector_outline_sink& sink;
     cff_index local;
     int32_t stack[k_cff_stack];  // 16.16
     int n;
@@ -961,7 +961,7 @@ bool ttf_font_decoder::cff_outline(cff_run& r, uint32_t offset, uint32_t size, i
     }
     return true;
 }
-gfx_result ttf_font_decoder::cff_glyph(uint32_t index, outline_sink& sink) const {
+gfx_result ttf_font_decoder::cff_glyph(uint32_t index, vector_outline_sink& sink) const {
     uint32_t at, size;
     if (!object(m_chars, index, &at, &size)) return gfx_result::invalid_format;
     cff_run r{sink, m_local, {}, 0, 0, 0, 0, 0, false, false, false};

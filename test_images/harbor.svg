@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A harbor at dusk: gradients, a style sheet, transforms, dashes and opacity -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="320" height="240" viewBox="0 0 640 480">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2a5a"/><stop offset=".6" stop-color="#d9677b"/><stop offset="1" stop-color="#ffcf8a"/>
+    </linearGradient>
+    <linearGradient id="sea" xlink:href="#deep" gradientUnits="userSpaceOnUse" x1="0" y1="300" x2="0" y2="480"/>
+    <linearGradient id="deep"><stop offset="0" stop-color="#c65b6b"/><stop offset="1" stop-color="#14264d"/></linearGradient>
+    <radialGradient id="sun" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#fff6d0"/><stop offset=".4" stop-color="#ffd977"/><stop offset="1" stop-color="#ffb84d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <style>
+    .hill { fill: #3a2d55 }
+    .near { fill: #241d3d }
+    .hull { fill: #f3efe6; stroke: #241d3d; stroke-width: 4; stroke-linejoin: round }
+    .sail, #flag { fill: #e4572e }
+    .rope { fill: none; stroke: #241d3d; stroke-width: 2 }
+  </style>
+  <rect width="640" height="300" fill="url(#sky)"/>
+  <circle cx="420" cy="230" r="110" fill="url(#sun)"/>
+  <path class="hill" d="M0 300V230c60-50 110-10 150-40s70-40 120 10 90 20 130 60 90-20 140 0 60 30 100 20v20z"/>
+  <path class="near" d="M0 300v-30q80-40 160 0t180 10 160-20 140 25v15z"/>
+  <rect y="298" width="640" height="182" fill="url(#sea)"/>
+  <g stroke="#ffd9a0" stroke-width="3" stroke-linecap="round" stroke-dasharray="40 18 6 18" opacity=".6">
+    <path d="M30 330H610"/><path d="M80 355H560" stroke-dashoffset="20"/><path d="M10 385H620" stroke-dashoffset="50"/>
+  </g>
+  <g transform="translate(250 380) rotate(-4)">
+    <path class="hull" d="M-110 0H120C110 40 80 55 40 55H-60C-90 55-105 30-110 0z"/>
+    <path class="rope" d="M0 0V-190M0-190L118 0M0-190L-108 0"/>
+    <path class="sail" d="M8-180C60-120 90-60 100-14H8z"/>
+    <path d="M-8-170C-40-110-70-50-86-14H-8z" fill="#f7c59f" fill-opacity=".9"/>
+    <path id="flag" d="M0-190q-14-12-28 0t-28 0v-18q14-12 28 0t28 0z"/>
+    <ellipse cx="-60" cy="22" rx="8" ry="8" fill="#1b2a5a"/><ellipse cx="-30" cy="22" rx="8" ry="8" fill="#1b2a5a"/><ellipse cx="0" cy="22" rx="8" ry="8" fill="#1b2a5a"/>
+  </g>
+  <g transform="translate(540 300) scale(.5)" class="near"><polygon points="-30,0 -18,-190 18,-190 30,0"/><rect x="-24" y="-226" width="48" height="36" rx="6" fill="#ffd977"/>
+    <path d="M-30-226L0-256 30-226z"/></g>
+  <polyline points="20,440 60,425 100,440 140,425 180,440 220,425" fill="none" stroke="#7fa3d8" stroke-width="5" stroke-linejoin="round" opacity=".5"/>
+</svg>

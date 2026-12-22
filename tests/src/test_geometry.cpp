@@ -474,7 +474,7 @@ TEST(geometry_transforms_and_clips) {
     CHECK(near(total(a), total(b), 2));
     edge_counter c1, c3;
     g.edges(c1);
-    draw::transform(g, matrix::create_scale(fixed16_16(3), fixed16_16(3))).edges(c3);
+    transform(g, matrix::create_scale(fixed16_16(3), fixed16_16(3))).edges(c3);
     CHECK(c3.n > c1.n);
     // identity is the plain draw
     clear(b);
@@ -488,19 +488,19 @@ TEST(geometry_transforms_and_clips) {
     clear(a);
     clear(b);
     CHECK(draw::fast_filled_rectangle(a, srect16(0, 0, 255, 199), black) == gfx_result::success);
-    CHECK(draw::filled_rounded_rectangle(a, srect16(20, 20, 200, 180), white, ssize16(0, 0), draw::clip_to(circ)) == gfx_result::success);
+    CHECK(draw::filled_rounded_rectangle(a, srect16(20, 20, 200, 180), white, ssize16(0, 0), clip_to(circ)) == gfx_result::success);
     CHECK(draw::rasterize(b, circ, white) == gfx_result::success);
     CHECK(same(a, b));
     // a clip placed with its own transform
     clear(a);
     CHECK(draw::filled_rounded_rectangle(a, srect16(0, 0, 255, 199), white, ssize16(0, 0),
-                                         draw::clip_to(draw::transform(circ, matrix::create_translate(int16_t(50), int16_t(0))))) ==
+                                         clip_to(transform(circ, matrix::create_translate(int16_t(50), int16_t(0))))) ==
           gfx_result::success);
     CHECK_EQ(at(a, 150, 100), 255);
     CHECK_EQ(at(a, 60, 100), 0);
     // a geometry drawn through a clip shape and a transform
     clear(a);
-    CHECK(draw::rasterize(a, g, white, fill_rule::non_zero, matrix::create_scale(fixed16_16(3), fixed16_16(3)), draw::clip_to(circ)) ==
+    CHECK(draw::rasterize(a, g, white, fill_rule::non_zero, matrix::create_scale(fixed16_16(3), fixed16_16(3)), clip_to(circ)) ==
           gfx_result::success);
     CHECK(total(a) > 0);
     CHECK_EQ(at(a, 10, 10), 0);

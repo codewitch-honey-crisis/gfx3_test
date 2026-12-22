@@ -75,7 +75,7 @@ inline size16 image_fitted(size16 size, int32_t width, int32_t height) {
 
 // Puts an image's pieces on a destination, turned, converted and blended.
 template <typename Destination>
-class image_put final : public image_sink {
+class image_put final : public raster_image_sink {
     using D = typename Destination::pixel_type;
     using row_rgb = rgb_pixel<24>;
     static constexpr bool mem = D::byte_aligned && has_span_v<Destination>;
@@ -277,6 +277,17 @@ struct shapes_draw final {
     fill_rule clip_rule;
     uint8_t opacity;
     draw_cache* cache;  // or null
+};
+// a picture in one, through a transform
+struct picture_draw final {
+    shapes_target& target;
+    matrix transform;      // its pixels to the destination
+    coord_point from, to;  // the part that shows, in its pixels
+    srect16 clip;
+    const raster_source_ref* clip_shape;  // or null
+    fill_rule clip_rule;
+    uint8_t opacity;
+    draw_cache* cache;
 };
 // a chunk of a row as a paint: one color, or a color a pixel
 struct shapes_row final {
@@ -503,8 +514,10 @@ struct paint_context_select<W, image_strip_paint<PixelType>, void> {
     }
 };
 
+// the pixels in all that a strip can reach. forward: the picture's pixels to the destination's
+srect16 image_strip_reach(const image_strip& strip, const matrix& forward, const srect16& all);
 // Gathers an image's pieces into strips, and has each drawn.
-class image_strips : public image_sink {
+class image_strips : public raster_image_sink {
     allocator& m_alloc;
     uint8_t* m_memory;
     size_t m_size;
@@ -582,39 +595,13 @@ class image_strip_draw final : public image_strips {
             return clip_rect(clip);
         }
     }
-    // the pixels a strip can reach
-    srect16 reach() const {
-        const srect16& all = m_renderer.clip();
-        const matrix& p = m_forward;
-        const uint32_t most = (math::uabs(p.a.raw) | math::uabs(p.b.raw) | math::uabs(p.c.raw) | math::uabs(p.d.raw)) >> 16;
-        if (most >= 64) return all;  // (the corners could overflow)
-        const raster_xform x(p);
-        const int32_t h = int32_t(m_strip.size.height) * raster_one;
-        const int32_t top = m_strip.from < 0 ? 0 : m_strip.from >> 8, bottom = m_strip.to >> 8 > h ? h : m_strip.to >> 8;
-        int32_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-        for (int i = 0; i < 4; ++i) {
-            int32_t u, v;
-            x.map((i & 1) != 0 ? int32_t(m_strip.size.width) * raster_one : 0, (i & 2) != 0 ? bottom : top, &u, &v);
-            if (i == 0 || u < x1) x1 = u;
-            if (i == 0 || u > x2) x2 = u;
-            if (i == 0 || v < y1) y1 = v;
-            if (i == 0 || v > y2) y2 = v;
-        }
-        // (and a pixel for rounding, another for the edges)
-        auto within = [](int32_t v, int32_t slack, int16_t lo, int16_t hi) {
-            v = (v >> raster_shift) + slack;
-            return v < lo ? lo : v > hi ? hi : int16_t(v);
-        };
-        const srect16 r(within(x1, -2, all.x1, all.x2), within(y1, -2, all.y1, all.y2), within(x2, 2, all.x1, all.x2), within(y2, 2, all.y1, all.y2));
-        return r;
-    }
     gfx_result draw_strip() override {
         // (with no cache to work in, it works beside the strip: the stack is the decoder's too)
         size_t size;
         void* const memory = scratch(&size);
         draw_cache own(memory, size);
         draw_cache* const cache = size != 0 ? &own : m_cache;
-        const srect16 area = reach();
+        const srect16 area = image_strip_reach(m_strip, m_forward, m_renderer.clip());
         if constexpr (is_shape_clip<Clip>::value) {
             return rasterize_clipped(m_edges, fill_rule::non_zero, m_clip.shape, m_clip.rule, area, cache, m_renderer);
         } else {
@@ -728,7 +715,7 @@ gfx_result image_draw(Destination& destination, const Location& location, const 
     if (opacity == 0) return gfx_result::success;
     if constexpr (is_same<Transform, identity_matrix>::value && is_whole_point_v<Location> && is_rect_clip_v<Clip> && !Wrap::dithers) {
         // whole pixels, as they come
-        return image_put_all(destination, (spoint16)location, *source, whole, rotation::r0, opacity, clip_rect(clip), interpolation);
+        return image_put_all(destination, (spoint16)location, *source, whole, rotation::none, opacity, clip_rect(clip), interpolation);
     } else {
         if (whole.width > 32767 || whole.height > 32767) return gfx_result::not_supported;
         const matrix mx = image_matrix(m);
@@ -801,7 +788,7 @@ namespace draw {
 /// @return the result of the draw
 template <typename Destination, typename Clip = no_clip>
 helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip>>::value, gfx_result> fast_image(Destination& destination, spoint16 location, const gfx::image& img,
-                                                                                                              scalar scale = 1, rotation rot = rotation::r0,
+                                                                                                              scalar scale = 1, rotation rot = rotation::none,
                                                                                                               const Clip& clip = Clip()) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     const raster_image* const source = img.raster();
@@ -832,12 +819,13 @@ helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip
     }
     return helpers::image_put_all(destination, location, *source, size16(uint16_t(w), uint16_t(h)), rot, uint8_t(255), helpers::clip_rect(clip), source->interpolation());
 }
+}  // namespace draw
 /// @brief The size fast_image() draws an image at, for placing it.
 /// @param img the image
 /// @param scale the scale (for 0, see the overload that takes a size)
 /// @param rot which way it's turned
 /// @return the size in pixels
-inline size16 image_size(const gfx::image& img, scalar scale = 1, rotation rot = rotation::r0) {
+inline size16 image_size(const gfx::image& img, scalar scale = 1, rotation rot = rotation::none) {
     const size16 d = img.dimensions();
     if (scale.raw == 65536) return rotate_size(d, rot);
     return rotate_size(size16(uint16_t(helpers::image_scaled(d.width, scale.raw)), uint16_t(helpers::image_scaled(d.height, scale.raw))), rot);
@@ -847,10 +835,11 @@ inline size16 image_size(const gfx::image& img, scalar scale = 1, rotation rot =
 /// @param room the destination's size, less the location
 /// @param rot which way it's turned
 /// @return the size in pixels
-inline size16 image_size(const gfx::image& img, size16 room, rotation rot = rotation::r0) {
+inline size16 image_size(const gfx::image& img, size16 room, rotation rot = rotation::none) {
     const size16 r = rotate_size(room, rot);
     return rotate_size(helpers::image_fitted(img.dimensions(), r.width, r.height), rot);
 }
+namespace draw {
 
 /// @brief Draws an image at its own size. Its alpha blends.
 /// @param destination the draw destination

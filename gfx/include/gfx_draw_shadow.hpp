@@ -21,7 +21,7 @@
 ///   blur costs no more memory and a strip of the screen costs its share. The
 ///   straight sides are flat runs.
 /// - Any other edge source (a polygon, a geometry, a stroke, text, a shape
-///   through draw::transform()) is rasterized into a small mask whose cells are
+///   through transform()) is rasterized into a small mask whose cells are
 ///   a quarter of the blur across, blurred there, and drawn enlarged. A bigger
 ///   blur makes a smaller mask. It is worked out in tiles that fit the memory
 ///   there is; the pixels are the same however many there are.
@@ -451,7 +451,7 @@ namespace draw {
 /// @brief Draws the shadow of any shape, anti-aliased (see gfx_draw_shadow.hpp).
 /// Draw it before the shape, or after it when it's inset. ellipse_edges and
 /// rounded_rectangle_edges take the fast way; for a turned or scaled shape
-/// pass draw::transform(shape, m).
+/// pass transform(shape, m).
 /// @param destination the draw destination
 /// @param shape the edge source that casts it: anything draw::rasterize() takes
 /// @param paint a color in any pixel type (usually translucent), or a paint
@@ -535,25 +535,29 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> shadow(Destinati
                                                                        const shadow_style& style, draw_cache& cache, const Clip& clip = Clip()) {
     return helpers::shadow_draw(destination, rounded_rectangle_edges(bounds, radii), paint, style, &cache, clip);
 }
-/// @brief The pixels a shadow can touch, for working out what to redraw (the
-/// shape's own aren't included, except for an inset shadow, which stays in them).
+}  // namespace draw
+/// @brief What to redraw when a shape's shadow changes: the rectangle around every pixel
+/// that draw::shadow() can change for this shape and style. It allows for the offset, the
+/// blur and the spread.
+///
+/// It's of the shadow alone. When the shape moves too, redraw the shape's own rectangle as
+/// well, for where it was and where it is now. (An inset shadow stays inside its shape.)
 /// @param shape the edge source that casts it
 /// @param style the offset, blur and so on
 /// @param out receives the rectangle
 /// @return false when there is nothing to draw
 template <typename Source>
-helpers::enable_if_t<helpers::is_edge_source<Source>::value, bool> shadow_bounds(const Source& shape, const shadow_style& style, srect16* out) {
+helpers::enable_if_t<helpers::is_edge_source<Source>::value, bool> shadow_dirty_rect(const Source& shape, const shadow_style& style, srect16* out) {
     bool any;
     return helpers::shadow_area(shape, style, out, &any) == gfx_result::success && any;
 }
-/// @brief The pixels a rectangle's shadow can touch (round corners don't change them).
+/// @brief What to redraw when a rectangle's shadow changes. Round corners make no difference.
 /// @param bounds the shape's rectangle (inclusive; corners in any order)
 /// @param style the offset, blur and so on
 /// @param out receives the rectangle
 /// @return false when there is nothing to draw
-inline bool shadow_bounds(const coord_rect& bounds, const shadow_style& style, srect16* out) {
-    return shadow_bounds(rounded_rectangle_edges(bounds, corner_radii()), style, out);
+inline bool shadow_dirty_rect(const coord_rect& bounds, const shadow_style& style, srect16* out) {
+    return shadow_dirty_rect(rounded_rectangle_edges(bounds, corner_radii()), style, out);
 }
-}  // namespace draw
 }  // namespace gfx
 #endif  // GFX_DRAW_SHADOW_HPP

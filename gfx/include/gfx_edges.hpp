@@ -14,10 +14,10 @@
 /// - flattened_edges is an edge source with an edge_list behind it. It
 ///   replays the list when it holds the shape, and otherwise streams the
 ///   lines from the shape as they are produced, so the draw never fails for
-///   lack of memory. draw::flatten() fills the list and makes one.
+///   lack of memory. flatten_edges() fills the list and makes one.
 ///
-/// Both are edge sources, so draw::rasterize(), draw::transform() and
-/// draw::clip_to() take them, and the pixels are the same as the shape's.
+/// Both are edge sources, so draw::rasterize(), transform() and
+/// clip_to() take them, and the pixels are the same as the shape's.
 ///
 /// Curves are cut for the size they are drawn at. A transform that enlarges
 /// kept lines shows their corners, so flatten for the largest scale the shape
@@ -28,7 +28,7 @@
 
 namespace gfx {
 /// @brief A view of kept edges, and an edge source. It is small and copyable
-/// (draw::clip_to() and draw::transform() keep a copy), and must not outlive
+/// (clip_to() and transform() keep a copy), and must not outlive
 /// the edge_list it came from, or a change to it.
 class edge_view final {
     friend class edge_list;
@@ -91,7 +91,7 @@ using source_view_t = typename source_view<T>::type;
 }  // namespace helpers
 
 /// @brief The lines of an edge source, kept in memory. It is an edge source
-/// itself: pass it to draw::rasterize(), draw::clip_to() or draw::transform()
+/// itself: pass it to draw::rasterize(), clip_to() or transform()
 /// (the last two hold a view of it, so it must outlive what they return).
 ///
 /// Memory is a caller buffer, an allocator with an optional limit, or a
@@ -257,7 +257,7 @@ class edge_list final {
 /// @brief An edge source that replays kept lines when it has them, and streams
 /// them from the shape as they're produced when it doesn't (they didn't fit,
 /// or a transform enlarges the shape past the scale they were cut for). Made
-/// by draw::flatten(). It copies the shape (as draw::clip_to() does) and
+/// by flatten_edges(). It copies the shape (as clip_to() does) and
 /// must not outlive the edge_list, or a change to it.
 /// @tparam Source the shape's edge source type
 template <typename Source>
@@ -316,13 +316,12 @@ class flattened_edges final {
     }
 };
 
-namespace draw {
 /// @brief Works a shape's lines out into a list, if they fit, and makes an edge
 /// source that replays them (or streams them from the shape if they don't).
 /// Keep it and draw it as often as you like:
 ///
 ///   edge_list lines(buffer, sizeof(buffer));
-///   const auto shape = draw::flatten(draw::stroke(g, style), lines);
+///   const auto shape = flatten_edges(stroke(g, style), lines);
 ///   draw::rasterize(dst, shape, paint);
 ///
 /// @param source the edge source (copied in; a geometry's commands are not, so it must outlive the result)
@@ -330,7 +329,7 @@ namespace draw {
 /// @param scale the most the shape will be enlarged when it's drawn (1: not at all)
 /// @return the edge source
 template <typename Source>
-flattened_edges<helpers::source_view_t<Source>> flatten(const Source& source, edge_list& list, scalar scale = 1) {
+flattened_edges<helpers::source_view_t<Source>> flatten_edges(const Source& source, edge_list& list, scalar scale = 1) {
     const bool kept = list.flatten(source, scale) == gfx_result::success;
     return flattened_edges<helpers::source_view_t<Source>>(helpers::source_view<Source>::get(source), list.view(), scale, kept);
 }
@@ -357,6 +356,5 @@ inline transformed_edges<edge_view, helpers::raster_xform> transform(const edge_
 /// @return the edges, transformed
 inline transformed_edges<edge_view, helpers::raster_xformf> transform(const edge_list& list, const matrixr& m) { return transform(list.view(), m); }
 #endif
-}  // namespace draw
 }  // namespace gfx
 #endif  // GFX_EDGES_HPP

@@ -54,7 +54,7 @@ struct text_run final {
         if (r.glyphs != nullptr) {
             const font_glyph_cache::entry* const e = r.glyphs->get(*r.f, g.glyph, g.turned);
             // (an entry kept turned is drawn as it is)
-            if (e != nullptr) return r.draw.packed(e->data(), e->dimensions(), e->depth(), g.location, e->turned() == g.turned ? rotation::r0 : g.turned);
+            if (e != nullptr) return r.draw.packed(e->data(), e->dimensions(), e->depth(), g.location, e->turned() == g.turned ? rotation::none : g.turned);
         }
         return uncached(g, r);
     }
@@ -71,7 +71,7 @@ struct text_run final {
         // or a piece of it at a time
         r.current = &g.glyph;
         coverage_window w(&r, &text_run::load, buffer, sizeof(buffer), g.glyph.dimensions, g.glyph.depth);
-        const gfx_result res = r.draw(glyph_source(nullptr, &w, g.glyph.dimensions, g.glyph.depth, g.turned), g.location, rotation::r0);
+        const gfx_result res = r.draw(glyph_source(nullptr, &w, g.glyph.dimensions, g.glyph.depth, g.turned), g.location, rotation::none);
         return w.status != gfx_result::success ? w.status : res;
     }
 };
@@ -110,7 +110,7 @@ struct text_draw final {
         return icon_draw(destination, location, source, source.bounds(), paint, m, interpolation, false, cache, clip);
     }
     gfx_result packed(const uint8_t* bits, size16 size, uint8_t depth, spoint16 location, rotation rot) const {
-        return (*this)(glyph_source(bits, nullptr, size, depth, rot), location, rotation::r0);
+        return (*this)(glyph_source(bits, nullptr, size, depth, rot), location, rotation::none);
     }
 };
 template <typename Destination, typename PixelType>
@@ -204,7 +204,11 @@ helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check<Clip, hel
 }
 /// @brief Writes text in any paint, anti-aliased. The paint lies across the whole text
 /// in the bounds' coordinates, so a gradient or texture runs from one glyph to
-/// the next. Text isn't clipped to its rectangle: pass a clip for that.
+/// the next.
+///
+/// The text may overhang the rectangle it's laid out in: an italic's or a swash's ends, or
+/// lines that don't fit. (fast_text() cuts them off.) To cut them off here too, pass the
+/// rectangle as the clip. Like every draw, it never leaves the destination.
 /// @param destination the draw destination
 /// @param bounds the rectangle to write in
 /// @param info the text, its font and size

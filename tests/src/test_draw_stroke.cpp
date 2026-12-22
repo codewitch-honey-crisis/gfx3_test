@@ -230,7 +230,7 @@ TEST(stroke_edges_are_closed) {
         random_geometry(g);
         const stroke_style s = random_style();
         closure_sink c(g_ev);
-        draw::stroke(g, s).edges(c);
+        stroke(g, s).edges(c);
         if (c.overflow) {
             ++overflow;
             continue;
@@ -631,7 +631,7 @@ TEST(stroke_transforms) {
 TEST(stroke_clips_and_overloads) {
     gbmp a, b, f;
     // a clip shape multiplies coverage
-    const auto clip = draw::clip_to(ellipse_edges(srect16(40, 40, 160, 140)));
+    const auto clip = clip_to(ellipse_edges(srect16(40, 40, 160, 140)));
     clear(a);
     CHECK(draw::rectangle(a, srect16(30, 30, 170, 150), white, 25, line_join::miter, 4, clip) == gfx_result::success);
     clear(b);
@@ -681,7 +681,7 @@ TEST(stroke_clips_and_overloads) {
         geometry g(g_geo, sizeof(g_geo));
         CHECK(g.circle(100, 100, 60) == gfx_result::success);
         clear(a);
-        CHECK(draw::rasterize(a, rounded_rectangle_edges(srect16(0, 0, 255, 219), ssize16(0, 0)), white, fill_rule::non_zero, draw::clip_to(draw::stroke(g, stroke_style(10)))) == gfx_result::success);
+        CHECK(draw::rasterize(a, rounded_rectangle_edges(srect16(0, 0, 255, 219), ssize16(0, 0)), white, fill_rule::non_zero, clip_to(stroke(g, stroke_style(10)))) == gfx_result::success);
         clear(b);
         CHECK(draw::path(b, g, white, 10) == gfx_result::success);
         CHECK(max_diff(a, b) <= 1);
@@ -768,7 +768,7 @@ TEST(raster_band_growth_after_empty_bands) {
         CHECK(draw::filled_path(b, g, white, fill_rule::non_zero, c) == gfx_result::success);
         CHECK(same(a, b));
         clear(b);
-        CHECK(draw::path(b, g, white, 3, line_cap::butt, line_join::miter, 4, c, draw::clip_to(ellipse_edges(srect16(0, 0, 255, 219)))) == gfx_result::success);
+        CHECK(draw::path(b, g, white, 3, line_cap::butt, line_join::miter, 4, c, clip_to(ellipse_edges(srect16(0, 0, 255, 219)))) == gfx_result::success);
     }
 }
 
@@ -819,11 +819,11 @@ TEST(raster_edge_list_matches_banded) {
             if (kind == 0) {
                 (void)draw_path_kind(a, g.view(), rule, sizeof(g_cache), false);
             } else {
-                (void)draw_path_kind(a, draw::stroke(g, s), fill_rule::non_zero, sizeof(g_cache), false);
+                (void)draw_path_kind(a, stroke(g, s), fill_rule::non_zero, sizeof(g_cache), false);
             }
             for (size_t sz : sizes) {
                 clear(b);
-                const bool u = kind == 0 ? draw_path_kind(b, g.view(), rule, sz, true) : draw_path_kind(b, draw::stroke(g, s), fill_rule::non_zero, sz, true);
+                const bool u = kind == 0 ? draw_path_kind(b, g.view(), rule, sz, true) : draw_path_kind(b, stroke(g, s), fill_rule::non_zero, sz, true);
                 ++runs;
                 if (u) {
                     ++used;
@@ -831,7 +831,7 @@ TEST(raster_edge_list_matches_banded) {
                 }
                 // dense bands at the same size
                 clear(b);
-                const bool ud = kind == 0 ? draw_path_kind(b, g.view(), rule, sz, false) : draw_path_kind(b, draw::stroke(g, s), fill_rule::non_zero, sz, false);
+                const bool ud = kind == 0 ? draw_path_kind(b, g.view(), rule, sz, false) : draw_path_kind(b, stroke(g, s), fill_rule::non_zero, sz, false);
                 if (ud && !same(a, b)) ++diffs;
             }
         }

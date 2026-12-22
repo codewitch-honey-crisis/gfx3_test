@@ -89,7 +89,7 @@ gfx_result vlw_font_decoder::default_glyph(size_t strike, raster_glyph* out_glyp
     *out_glyph = raster_glyph{size16(0, 0), spoint16(0, 0), m_space, 0};
     return gfx_result::success;
 }
-gfx_result vlw_font_decoder::read(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const {
+gfx_result vlw_font_decoder::decode(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const {
     if (strike >= strikes()) return gfx_result::invalid_argument;
     const size_t n = size_t(window.x2) - window.x1 + 1;
     for (uint32_t y = window.y1; y <= window.y2; ++y, out += stride) {

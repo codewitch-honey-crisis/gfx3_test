@@ -16,7 +16,7 @@ using rgb24 = rgb_pixel<24>;
 const size16 k_dim(W, H);
 uint8_t g_1[W * H * 4], g_2[W * H * 4], g_mem[65536];
 const gray k_white(uint8_t(255)), k_black(uint8_t(0));
-const matrix k_plain;  // draw::transform() through it is the same shape, by way of the mask
+const matrix k_plain;  // transform() through it is the same shape, by way of the mask
 
 void clear(uint8_t* m = g_1) { memset(m, 0, W * H); }
 int most_apart(const uint8_t* a, const uint8_t* b) {
@@ -40,7 +40,7 @@ void reference(uint8_t* out, const rounded_rectangle_edges& shape, int blur) {
     static uint8_t mask[SW * SH];
     memset(mask, 0, sizeof(mask));
     bitmap<gray> big(size16(uint16_t(SW), uint16_t(SH)), mask);
-    CHECK(draw::rasterize(big, draw::transform(shape, matrix::create_scale(S, S)), k_white) == gfx_result::success);
+    CHECK(draw::rasterize(big, transform(shape, matrix::create_scale(S, S)), k_white) == gfx_result::success);
     for (int i = 0; i < SW * SH; ++i) a[i] = uint32_t(mask[i]) * 256u;
     const int n = blur * S;
     for (int pass = 0; pass < 6; ++pass) {
@@ -90,7 +90,7 @@ TEST(shadow_against_exact_blur) {
         const rounded_rectangle_edges shape(far(c.r), c.radius);
         alone(b, shape, c.blur, cache);
         const int box = most_apart(g_1, g_2);
-        alone(b, draw::transform(shape, k_plain), c.blur, cache);
+        alone(b, transform(shape, k_plain), c.blur, cache);
         const int mask = most_apart(g_1, g_2);
         if (box > 3 || mask > 10) printf("    r%d b%d: box %d mask %d\n", c.radius, c.blur, box, mask);
         CHECK(box <= 3);
@@ -106,7 +106,7 @@ TEST(shadow_hard_edge_is_the_shape) {
         CHECK(draw::filled_rounded_rectangle(b, r, k_white, radius) == gfx_result::success);
         alone(a, rounded_rectangle_edges(far(r), radius), 0, draw_cache_none);
         CHECK_EQ(most_apart(g_1, g_2), 0);
-        alone(a, draw::transform(rounded_rectangle_edges(far(r), radius), k_plain), 0, draw_cache_none);
+        alone(a, transform(rounded_rectangle_edges(far(r), radius), k_plain), 0, draw_cache_none);
         CHECK_EQ(most_apart(g_1, g_2), 0);
     }
 }
@@ -145,7 +145,7 @@ TEST(shadow_in_strips_is_the_whole) {
     gray_bmp a(k_dim, g_1), b(k_dim, g_2);
     draw_cache cache(default_allocator());
     const srect16 r(30, 25, 121, 80);
-    const auto star = draw::transform(rounded_rectangle_edges(srect16(50, 30, 109, 69), 6), matrix::create_rotate(20, spoint16(80, 50)));
+    const auto star = transform(rounded_rectangle_edges(srect16(50, 30, 109, 69), 6), matrix::create_rotate(20, spoint16(80, 50)));
     for (int kind = 0; kind < 6; ++kind) {
         shadow_style s({2, 6}, 10, 0, kind % 3 == 1 ? shadow_edge::cutout : shadow_edge::under);
         if (kind % 3 == 2) s = s.as_inset();
@@ -176,12 +176,12 @@ TEST(shadow_stops_at_the_shape) {
         // the shadow with nothing in front of it, and then each way of stopping
         const auto draw = [&](gray_bmp& d, const shadow_style& s) {
             d.fill(d.bounds(), k_black);
-            return way == 0 ? draw::shadow(d, box, k_white, s, cache) : draw::shadow(d, draw::transform(box, k_plain), k_white, s, cache);
+            return way == 0 ? draw::shadow(d, box, k_white, s, cache) : draw::shadow(d, transform(box, k_plain), k_white, s, cache);
         };
         const srect16 away = far(r);
         const rounded_rectangle_edges cast(away, 12);
         CHECK((way == 0 ? draw::shadow(a, cast, k_white, shadow_style({1003, 5}, 9), cache)
-                        : (clear(), draw::shadow(a, draw::transform(cast, k_plain), k_white, shadow_style({1003, 5}, 9), cache))) == gfx_result::success);
+                        : (clear(), draw::shadow(a, transform(cast, k_plain), k_white, shadow_style({1003, 5}, 9), cache))) == gfx_result::success);
         memcpy(whole, g_1, sizeof(whole));
         CHECK(draw(b, shadow_style({3, 5}, 9, 0, shadow_edge::cutout)) == gfx_result::success);
         bool cut = true, under = true, inset = true;
@@ -224,11 +224,11 @@ TEST(shadow_spread) {
     CHECK(draw::shadow(b, srect16(40, 40, 79, 59), k_white, shadow_style({0, 0}, 6, 20).as_inset()) == gfx_result::success);
     CHECK_EQ(total(g_2), 40L * 20L * 255L);
     // other shapes have none
-    const auto turned = draw::transform(rounded_rectangle_edges(srect16(40, 40, 79, 59), 3), k_plain);
+    const auto turned = transform(rounded_rectangle_edges(srect16(40, 40, 79, 59), 3), k_plain);
     CHECK(draw::shadow(b, turned, k_white, shadow_style({0, 0}, 6, 2)) == gfx_result::not_supported);
 }
 
-TEST(shadow_bounds_hold_every_pixel) {
+TEST(shadow_dirty_rect_holds_every_pixel) {
     static uint8_t mem[W * H];
     gray_bmp b(k_dim, mem);
     draw_cache cache(default_allocator());
@@ -237,10 +237,10 @@ TEST(shadow_bounds_hold_every_pixel) {
             shadow_style s({fixed24_8(5) / 2, -3}, c.blur, kind < 2 ? 3 : 0, shadow_edge::cutout);
             if (kind & 1) s = s.as_inset();
             const rounded_rectangle_edges box(c.r, c.radius);
-            const auto other = draw::transform(box, k_plain);
+            const auto other = transform(box, k_plain);
             b.fill(b.bounds(), k_black);
             srect16 r;
-            CHECK(kind < 2 ? draw::shadow_bounds(box, s, &r) : draw::shadow_bounds(other, s, &r));
+            CHECK(kind < 2 ? shadow_dirty_rect(box, s, &r) : shadow_dirty_rect(other, s, &r));
             CHECK((kind < 2 ? draw::shadow(b, box, k_white, s, cache) : draw::shadow(b, other, k_white, s, cache)) == gfx_result::success);
             bool ok = true;
             int x1 = W, x2 = -1;
@@ -258,14 +258,14 @@ TEST(shadow_bounds_hold_every_pixel) {
         }
     }
     srect16 r;
-    CHECK(!draw::shadow_bounds(srect16(0, 0, 9, 9), shadow_style({0, 0}, 4, -5), &r));
+    CHECK(!shadow_dirty_rect(srect16(0, 0, 9, 9), shadow_style({0, 0}, 4, -5), &r));
 }
 
 TEST(shadow_clip_shapes) {
     gray_bmp a(k_dim, g_1), b(k_dim, g_2);
     draw_cache cache(default_allocator());
     const srect16 r(40, 30, 119, 79);
-    const auto window = draw::clip_to(ellipse_edges(srect16(20, 20, 100, 100)));
+    const auto window = clip_to(ellipse_edges(srect16(20, 20, 100, 100)));
     static uint8_t clip[W * H];
     gray_bmp cb(k_dim, clip);
     cb.fill(cb.bounds(), k_black);
@@ -275,7 +275,7 @@ TEST(shadow_clip_shapes) {
         if (kind % 3 == 1) s.edge = shadow_edge::under;
         if (kind % 3 == 2) s = s.as_inset();
         const rounded_rectangle_edges box(r, 12);
-        const auto other = draw::transform(box, k_plain);
+        const auto other = transform(box, k_plain);
         clear(g_1);
         clear(g_2);
         CHECK((kind < 3 ? draw::shadow(a, box, k_white, s, cache) : draw::shadow(a, other, k_white, s, cache)) == gfx_result::success);
@@ -303,7 +303,7 @@ TEST(shadow_paints_and_destinations) {
     for (int way = 0; way < 2; ++way) {
         const auto draw = [&](bitmap<rgb24>& d, draw_cache& m) {
             d.fill(d.bounds(), rgb24(0, 0, 0));
-            return way == 0 ? draw::shadow(d, r, ramp, 8, s, m) : draw::shadow(d, draw::transform(rounded_rectangle_edges(r, 8), k_plain), ramp, s, m);
+            return way == 0 ? draw::shadow(d, r, ramp, 8, s, m) : draw::shadow(d, transform(rounded_rectangle_edges(r, 8), k_plain), ramp, s, m);
         };
         CHECK(draw(b, cache) == gfx_result::success);
         CHECK(draw(c, cache) == gfx_result::success);
@@ -347,8 +347,8 @@ TEST(shadow_output_images) {
     CHECK(g.polygon(const_spath16(10, star)) == gfx_result::success);
     CHECK(draw::shadow(b, g, shade, shadow_style({2, 3}, 5), cache) == gfx_result::success);
     CHECK(draw::rasterize(b, g, rgb24(250, 190, 40), fill_rule::non_zero, cache) == gfx_result::success);
-    const auto ring = draw::stroke(g, stroke_style(3));
-    const auto moved = draw::transform(ring, matrix::create_translate(75, 0));
+    const auto ring = stroke(g, stroke_style(3));
+    const auto moved = transform(ring, matrix::create_translate(75, 0));
     CHECK(draw::shadow(b, moved, shade, shadow_style({2, 3}, 5), cache) == gfx_result::success);
     CHECK(draw::rasterize(b, moved, rgb24(60, 90, 200), fill_rule::non_zero, cache) == gfx_result::success);
     CHECK(test::write_bmp("shadow.bmp", W, H, [&](int x, int y) {

@@ -379,10 +379,10 @@ TEST(shape_clip_is_the_coverage_product) {
             CHECK(clip_case(cov_s, k, all, no_clip()) == gfx_result::success);
             gfx_result r;
             switch (ci) {
-                case 0: r = clip_case(got, k, all, draw::clip_to(ellipse_edges(srect16(20, 10, 107, 80)))); break;
-                case 1: r = clip_case(got, k, all, draw::clip_to(rounded_rectangle_edges(srect16(15, 20, 100, 70), ssize16(14, 14)))); break;
-                case 2: r = clip_case(got, k, all, draw::clip_to(const_spath16(10, k_clip_star), fill_rule::even_odd)); break;
-                default: r = clip_case(got, k, all, draw::clip_to(arc_edges(srect16(0, 0, 127, 95), 200, 430), fill_rule::non_zero, rect)); break;
+                case 0: r = clip_case(got, k, all, clip_to(ellipse_edges(srect16(20, 10, 107, 80)))); break;
+                case 1: r = clip_case(got, k, all, clip_to(rounded_rectangle_edges(srect16(15, 20, 100, 70), ssize16(14, 14)))); break;
+                case 2: r = clip_case(got, k, all, clip_to(const_spath16(10, k_clip_star), fill_rule::even_odd)); break;
+                default: r = clip_case(got, k, all, clip_to(arc_edges(srect16(0, 0, 127, 95), 200, 430), fill_rule::non_zero, rect)); break;
             }
             CHECK(r == gfx_result::success);
             long bad = 0;
@@ -400,7 +400,7 @@ TEST(shape_clip_identical_with_any_cache) {
     // banding and tiling (both shapes' cells share the memory) don't change a pixel
     static uint8_t big[64 * 1024];
     const size_t sizes[] = {16, 40, 64, 120, 200, 512, 2048, sizeof(big)};
-    const auto clip = draw::clip_to(rounded_rectangle_edges(srect16(15, 12, 110, 80), ssize16(25, 25)));
+    const auto clip = clip_to(rounded_rectangle_edges(srect16(15, 12, 110, 80), ssize16(25, 25)));
     for (int k = 0; k < 5; ++k) {
         gbmp ref;
         clear(ref);
@@ -432,24 +432,24 @@ TEST(shape_clip_edges) {
         clear(a);
         clear(b);
         (void)clip_case(a, k, all, no_clip());
-        (void)clip_case(b, k, all, draw::clip_to(rounded_rectangle_edges(srect16(-50, -50, 200, 200), ssize16(0, 0))));
+        (void)clip_case(b, k, all, clip_to(rounded_rectangle_edges(srect16(-50, -50, 200, 200), ssize16(0, 0))));
         CHECK(same(a, b));
     }
     // disjoint, or an empty clip shape: nothing, successfully
     gbmp n;
     clear(n);
-    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, all, draw::clip_to(ellipse_edges(srect16(60, 50, 120, 90)))) == gfx_result::success);
-    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, all, draw::clip_to(arc_edges(srect16(0, 0, 40, 40), 10, 10))) == gfx_result::success);
+    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, all, clip_to(ellipse_edges(srect16(60, 50, 120, 90)))) == gfx_result::success);
+    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, all, clip_to(arc_edges(srect16(0, 0, 40, 40), 10, 10))) == gfx_result::success);
     const spoint16 two[2] = {spoint16(0, 0), spoint16(30, 30)};
-    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, all, draw::clip_to(const_spath16(2, two))) == gfx_result::success);
+    CHECK(draw::filled_ellipse(n, srect16(0, 0, 40, 40), white, all, clip_to(const_spath16(2, two))) == gfx_result::success);
     CHECK_EQ(total(n), 0L);
     // the clip rect crops as well
     const srect16 r(30, 20, 70, 60);
     gbmp a, b;
     clear(a);
     clear(b);
-    (void)draw::filled_ellipse(a, srect16(3, 4, 120, 90), white, all, draw::clip_to(ellipse_edges(srect16(10, 5, 110, 90)), fill_rule::non_zero, r));
-    (void)draw::filled_ellipse(b, srect16(3, 4, 120, 90), white, all, draw::clip_to(ellipse_edges(srect16(10, 5, 110, 90))));
+    (void)draw::filled_ellipse(a, srect16(3, 4, 120, 90), white, all, clip_to(ellipse_edges(srect16(10, 5, 110, 90)), fill_rule::non_zero, r));
+    (void)draw::filled_ellipse(b, srect16(3, 4, 120, 90), white, all, clip_to(ellipse_edges(srect16(10, 5, 110, 90))));
     bool ok = true;
     for (int y = 0; y < H; ++y) {
         for (int x = 0; x < W; ++x) {
@@ -462,14 +462,14 @@ TEST(shape_clip_edges) {
     gbmp u, s2;
     clear(u);
     clear(s2);
-    const auto cl = draw::clip_to(ellipse_edges(srect16(10, 5, 110, 90)));
+    const auto cl = clip_to(ellipse_edges(srect16(10, 5, 110, 90)));
     (void)draw::filled_rounded_rectangle(u, rect16(5, 5, 100, 80), white, int16_t(9), all, cl);
     (void)draw::filled_rounded_rectangle(s2, srect16(5, 5, 100, 80), white, int16_t(9), all, cl);
     CHECK(same(u, s2));
     save("aa_clipped.bmp", a);
     gbmp pic;
     clear(pic);
-    (void)draw::filled_polygon(pic, const_spath16(10, k_clip_star), white, fill_rule::non_zero, all, draw::clip_to(ellipse_edges(srect16(14, 6, 113, 89))));
+    (void)draw::filled_polygon(pic, const_spath16(10, k_clip_star), white, fill_rule::non_zero, all, clip_to(ellipse_edges(srect16(14, 6, 113, 89))));
     save("aa_star_clipped_to_ellipse.bmp", pic);
 }
 
@@ -479,7 +479,7 @@ TEST(shape_clip_rgb565_translucent) {
     bmp565 b;
     b.fill(b.bounds(), color<rgb_pixel<16>>::white);
     const rgba_pixel<32> ink(0, 0, 255, 128);
-    CHECK(draw::filled_rounded_rectangle(b, srect16(0, 0, 63, 47), ink, int16_t(0), draw::clip_to(ellipse_edges(srect16(8, 8, 55, 39)))) ==
+    CHECK(draw::filled_rounded_rectangle(b, srect16(0, 0, 63, 47), ink, int16_t(0), clip_to(ellipse_edges(srect16(8, 8, 55, 39)))) ==
           gfx_result::success);
     rgb_pixel<16> c, o;
     (void)b.point(point16(32, 24), &c);
@@ -637,7 +637,7 @@ TEST(draw_cache_that_cannot_grow) {
             CHECK(cache.size() >= had);
             // and again, clipped to a shape
             clear(got);
-            CHECK(draw::filled_polygon(got, path, white, fill_rule::even_odd, cache, draw::clip_to(rounded_rectangle_edges(srect16(0, 0, W - 1, H - 1), corner_radii()))) ==
+            CHECK(draw::filled_polygon(got, path, white, fill_rule::even_odd, cache, clip_to(rounded_rectangle_edges(srect16(0, 0, W - 1, H - 1), corner_radii()))) ==
                   gfx_result::success);
             CHECK(same(got, want));
             // asking for the impossible doesn't lose what's there

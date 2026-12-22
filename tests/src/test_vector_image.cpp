@@ -84,7 +84,7 @@ TEST(tvg_headers) {
     CHECK(s.img.raster() == nullptr);
     const_buffer_stream in(everything_tvg, sizeof(everything_tvg));
     CHECK(detect_image(in) == image_format::tvg);
-    CHECK(draw::image_size(s.img, 2, rotation::r90) == size16(48, 48));
+    CHECK(image_size(s.img, 2, rotation::rotate90) == size16(48, 48));
     // not ones it can read
     auto refuse = [](size_t at, uint8_t value, gfx_result want) {
         memcpy(g_file, shield_16_tvg, sizeof(shield_16_tvg));
@@ -164,7 +164,7 @@ TEST(tvg_every_command) {
             CHECK(draw::image(a, spoint16(0, 0), file.img) == gfx_result::success);
             const bool fills = what <= 3 || what >= 8;
             if (fills) CHECK(draw::rasterize(b, g, red, fill_rule::even_odd) == gfx_result::success);
-            if (what >= 4) CHECK(draw::rasterize(b, draw::stroke(g, stroke_style(px(width), line_cap::round, line_join::round)), sheer) == gfx_result::success);
+            if (what >= 4) CHECK(draw::rasterize(b, stroke(g, stroke_style(px(width), line_cap::round, line_join::round)), sheer) == gfx_result::success);
             // (doubled coordinates cut a curve in other places, within its tolerance: 1/8 pixel)
             const difference d = compare(g_1, g_2, 100 * 90 * 3, 0);
             if (k.scale <= 8) CHECK_EQ(d.count, 0);
@@ -282,7 +282,7 @@ TEST(vector_image_clips_strips_and_caches) {
     CHECK(compare(g_1, g_2, W * H * 2, 0).count == 0);
     // through a shape: nothing outside it
     b.fill(b.bounds(), color<rgb16>::white);
-    CHECK(draw::image(b, spoint16(0, 0), file.img, m, resample_mode::automatic, big, draw::clip_to(ellipse_edges(srect16(60, 40, 160, 200)))) == gfx_result::success);
+    CHECK(draw::image(b, spoint16(0, 0), file.img, m, resample_mode::automatic, big, clip_to(ellipse_edges(srect16(60, 40, 160, 200)))) == gfx_result::success);
     int inside = 0, outside = 0;
     for (int y = 0; y < H; ++y) {
         for (int x = 0; x < W; ++x) {

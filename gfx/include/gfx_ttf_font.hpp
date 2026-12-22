@@ -61,11 +61,11 @@ class ttf_font_decoder final : public vector_font_decoder {
 
     int16_t bearing(uint32_t index) const;
     bool locate(uint32_t index, uint32_t* out_offset, uint32_t* out_size) const;
-    bool glyf_outline(uint32_t index, const placing& at, int depth, int* budget, outline_sink& sink, gfx_result* result) const;
-    bool glyf_parts(uint32_t p, uint32_t end, const placing& at, int depth, int* budget, outline_sink& sink, gfx_result* result) const;
+    bool glyf_outline(uint32_t index, const placing& at, int depth, int* budget, vector_outline_sink& sink, gfx_result* result) const;
+    bool glyf_parts(uint32_t p, uint32_t end, const placing& at, int depth, int* budget, vector_outline_sink& sink, gfx_result* result) const;
     uint32_t glyf_part(uint32_t p, uint32_t end, const placing& at, uint16_t* out_part, placing* out_to, bool* out_more, gfx_result* result) const;
     bool glyf_lists(uint32_t first_flag, uint32_t end, uint32_t points, uint32_t* out_x, uint32_t* out_y) const;
-    bool glyf_simple(uint32_t position, uint32_t end, int contours, const placing& at, outline_sink& sink, gfx_result* result) const;
+    bool glyf_simple(uint32_t position, uint32_t end, int contours, const placing& at, vector_outline_sink& sink, gfx_result* result) const;
 
     bool read_index(uint32_t position, cff_index* out, uint32_t* out_end) const;
     bool object(const cff_index& index, uint32_t i, uint32_t* out_offset, uint32_t* out_size) const;
@@ -73,7 +73,7 @@ class ttf_font_decoder final : public vector_font_decoder {
     void private_subrs(uint32_t offset, uint32_t size, cff_index* out) const;
     gfx_result open_cff(const table& t);
     bool cff_outline(cff_run& run, uint32_t offset, uint32_t size, int depth) const;
-    gfx_result cff_glyph(uint32_t index, outline_sink& sink) const;
+    gfx_result cff_glyph(uint32_t index, vector_outline_sink& sink) const;
 
    public:
     /// @brief A decoder over a stream that can read and seek.
@@ -95,7 +95,7 @@ class ttf_font_decoder final : public vector_font_decoder {
     uint32_t index(int32_t codepoint) const override;
     gfx_result glyph(uint32_t index, vector_glyph* out_glyph) const override;
     int32_t kern(uint32_t left, uint32_t right) const override;
-    gfx_result outline(uint32_t index, outline_sink& sink) const override;
+    gfx_result decode(uint32_t index, vector_outline_sink& sink) const override;
     /// @brief How many glyphs the font has.
     /// @return the number of glyphs
     uint32_t glyphs() const { return m_glyphs; }

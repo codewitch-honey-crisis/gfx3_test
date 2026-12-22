@@ -366,7 +366,7 @@ void run_text_gfx3(bmp_t& bmp, Ctx& ctx, OnImage& on_image) {
         {"text fon paragraph no wrap", false, k_paragraph, 13, default_text_layout(text_justify::top_left, text_wrap::none), false},
         {"text vlw wrapped at words", true, k_flowing, 16, default_text_layout(), false},
         {"text vlw wrapped centered", true, k_flowing, 16, default_text_layout(text_justify::center), false},
-        {"text vlw wrapped r90", true, k_flowing, 16, default_text_layout(text_justify::top_left, text_wrap::word, rotation::r90), false},
+        {"text vlw wrapped r90", true, k_flowing, 16, default_text_layout(text_justify::top_left, text_wrap::word, rotation::rotate90), false},
         {"text fon resized 13 to 18", false, k_flowing, 18, default_text_layout(), false},
         {"text vlw resized 16 to 12", true, k_flowing, 12, default_text_layout(), false},
         {"text vlw gradient", true, k_flowing, 16, default_text_layout(), true},
@@ -390,7 +390,7 @@ void run_text_gfx3(bmp_t& bmp, Ctx& ctx, OnImage& on_image) {
         ctx.run("gfx3", "text ttf outlines rotated 10deg", "cached", [&] { draw::text(bmp, r, info, layout, k_ink, tilt, resample_mode::automatic, scratch); });
         image("text ttf outlines rotated 10deg");
         edge_list lines(default_allocator());
-        const auto kept = draw::flatten(text_edges(r, info, layout), lines);
+        const auto kept = flatten_edges(text_edges(r, info, layout), lines);
         ctx.run("gfx3", "text ttf text_edges", "cached", [&] { draw::rasterize(bmp, text_edges(r, info, layout), k_ink, fill_rule::non_zero, scratch); });
         ctx.run("gfx3", "text ttf text_edges flattened", "cached", [&] { draw::rasterize(bmp, kept, k_ink, fill_rule::non_zero, scratch); });
         image("text ttf text_edges flattened");
@@ -778,7 +778,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             ctx.run("aa", "filled path circle r100 2 arcs prerecorded", "aa+cache", [&] { (void)draw::rasterize(bmp, g, k_ink, fill_rule::non_zero, cache); });
         }
         // shape clips (gfx3 only): the same draws through a clip shape
-        const auto panel = draw::clip_to(rounded_rectangle_edges(srect16(80, 40, 239, 199), ssize16(24, 24)));
+        const auto panel = clip_to(rounded_rectangle_edges(srect16(80, 40, 239, 199), ssize16(24, 24)));
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled circle r100 clipped to rrect", "aa+cache", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_ink, cache, panel); });
         image("filled circle r100 clipped to rrect", "aa", [&] { (void)draw::filled_ellipse(bmp, srect16(60, 20, 259, 219), k_ink, cache, panel); });
@@ -797,7 +797,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
                 [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rotr, cache); });
 #endif
         image("filled rrect 200x150 r24 rotated 30deg", "aa", [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rot, cache); });
-        const auto disc = draw::clip_to(ellipse_edges(srect16(110, 70, 209, 169)));
+        const auto disc = clip_to(ellipse_edges(srect16(110, 70, 209, 169)));
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled polygon star 10pt clipped to circle", "aa+cache",
                 [&] { (void)draw::filled_polygon(bmp, const_spath16(10, g_star), k_ink, fill_rule::non_zero, cache, disc); });
@@ -919,14 +919,14 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         run("photo jpg 320x240", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i); }); });
         run("photo jpg at 1/2", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 0.5f); }); });
         run("photo jpg at 1/8", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 0.125f); }); });
-        run("photo jpg clipped to 100x60", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::r0, middle); }); });
+        run("photo jpg clipped to 100x60", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::none, middle); }); });
         run("photo jpg in 5 strips", [&] {
             jpg([&](const raster_image& i) {
-                for (int16_t y = 0; y < 240; y = int16_t(y + 48)) (void)draw::fast_image(bmp, o, i, 1, rotation::r0, srect16(0, y, 319, int16_t(y + 47)));
+                for (int16_t y = 0; y < 240; y = int16_t(y + 48)) (void)draw::fast_image(bmp, o, i, 1, rotation::none, srect16(0, y, 319, int16_t(y + 47)));
             });
         });
         run("photo png 320x240", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i); }); });
-        run("photo png clipped to 100x60", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::r0, middle); }); });
+        run("photo png clipped to 100x60", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::none, middle); }); });
         run("sprite png 64x64 alpha", [&] { png(sprite_png, sizeof(sprite_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, spoint16(100, 80), i); }); });
         auto tvg = [&](const uint8_t* data, size_t size, float scale) {
             const_buffer_stream in(data, size);
@@ -936,13 +936,21 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         run("tvg shield 24x24", [&] { tvg(shield_16_tvg, sizeof(shield_16_tvg), 1); });
         run("tvg shield at 8x", [&] { tvg(shield_16_tvg, sizeof(shield_16_tvg), 8); });
         run("tvg everything at 0.3", [&] { tvg(everything_tvg, sizeof(everything_tvg), 0.3f); });
+        auto svg = [&](const uint8_t* data, size_t size, float scale) {
+            const_buffer_stream in(data, size);
+            svg_image_decoder d(in, heap());
+            if (d.initialize() == gfx_result::success) (void)draw::fast_image(bmp, o, vector_image(d, heap()), scale);
+        };
+        run("svg dial 24x24", [&] { svg(dial_svg, sizeof(dial_svg), 1); });
+        run("svg dial at 8x", [&] { svg(dial_svg, sizeof(dial_svg), 8); });
+        run("svg harbor 320x240", [&] { svg(harbor_svg, sizeof(harbor_svg), 1); });
         ctx.run("image", "photo jpg dimensions", "", [&] { jpg([](const raster_image& i) { sink() = sink() + i.dimensions().width; }); });
         ctx.run("image", "photo png dimensions", "", [&] { png(photo_png, sizeof(photo_png), [](const raster_image& i) { sink() = sink() + i.dimensions().width; }); });
         // gfx3 only
         run("photo jpg at 0.4", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 0.4f); }); });
         run("photo png at 0.4", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 0.4f); }); });
-        run("photo jpg turned 90", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::r90); }); });
-        run("photo png turned 90", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::r90); }); });
+        run("photo jpg turned 90", [&] { jpg([&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::rotate90); }); });
+        run("photo png turned 90", [&] { png(photo_png, sizeof(photo_png), [&](const raster_image& i) { (void)draw::fast_image(bmp, o, i, 1, rotation::rotate90); }); });
         const matrix fit = matrix::create_fit_preserve(ssize16(320, 240), srect16(0, 0, 199, 199)), side = matrix::create_scale(0.5f, 0.5f) * matrix::create_rotate(90) * matrix::create_translate(120, 0);
         run("photo jpg fit to 200x200", [&] { jpg([&](const raster_image& i) { (void)draw::image(bmp, o, i, fit); }); });
         run("photo jpg fit to 200x200 bilinear", [&] { jpg([&](const raster_image& i) { (void)draw::image(bmp, o, i, fit, resample_mode::bilinear); }); });
@@ -955,7 +963,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         const ram_kept kept([&] { scratch.release(); });
         run("photo jpg in an ellipse", [&] {
             jpg([&](const raster_image& i) {
-                (void)draw::image(bmp, o, i, matrix::identity, resample_mode::automatic, scratch, draw::clip_to(ellipse_edges(srect16(20, 10, 299, 229)), fill_rule::non_zero));
+                (void)draw::image(bmp, o, i, matrix::identity, resample_mode::automatic, scratch, clip_to(ellipse_edges(srect16(20, 10, 299, 229)), fill_rule::non_zero));
             });
         });
         run("photo jpg dithered bayer", [&] { jpg([&](const raster_image& i) { (void)draw::image(bmp, o, dither(i), matrix::identity, resample_mode::automatic, scratch); }); });

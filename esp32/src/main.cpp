@@ -1,7 +1,7 @@
 // ESP32, ESP8266 and Teensy 4.x bench runner for gfx2 and gfx3. The env's include path
 // decides which case list "bench_cases.hpp" is: ../bench/src (gfx2-* envs) or
-// ../bench/gfx3/src (gfx3-*). Prints the table as cases run, then the CSV rows for
-// ../bench/collate.py.
+// ../bench/gfx3/src (gfx3-*). Prints each result as a CSV row as it's
+// measured, for ../bench/collate.py: save the monitor's log.
 #include <Arduino.h>
 #if defined(ESP8266) || defined(TEENSYDUINO)
 #include <stdlib.h>
@@ -12,6 +12,7 @@
 
 // (before gfx.hpp: gfx3's says where draws take their scratch memory from, so it's counted)
 #define BENCH_PRINTF Serial.printf
+#define BENCH_CSV_LIVE
 #include "bench_cases.hpp"
 // PlatformIO's library finder only links a library it sees #included from the
 // project's own sources. bench_cases.hpp comes in through a -I path outside
@@ -147,9 +148,7 @@ static void run() {
     bench::run_all(mem, sram_mem, ctx, [](const char*, const char*, const bench::bmp_t&) {});
     if (mem) free_mem(mem);
     if (sram_mem) free_mem(sram_mem);
-    Serial.println("\n--- csv: save this log and pass it to bench/collate.py ---");
-    rep.csv([](const char* line) { Serial.println(line); });
-    Serial.println("--- end csv ---\ndone");
+    Serial.println("\ndone: save this log and pass it to bench/collate.py");
 }
 
 void setup() {

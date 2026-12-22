@@ -39,7 +39,7 @@ class png_image_decoder final : public raster_image_decoder {
     void deinitialize() override { m_size = size16(0, 0); }
     size16 dimensions() const override { return m_size; }
     image_pixels pixels() const override;
-    [[nodiscard]] gfx_result decode(unsigned reduction, const rect16& window, image_sink& sink) const override;
+    [[nodiscard]] gfx_result decode(unsigned reduction, const rect16& window, raster_image_sink& sink) const override;
 };
 }  // namespace gfx
 #endif  // GFX_PNG_IMAGE_HPP

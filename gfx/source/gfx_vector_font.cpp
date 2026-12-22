@@ -38,7 +38,7 @@ void turn(rotation r, int32_t* x, int32_t* y) {
 
 // a glyph's outline to lines on the destination: edges to fill, or contours
 // for a stroke
-struct outline_pen final : outline_sink {
+struct outline_pen final : vector_outline_sink {
     const helpers::raster_sink_ref* sink;    // one of these
     const helpers::stroke_pen_ref* contour;  // is null
     unit_scale to_pixels;
@@ -57,7 +57,7 @@ struct outline_pen final : outline_sink {
     void map(int32_t* px, int32_t* py) const {
         *px = to_pixels(*px);
         *py = -to_pixels(*py);
-        if (turned != rotation::r0) turn(turned, px, py);
+        if (turned != rotation::none) turn(turned, px, py);
         *px += ox;
         *py += oy;
     }
@@ -241,7 +241,7 @@ void glyph_edges::walk(const helpers::raster_sink_ref* sink, const helpers::stro
     const vector_font_decoder& d = m_font->decoder();
     outline_pen pen(sink, contour, top, bottom, unit_scale(d.metrics(), m_size), m_x, m_y, m_turned, m_scale);
     // (a file that fails partway leaves the outline closed where it stopped)
-    (void)d.outline(m_index, pen);
+    (void)d.decode(m_index, pen);
     if (!pen.stopped) (void)pen.close();
 }
 

@@ -12,6 +12,14 @@ FetchContent_Declare(htcw_io
     FIND_PACKAGE_ARGS 2.0.1
 )
 FetchContent_MakeAvailable(htcw_io)
+# the markup reader, for svg
+FetchContent_Declare(htcw_ml
+    GIT_REPOSITORY https://github.com/codewitch-honey-crisis/htcw_ml.git
+    GIT_TAG 0.3.1
+    GIT_SHALLOW ON
+    FIND_PACKAGE_ARGS 0.3.1
+)
+FetchContent_MakeAvailable(htcw_ml)
 
 add_library(htcw_gfx STATIC
     source/gfx_compression.cpp
@@ -24,6 +32,10 @@ add_library(htcw_gfx STATIC
     source/gfx_image.cpp
     source/gfx_jpg_image.cpp
     source/gfx_png_image.cpp
+    source/gfx_svg_fonts.cpp
+    source/gfx_svg_image.cpp
+    source/gfx_svg_images.cpp
+    source/gfx_svg_raster_fonts.cpp
     source/gfx_text.cpp
     source/gfx_ttf_font.cpp
     source/gfx_tvg_image.cpp
@@ -67,6 +79,7 @@ add_library(htcw_gfx STATIC
     include/gfx_png_image.hpp
     include/gfx_positioning.hpp
     include/gfx_surface.hpp
+    include/gfx_svg_image.hpp
     include/gfx_target.hpp
     include/gfx_text.hpp
     include/gfx_ttf_font.hpp
@@ -80,7 +93,7 @@ target_compile_features(htcw_gfx PUBLIC cxx_std_17)
 if(MSVC)
     target_compile_options(htcw_gfx PUBLIC /Zc:__cplusplus)
 endif()
-target_link_libraries(htcw_gfx PUBLIC htcw_bits htcw_io)
+target_link_libraries(htcw_gfx PUBLIC htcw_bits htcw_io PRIVATE htcw_ml)
 target_include_directories(htcw_gfx PUBLIC
     "${PROJECT_SOURCE_DIR}/include"
 )

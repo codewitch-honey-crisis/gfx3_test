@@ -65,7 +65,7 @@ int main() {
         const matrix r = matrix::create_rotate(30, spoint16(32, 24)).scale(fixed16_16::from_raw(0x14000), fixed16_16::from_raw(0xC000));
         bool ok = draw::filled_rounded_rectangle(g, srect16(12, 10, 51, 37), gsc_pixel<8>(255), int16_t(6), r, c) == gfx_result::success;
         ok &= draw::filled_polygon(g, progmem_spath16(3, GFX_PROGMEM_ADDRESS(tri3)), gsc_pixel<8>(90), fill_rule::non_zero, matrix::create_skew_x(20), c,
-                                   draw::clip_to(ellipse_edges(srect16(2, 2, 61, 45)))) == gfx_result::success;
+                                   clip_to(ellipse_edges(srect16(2, 2, 61, 45)))) == gfx_result::success;
         uint32_t h = 2166136261ul, sum = 0;
         for (unsigned i = 0; i < 64u * 48u; ++i) {
             h = (h ^ ram1[i]) * 16777619ul;
@@ -92,8 +92,8 @@ int main() {
         g.fill(gsc_pixel<8>(0));
         draw_cache& c = pass_no ? (draw_cache&)tiny : draw_cache_none;
         bool ok = draw::filled_polygon(g, const_spath16(10, star), gsc_pixel<8>(255), fill_rule::non_zero, c,
-                                       draw::clip_to(ellipse_edges(srect16(6, 3, 57, 44)))) == gfx_result::success;
-        ok &= draw::filled_ellipse(g, srect16(0, 0, 63, 47), gsc_pixel<8>(100), c, draw::clip_to(const_spath16(10, star), fill_rule::even_odd)) ==
+                                       clip_to(ellipse_edges(srect16(6, 3, 57, 44)))) == gfx_result::success;
+        ok &= draw::filled_ellipse(g, srect16(0, 0, 63, 47), gsc_pixel<8>(100), c, clip_to(const_spath16(10, star), fill_rule::even_odd)) ==
               gfx_result::success;
         uint32_t h = 2166136261ul, sum = 0;
         for (unsigned i = 0; i < 64u * 48u; ++i) {

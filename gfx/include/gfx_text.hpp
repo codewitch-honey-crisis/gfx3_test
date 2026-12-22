@@ -179,7 +179,7 @@ class text_layout_cache final {
 ///   default_text_layout centered(text_justify::center);
 ///   centered.margins = {4, 2, 4, 2};
 ///
-/// A turned layout reads in the direction it's turned: under r90 the lines
+/// A turned layout reads in the direction it's turned: under rotate90 the lines
 /// run down and stack to the left, and "left" is the top.
 class default_text_layout final : public text_layout {
     struct frame;
@@ -208,7 +208,7 @@ class default_text_layout final : public text_layout {
     /// @param wrap_ how long lines are broken
     /// @param turned_ which way the text is turned
     /// @param margins_ the space to leave at each edge
-    explicit default_text_layout(text_justify justify_ = text_justify::top_left, text_wrap wrap_ = text_wrap::word, rotation turned_ = rotation::r0,
+    explicit default_text_layout(text_justify justify_ = text_justify::top_left, text_wrap wrap_ = text_wrap::word, rotation turned_ = rotation::none,
                                  const smargins16& margins_ = smargins16())
         : justify(justify_), wrap(wrap_), turned(turned_), tab_width(4), margins(margins_), cache(nullptr) {}
     gfx_result layout(const text_info& info, const srect16& bounds, text_glyph_callback callback, void* state) const override;

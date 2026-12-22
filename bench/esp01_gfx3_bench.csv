@@ -1,45 +1,45 @@
 bench,lib,target,group,case,variant,ns_per_call,calls,ram,stack
-bench,gfx3,esp8266@160MHz,sram,bitmap fill 320x48,,289170.3,2555,0,0
+bench,gfx3,esp8266@160MHz,sram,bitmap fill 320x48,,289176.1,2555,0,0
 bench,gfx3,esp8266@160MHz,sram,point x1000,,1040472.4,635,0,0
-bench,gfx3,esp8266@160MHz,sram,line vertical 40,,4756.8,122875,0,0
-bench,gfx3,esp8266@160MHz,sram,line diagonal 300x40,,86660.5,10235,0,32
-bench,gfx3,esp8266@160MHz,sram,rectangle 200x40,,17601.3,40955,0,16
-bench,gfx3,esp8266@160MHz,sram,filled rectangle 200x40,,156751.7,5115,0,0
-bench,gfx3,esp8266@160MHz,sram,filled rectangle 200x40 alpha,,984960.6,635,0,0
-bench,gfx3,esp8266@160MHz,sram,ellipse 120x40,,120801.6,5115,0,80
-bench,gfx3,esp8266@160MHz,sram,filled ellipse 120x40,,152077.2,5115,0,80
-bench,gfx3,esp8266@160MHz,sram,filled ellipse 120x40 alpha,,546337.3,1275,0,64
-bench,gfx3,esp8266@160MHz,sram,rounded rectangle 200x40 r20x4,,42546.0,20475,0,80
+bench,gfx3,esp8266@160MHz,sram,line vertical 40,,4769.3,122875,0,0
+bench,gfx3,esp8266@160MHz,sram,line diagonal 300x40,,86929.2,10235,0,32
+bench,gfx3,esp8266@160MHz,sram,rectangle 200x40,,17595.0,40955,0,16
+bench,gfx3,esp8266@160MHz,sram,filled rectangle 200x40,,156757.6,5115,0,0
+bench,gfx3,esp8266@160MHz,sram,filled rectangle 200x40 alpha,,985464.6,635,0,0
+bench,gfx3,esp8266@160MHz,sram,ellipse 120x40,,121507.3,5115,0,80
+bench,gfx3,esp8266@160MHz,sram,filled ellipse 120x40,,152070.4,5115,0,80
+bench,gfx3,esp8266@160MHz,sram,filled ellipse 120x40 alpha,,547086.3,1275,0,64
+bench,gfx3,esp8266@160MHz,sram,rounded rectangle 200x40 r20x4,,42677.4,20475,0,80
 bench,gfx3,esp8266@160MHz,sram,filled rounded rect 200x40 r20x4,,204387.5,2555,0,80
-bench,gfx3,esp8266@160MHz,sram,arc quarter 60x20,,61417.2,10235,0,336
-bench,gfx3,esp8266@160MHz,sram,filled arc quarter 60x20,,67510.5,10235,0,336
-bench,gfx3,esp8266@160MHz,sram,polygon star 10pt small,,85647.8,10235,0,48
-bench,gfx3,esp8266@160MHz,sram,filled polygon star 10pt small evenodd,,279956.9,2555,0,112
-bench,gfx3,esp8266@160MHz,sram,aa line w1 300x40,aa,3226322.6,155,0,1632
-bench,gfx3,esp8266@160MHz,sram,aa line w1 300x40,aa+cache,1639095.2,315,4096,1456
-bench,gfx3,esp8266@160MHz,sram,aa line w3 short 20x6,aa,499545.1,1275,0,1552
-bench,gfx3,esp8266@160MHz,sram,aa line w3 short 20x6,aa+cache,499580.4,1275,512,1552
-bench,gfx3,esp8266@160MHz,sram,aa polyline 32pt w3 round,aa,73031000.0,15,0,1776
-bench,gfx3,esp8266@160MHz,sram,aa polyline 32pt w3 round,aa+cache,22853428.6,35,4096,1776
-bench,gfx3,esp8266@160MHz,sram,aa polygon star small w2 miter,aa,5355548.4,155,0,1776
-bench,gfx3,esp8266@160MHz,sram,aa polygon star small w2 miter,aa+cache,1412330.7,635,4096,1664
-bench,gfx3,esp8266@160MHz,sram,aa rrect stroke 200x40 r12 w3,aa,1958507.9,315,0,1792
-bench,gfx3,esp8266@160MHz,sram,aa rrect stroke 200x40 r12 w3,aa+cache,1086338.6,635,4096,1616
-bench,gfx3,esp8266@160MHz,sram,aa arc 270deg r20 w4,aa,5060677.4,155,0,1760
-bench,gfx3,esp8266@160MHz,sram,aa arc 270deg r20 w4,aa+cache,1620031.7,315,4096,1664
-bench,gfx3,esp8266@160MHz,sram,aa filled circle r8,aa,301988.3,2555,0,1312
-bench,gfx3,esp8266@160MHz,sram,aa filled circle r8,aa+cache,302002.0,2555,512,1312
-bench,gfx3,esp8266@160MHz,sram,aa filled rrect 200x40 r12,aa,848055.1,635,0,1408
-bench,gfx3,esp8266@160MHz,sram,aa filled rrect 200x40 r12,aa+cache,677086.3,1275,4096,1344
-bench,gfx3,esp8266@160MHz,sram,aa shadow rrect 120x24 r6 b8,aa,5356741.9,155,0,1584
-bench,gfx3,esp8266@160MHz,sram,aa shadow rrect 120x24 r6 b8,aa+cache,2675587.3,315,744,1584
-bench,gfx3,esp8266@160MHz,sram,aa shadow inset rrect 120x40 r6 b8,aa,5790483.9,155,0,2592
-bench,gfx3,esp8266@160MHz,sram,aa shadow inset rrect 120x40 r6 b8,aa+cache,3945193.5,155,2000,2544
+bench,gfx3,esp8266@160MHz,sram,arc quarter 60x20,,61410.4,10235,0,352
+bench,gfx3,esp8266@160MHz,sram,filled arc quarter 60x20,,67504.2,10235,0,352
+bench,gfx3,esp8266@160MHz,sram,polygon star 10pt small,,85673.2,10235,0,48
+bench,gfx3,esp8266@160MHz,sram,filled polygon star 10pt small evenodd,,279452.1,2555,0,112
+bench,gfx3,esp8266@160MHz,sram,aa line w1 300x40,aa,2481507.9,315,0,1632
+bench,gfx3,esp8266@160MHz,sram,aa line w1 300x40,aa+cache,1013622.0,635,4096,784
+bench,gfx3,esp8266@160MHz,sram,aa line w3 short 20x6,aa,263213.3,2555,0,1376
+bench,gfx3,esp8266@160MHz,sram,aa line w3 short 20x6,aa+cache,263088.1,2555,512,832
+bench,gfx3,esp8266@160MHz,sram,aa polyline 32pt w3 round,aa,67957333.3,15,0,1664
+bench,gfx3,esp8266@160MHz,sram,aa polyline 32pt w3 round,aa+cache,22134428.6,35,4096,1152
+bench,gfx3,esp8266@160MHz,sram,aa polygon star small w2 miter,aa,4895645.2,155,0,1776
+bench,gfx3,esp8266@160MHz,sram,aa polygon star small w2 miter,aa+cache,1316574.8,635,4096,944
+bench,gfx3,esp8266@160MHz,sram,aa rrect stroke 200x40 r12 w3,aa,1803904.8,315,0,1792
+bench,gfx3,esp8266@160MHz,sram,aa rrect stroke 200x40 r12 w3,aa+cache,920149.6,635,4096,976
+bench,gfx3,esp8266@160MHz,sram,aa arc 270deg r20 w4,aa,5179419.4,155,0,1776
+bench,gfx3,esp8266@160MHz,sram,aa arc 270deg r20 w4,aa+cache,1414039.4,635,4096,944
+bench,gfx3,esp8266@160MHz,sram,aa filled circle r8,aa,392101.8,2299,0,1248
+bench,gfx3,esp8266@160MHz,sram,aa filled circle r8,aa+cache,392101.8,2299,512,704
+bench,gfx3,esp8266@160MHz,sram,aa filled rrect 200x40 r12,aa,770431.4,1275,0,1408
+bench,gfx3,esp8266@160MHz,sram,aa filled rrect 200x40 r12,aa+cache,707184.3,1275,4096,736
+bench,gfx3,esp8266@160MHz,sram,aa shadow rrect 120x24 r6 b8,aa,5353290.3,155,0,1568
+bench,gfx3,esp8266@160MHz,sram,aa shadow rrect 120x24 r6 b8,aa+cache,2672333.3,315,1024,960
+bench,gfx3,esp8266@160MHz,sram,aa shadow inset rrect 120x40 r6 b8,aa,4736096.8,155,0,2752
+bench,gfx3,esp8266@160MHz,sram,aa shadow inset rrect 120x40 r6 b8,aa+cache,2801349.2,315,2280,1600
 bench,gfx3,esp8266@160MHz,sram,ega 4bpp point x1000,,6803066.7,75,0,208
-bench,gfx3,esp8266@160MHz,sram,ega 4bpp ellipse 120x40,,263256.4,2555,0,144
-bench,gfx3,esp8266@160MHz,sram,ega 4bpp filled ellipse 120x40,,193882.7,5115,0,144
+bench,gfx3,esp8266@160MHz,sram,ega 4bpp ellipse 120x40,,263270.1,2555,0,144
+bench,gfx3,esp8266@160MHz,sram,ega 4bpp filled ellipse 120x40,,193876.8,5115,0,144
 bench,gfx3,esp8266@160MHz,sram,1bpp point x1000,,1009118.1,635,0,0
 bench,gfx3,esp8266@160MHz,sram,copy 565 to 565 64x40,,40558.7,20475,0,0
 bench,gfx3,esp8266@160MHz,sram,copy 888 to 565 64x40,,421125.5,1275,0,0
-bench,gfx3,esp8266@160MHz,sram,copy rgba8888 to 565 64x40 alpha,,892653.5,635,0,52
-bench,gfx3,esp8266@160MHz,sram,copy scroll 300x40 within,,135801.6,5115,0,0
+bench,gfx3,esp8266@160MHz,sram,copy rgba8888 to 565 64x40 alpha,,908622.0,635,0,52
+bench,gfx3,esp8266@160MHz,sram,copy scroll 300x40 within,,135795.7,5115,0,0

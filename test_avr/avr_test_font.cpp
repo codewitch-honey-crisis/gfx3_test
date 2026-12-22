@@ -96,7 +96,7 @@ int main() {
     {
         b.fill(b.bounds(), g8(uint8_t(20)));
         const bool ok = draw::fast_text(b, all, text_info("Sized up", f, 13), default_text_layout(), g8(uint8_t(230)), glyphs) == gfx_result::success &&
-                        draw::fast_text(b, all, text_info("turned", f, 8), default_text_layout(text_justify::bottom_left, text_wrap::none, rotation::r270),
+                        draw::fast_text(b, all, text_info("turned", f, 8), default_text_layout(text_justify::bottom_left, text_wrap::none, rotation::rotate270),
                                         g8(uint8_t(130)), glyphs) == gfx_result::success;
         const uint32_t h = hash(sizeof(ram1), &sum);
         report(ok, h, sum, 0x9A0EB2A7ul, 209782ul, "resized and turned");

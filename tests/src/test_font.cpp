@@ -180,7 +180,7 @@ TEST(font_win_decoder) {
             CHECK(d.glyph(k, ch, &g) == gfx_result::success);
             CHECK_EQ(int(g.dimensions.width), fon_width(ch, h));
             uint8_t rows[20 * 2];
-            CHECK(d.read(k, g, g.dimensions.bounds(), rows, size_t(g.dimensions.width + 7) / 8) == gfx_result::success);
+            CHECK(d.decode(k, g, g.dimensions.bounds(), rows, size_t(g.dimensions.width + 7) / 8) == gfx_result::success);
             bool ok = true;
             for (int y = 0; y < h; ++y) {
                 for (int x = 0; x < g.dimensions.width; ++x) {
@@ -221,7 +221,7 @@ TEST(font_vlw_decoder) {
             CHECK(d.glyph(0, cp, &g) == gfx_result::success);
             CHECK(g.dimensions == size16(uint16_t(4 + cp % 6), uint16_t(k_vlw_height)) && g.offset == spoint16(int16_t(cp % 3 - 1), -11) && g.advance == 6 + cp % 6);
             uint8_t rows[16 * 16];
-            CHECK(d.read(0, g, g.dimensions.bounds(), rows, 16) == gfx_result::success);
+            CHECK(d.decode(0, g, g.dimensions.bounds(), rows, 16) == gfx_result::success);
             bool ok = true;
             for (int y = 0; y < k_vlw_height; ++y) {
                 for (int x = 0; x < g.dimensions.width; ++x) ok = ok && rows[y * 16 + x] == vlw_alpha(cp, x, y);
@@ -557,13 +557,13 @@ TEST(text_layout_lines) {
         CHECK(g_placed.glyphs[25].location.y > 20);
         // turned, a line of text runs down from the top right
         l.wrap = text_wrap::none;
-        l.turned = rotation::r90;
+        l.turned = rotation::rotate90;
         place(l, text_info("ab", f, 8), r);
         CHECK(g_placed.glyphs[0].location == spoint16(int16_t(70 - 8), 20));
         CHECK_EQ(int(g_placed.glyphs[1].location.y), 20 + fon_width('a', 8));
         CHECK(l.measure(text_info("ab", f, 8), r, &area) == gfx_result::success);
         CHECK(int(area.height()) == width("ab") && area.x2 == r.x2);
-        l.turned = rotation::r0;
+        l.turned = rotation::none;
         // size 0: the largest size that fits, or the smallest
         fixed24_8 size;
         CHECK(l.measure(text_info("ab", f), r, &area, &size) == gfx_result::success && size == fixed24_8(20));
@@ -601,7 +601,7 @@ TEST(font_real_files) {
         CHECK(w.glyph(0, cp, &g) == gfx_result::success);
         const uint8_t head[] = {uint8_t(g.dimensions.width), uint8_t(g.dimensions.height)};
         const size_t stride = size_t(g.dimensions.width + 7) / 8;
-        CHECK(w.read(0, g, g.dimensions.bounds(), rows, stride) == gfx_result::success);
+        CHECK(w.decode(0, g, g.dimensions.bounds(), rows, stride) == gfx_result::success);
         h = hash(hash(h, head, 2), rows, stride * g.dimensions.height);
     }
     CHECK_EQ(h, uint32_t(0xd9a4682eu));
@@ -610,7 +610,7 @@ TEST(font_real_files) {
         if (cp == 127) cp = 176;  // (its one glyph past ASCII, the degree sign)
         CHECK(v.glyph(0, cp, &g) == gfx_result::success);
         const uint8_t head[] = {uint8_t(g.dimensions.width), uint8_t(g.dimensions.height), uint8_t(g.advance), uint8_t(g.offset.y), uint8_t(g.offset.x)};
-        CHECK(v.read(0, g, g.dimensions.bounds(), rows, g.dimensions.width) == gfx_result::success);
+        CHECK(v.decode(0, g, g.dimensions.bounds(), rows, g.dimensions.width) == gfx_result::success);
         h = hash(hash(h, head, 5), rows, size_t(g.dimensions.width) * g.dimensions.height);
     }
     CHECK_EQ(h, uint32_t(0xb68004c3u));

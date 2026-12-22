@@ -541,7 +541,7 @@ TEST(paint_clips_and_strokes) {
     // fill through the same clip, every pixel is at most the gradient's value
     clear(a);
     clear(b);
-    const auto cl = draw::clip_to(ellipse_edges(srect16(20, 10, 100, 80)), fill_rule::non_zero);
+    const auto cl = clip_to(ellipse_edges(srect16(20, 10, 100, 80)), fill_rule::non_zero);
     CHECK(draw::filled_rounded_rectangle(a, srect16(0, 0, W - 1, H - 1), lg, 0, cl) == gfx_result::success);
     CHECK(draw::filled_rounded_rectangle(b, srect16(0, 0, W - 1, H - 1), white, 0, cl) == gfx_result::success);
     for (int y = 0; y < H; ++y)
@@ -619,14 +619,14 @@ TEST(paint_copy_and_stretch_through_clip_shapes) {
     a.fill(a.bounds(), bg);
     b.fill(b.bounds(), bg);
     CHECK(draw::copy(a, loc, src, sr, copy_mode::blend) == gfx_result::success);
-    CHECK(draw::copy(b, loc, src, sr, copy_mode::blend, draw::clip_to(rounded_rectangle_edges(srect16(0, 0, W - 1, H - 1), ssize16(0, 0)))) ==
+    CHECK(draw::copy(b, loc, src, sr, copy_mode::blend, clip_to(rounded_rectangle_edges(srect16(0, 0, W - 1, H - 1), ssize16(0, 0)))) ==
           gfx_result::success);
     CHECK(same_bytes(a, b));
     // through an ellipse: the source as a texture filling the ellipse
     const srect16 eb(36, 30, 62, 48);
     a.fill(a.bounds(), bg);
     b.fill(b.bounds(), bg);
-    CHECK(draw::copy(a, loc, src, sr, copy_mode::blend, draw::clip_to(ellipse_edges(eb))) == gfx_result::success);
+    CHECK(draw::copy(a, loc, src, sr, copy_mode::blend, clip_to(ellipse_edges(eb))) == gfx_result::success);
     const texture<abmp> t(src, spoint16(int16_t(loc.x - sr.x1), int16_t(loc.y - sr.y1)), spread_method::none, resample_mode::nearest);
     CHECK(draw::filled_ellipse(b, eb, t, land) == gfx_result::success);
     CHECK(same_bytes(a, b));
@@ -634,13 +634,13 @@ TEST(paint_copy_and_stretch_through_clip_shapes) {
     a.fill(a.bounds(), bg);
     b.fill(b.bounds(), bg);
     const srect16 kr(30, 30, 50, 60);
-    CHECK(draw::copy(a, loc, src, sr, copy_mode::blend, uint8_t(100), draw::clip_to(ellipse_edges(eb), fill_rule::non_zero, kr)) == gfx_result::success);
+    CHECK(draw::copy(a, loc, src, sr, copy_mode::blend, uint8_t(100), clip_to(ellipse_edges(eb), fill_rule::non_zero, kr)) == gfx_result::success);
     const texture<abmp> t100(src, spoint16(int16_t(loc.x - sr.x1), int16_t(loc.y - sr.y1)), spread_method::none, resample_mode::nearest, uint8_t(100));
     CHECK(draw::filled_ellipse(b, eb, t100, land.crop(kr)) == gfx_result::success);
     CHECK(same_bytes(a, b));
     // replace ignores the source's alpha: inside the shape the pixels are opaque
     a.fill(a.bounds(), bg);
-    CHECK(draw::copy(a, loc, src, sr, copy_mode::replace, draw::clip_to(rounded_rectangle_edges(land, ssize16(0, 0)))) == gfx_result::success);
+    CHECK(draw::copy(a, loc, src, sr, copy_mode::replace, clip_to(rounded_rectangle_edges(land, ssize16(0, 0)))) == gfx_result::success);
     bool opaque = true;
     for (int y = 0; y <= 11; ++y)
         for (int x = 0; x <= 16; ++x) {
@@ -657,14 +657,14 @@ TEST(paint_copy_and_stretch_through_clip_shapes) {
     // the whole source, and an unsigned location
     a.fill(a.bounds(), bg);
     b.fill(b.bounds(), bg);
-    CHECK(draw::copy(a, point16(5, 6), src, copy_mode::blend, draw::clip_to(ellipse_edges(srect16(0, 0, 30, 30)))) == gfx_result::success);
-    CHECK(draw::copy(b, spoint16(5, 6), src, src.bounds(), copy_mode::blend, draw::clip_to(ellipse_edges(srect16(0, 0, 30, 30)))) == gfx_result::success);
+    CHECK(draw::copy(a, point16(5, 6), src, copy_mode::blend, clip_to(ellipse_edges(srect16(0, 0, 30, 30)))) == gfx_result::success);
+    CHECK(draw::copy(b, spoint16(5, 6), src, src.bounds(), copy_mode::blend, clip_to(ellipse_edges(srect16(0, 0, 30, 30)))) == gfx_result::success);
     CHECK(same_bytes(a, b));
     // nothing at opacity 0, or off the destination
     a.fill(a.bounds(), bg);
     b.fill(b.bounds(), bg);
-    CHECK(draw::copy(a, loc, src, sr, copy_mode::blend, uint8_t(0), draw::clip_to(ellipse_edges(eb))) == gfx_result::success);
-    CHECK(draw::copy(a, spoint16(-100, -100), src, copy_mode::blend, draw::clip_to(ellipse_edges(eb))) == gfx_result::success);
+    CHECK(draw::copy(a, loc, src, sr, copy_mode::blend, uint8_t(0), clip_to(ellipse_edges(eb))) == gfx_result::success);
+    CHECK(draw::copy(a, spoint16(-100, -100), src, copy_mode::blend, clip_to(ellipse_edges(eb))) == gfx_result::success);
     CHECK(same_bytes(a, b));
     // stretch through a clip shape is the stretch times the clip's coverage
     static gbmp g1, g2, cov;
@@ -674,7 +674,7 @@ TEST(paint_copy_and_stretch_through_clip_shapes) {
     clear(g2);
     clear(cov);
     const srect16 sb(10, 8, 100, 80);
-    CHECK(test_stretch(g1, sb, p, resample_mode::bilinear, draw_cache_none, draw::clip_to(ellipse_edges(srect16(0, 0, 90, 70)))) == gfx_result::success);
+    CHECK(test_stretch(g1, sb, p, resample_mode::bilinear, draw_cache_none, clip_to(ellipse_edges(srect16(0, 0, 90, 70)))) == gfx_result::success);
     CHECK(test_stretch(g2, sb, p, resample_mode::bilinear) == gfx_result::success);
     CHECK(draw::filled_ellipse(cov, srect16(0, 0, 90, 70), white) == gfx_result::success);
     long off = 0;
@@ -717,7 +717,7 @@ TEST(paint_copy_and_stretch_through_transforms) {
     // a whole-pixel translation: the copy moved, through any clip
     a.fill(a.bounds(), bg);
     b.fill(b.bounds(), bg);
-    const auto disc = draw::clip_to(ellipse_edges(srect16(30, 25, 75, 60)));
+    const auto disc = clip_to(ellipse_edges(srect16(30, 25, 75, 60)));
     CHECK(draw::copy(a, spoint16(41, 33), src, sr, copy_mode::blend, disc) == gfx_result::success);
     CHECK(draw::copy(b, spoint16(31, 30), src, sr, copy_mode::blend, matrix::create_translate(fixed16_16(10), fixed16_16(3)), resample_mode::automatic, disc) ==
           gfx_result::success);

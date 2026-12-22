@@ -260,7 +260,7 @@ TEST(matrix_rotation_and_scale_quality) {
 
 TEST(matrix_clip_semantics) {
     // a draw's matrix moves the drawn shape only: a clip shape and a clip rect
-    // stay in destination coordinates. draw::transform() places a clip shape
+    // stay in destination coordinates. transform() places a clip shape
     // with a matrix of its own.
     static uint8_t big[32 * 1024];
     draw_cache c(big, sizeof(big));
@@ -270,22 +270,22 @@ TEST(matrix_clip_semantics) {
     gbmp a, b;
     clear(a);
     clear(b);
-    (void)draw::filled_rounded_rectangle(a, srect16(5, 5, 90, 70), white, int16_t(0), t, c, draw::clip_to(oval));
-    (void)draw::filled_rounded_rectangle(b, srect16(14, 11, 99, 76), white, int16_t(0), c, draw::clip_to(oval));
+    (void)draw::filled_rounded_rectangle(a, srect16(5, 5, 90, 70), white, int16_t(0), t, c, clip_to(oval));
+    (void)draw::filled_rounded_rectangle(b, srect16(14, 11, 99, 76), white, int16_t(0), c, clip_to(oval));
     CHECK(same(a, b));
-    // moving the clip too takes draw::transform(), with any matrix
+    // moving the clip too takes transform(), with any matrix
     gbmp a2, b2;
     clear(a2);
     clear(b2);
-    (void)draw::filled_rounded_rectangle(a2, srect16(5, 5, 90, 70), white, int16_t(0), t, c, draw::clip_to(draw::transform(oval, t)));
-    (void)draw::filled_rounded_rectangle(b2, srect16(14, 11, 99, 76), white, int16_t(0), c, draw::clip_to(ellipse_edges(srect16(19, 10, 109, 86))));
+    (void)draw::filled_rounded_rectangle(a2, srect16(5, 5, 90, 70), white, int16_t(0), t, c, clip_to(transform(oval, t)));
+    (void)draw::filled_rounded_rectangle(b2, srect16(14, 11, 99, 76), white, int16_t(0), c, clip_to(ellipse_edges(srect16(19, 10, 109, 86))));
     CHECK(same(a2, b2));
     // matrix::identity through transform() is the shape itself
     gbmp i1, i2;
     clear(i1);
     clear(i2);
-    (void)draw::filled_ellipse(i1, srect16(5, 5, 90, 70), white, c, draw::clip_to(draw::transform(oval, matrix::identity)));
-    (void)draw::filled_ellipse(i2, srect16(5, 5, 90, 70), white, c, draw::clip_to(oval));
+    (void)draw::filled_ellipse(i1, srect16(5, 5, 90, 70), white, c, clip_to(transform(oval, matrix::identity)));
+    (void)draw::filled_ellipse(i2, srect16(5, 5, 90, 70), white, c, clip_to(oval));
     CHECK(same(i1, i2));
     // the rect is not moved
     const srect16 r(20, 15, 60, 50);
@@ -313,15 +313,15 @@ TEST(matrix_clip_semantics) {
     gbmp p1, p2;
     clear(p1);
     clear(p2);
-    (void)draw::filled_polygon(p1, const_spath16(10, k_star), white, fill_rule::non_zero, rot, c, draw::clip_to(draw::transform(const_spath16(4, sq), rot2)));
-    (void)draw::filled_polygon(p2, const_spath16(10, star_r), white, fill_rule::non_zero, c, draw::clip_to(const_spath16(4, sq_r)));
+    (void)draw::filled_polygon(p1, const_spath16(10, k_star), white, fill_rule::non_zero, rot, c, clip_to(transform(const_spath16(4, sq), rot2)));
+    (void)draw::filled_polygon(p2, const_spath16(10, star_r), white, fill_rule::non_zero, c, clip_to(const_spath16(4, sq_r)));
     CHECK(same(p1, p2));
     CHECK(total(p1) > 0);
     // a transformed generator in draw::rasterize: as the plain shape at the moved box
     gbmp g1, g2;
     clear(g1);
     clear(g2);
-    (void)draw::rasterize(g1, draw::transform(rounded_rectangle_edges(srect16(4, 8, 100, 80), ssize16(12, 9)), t), white, fill_rule::non_zero, c);
+    (void)draw::rasterize(g1, transform(rounded_rectangle_edges(srect16(4, 8, 100, 80), ssize16(12, 9)), t), white, fill_rule::non_zero, c);
     (void)draw::filled_rounded_rectangle(g2, srect16(13, 14, 109, 86), white, ssize16(12, 9), c);
     CHECK(same(g1, g2));
 }
@@ -334,7 +334,7 @@ TEST(matrix_identical_with_any_cache) {
 #else
     const matrix m = matrix::create_rotate(int16_t(23), spoint16(64, 48)).scale(fixed16_16::from_raw(72090), fixed16_16::from_raw(58982));  // 1.1, 0.9
 #endif
-    const auto clip = draw::clip_to(rounded_rectangle_edges(srect16(15, 12, 110, 80), ssize16(25, 25)));
+    const auto clip = clip_to(rounded_rectangle_edges(srect16(15, 12, 110, 80), ssize16(25, 25)));
     for (int k = 0; k < 3; ++k) {
         auto draw = [&](gbmp& t, draw_cache& cc) {
             switch (k) {
@@ -388,7 +388,7 @@ TEST(matrix_user_sources) {
     gbmp k1, k2;
     clear(k1);
     clear(k2);
-    const auto panel = draw::clip_to(rounded_rectangle_edges(srect16(20, 20, 80, 70), ssize16(12, 12)));
+    const auto panel = clip_to(rounded_rectangle_edges(srect16(20, 20, 80, 70), ssize16(12, 12)));
     (void)draw::rasterize(k1, ellipse_edges(srect16(4, 8, 110, 88)), white, fill_rule::non_zero, t, c, panel);
     (void)draw::rasterize(k2, ellipse_edges(srect16(10, 5, 116, 85)), white, fill_rule::non_zero, c, panel);
     CHECK(same(k1, k2));

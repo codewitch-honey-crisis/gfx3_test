@@ -50,7 +50,7 @@ class win_font_decoder final : public raster_font_decoder {
     raster_strike strike(size_t index) const override { return m_tables[index].info; }
     gfx_result glyph(size_t strike, int32_t codepoint, raster_glyph* out_glyph) const override;
     gfx_result default_glyph(size_t strike, raster_glyph* out_glyph) const override;
-    gfx_result read(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const override;
+    gfx_result decode(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const override;
 };
 }  // namespace gfx
 #endif  // GFX_WIN_FONT_HPP

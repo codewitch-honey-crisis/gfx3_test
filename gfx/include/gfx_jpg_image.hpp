@@ -27,7 +27,7 @@ class jpg_image_decoder final : public raster_image_decoder {
     uint8_t m_across, m_down;  // the most blocks across and down an MCU
 
     gfx_result headers(run& r) const;
-    gfx_result picture(run& r, unsigned reduction, const rect16& wanted, image_sink& sink) const;
+    gfx_result picture(run& r, unsigned reduction, const rect16& wanted, raster_image_sink& sink) const;
 
    public:
     /// @brief A decoder over a stream that can read and seek.
@@ -47,7 +47,7 @@ class jpg_image_decoder final : public raster_image_decoder {
     image_pixels pixels() const override { return m_count == 1 ? image_pixels::gray8 : image_pixels::rgb888; }
     unsigned reductions() const override { return 3; }
     uint16_t block_height(unsigned reduction) const override { return uint16_t((8u >> reduction) * m_down); }
-    [[nodiscard]] gfx_result decode(unsigned reduction, const rect16& window, image_sink& sink) const override;
+    [[nodiscard]] gfx_result decode(unsigned reduction, const rect16& window, raster_image_sink& sink) const override;
 };
 }  // namespace gfx
 #endif  // GFX_JPG_IMAGE_HPP

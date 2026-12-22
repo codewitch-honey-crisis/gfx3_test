@@ -66,9 +66,9 @@ struct image_block final {
 /// @brief Takes the pieces of a picture as they're decoded: from the top down,
 /// and left to right in each band. A piece can reach outside the window that
 /// was asked for.
-class image_sink {
+class raster_image_sink {
    protected:
-    ~image_sink() = default;
+    ~raster_image_sink() = default;
 
    public:
     /// @brief A piece of the picture, good until this returns.
@@ -77,20 +77,12 @@ class image_sink {
     virtual gfx_result block(const image_block& block) = 0;
 };
 
-/// @brief What every image decoder does.
-class image_decoder {
+/// @brief What every image decoder does (see stream_decoder).
+class image_decoder : public stream_decoder {
    protected:
     ~image_decoder() = default;
 
    public:
-    /// @brief Reads the file's headers. Call it before use.
-    /// @return the result: not_supported for a kind of file it can't read
-    [[nodiscard]] virtual gfx_result initialize() = 0;
-    /// @brief True once initialize() has succeeded.
-    /// @return true once initialize() has succeeded
-    virtual bool initialized() const = 0;
-    /// @brief Forgets the file.
-    virtual void deinitialize() = 0;
     /// @brief The picture's size in pixels.
     /// @return the size ({0, 0} before initialize())
     virtual size16 dimensions() const = 0;
@@ -122,7 +114,7 @@ class raster_image_decoder : public image_decoder {
     /// @param window the part that's wanted, in the halved picture
     /// @param sink receives it
     /// @return the result
-    [[nodiscard]] virtual gfx_result decode(unsigned reduction, const rect16& window, image_sink& sink) const = 0;
+    [[nodiscard]] virtual gfx_result decode(unsigned reduction, const rect16& window, raster_image_sink& sink) const = 0;
 };
 
 class raster_image;
@@ -201,14 +193,14 @@ class raster_image final : public image {
     /// @param sink receives it
     /// @return the result: out_of_memory if there's no room for the rows it
     ///   resizes through (its own size, and what the decoder halves to, need none)
-    [[nodiscard]] gfx_result render(size16 size, const rect16& window, image_sink& sink) const { return render(size, window, sink, m_interpolation); }
+    [[nodiscard]] gfx_result render(size16 size, const rect16& window, raster_image_sink& sink) const { return render(size, window, sink, m_interpolation); }
     /// @brief render() resized some other way than interpolation() says.
     /// @param size the size in pixels, in any proportion
     /// @param window the part that's wanted, at that size
     /// @param sink receives it
     /// @param how nearest, or anything else for averaging and bilinear
     /// @return the result
-    [[nodiscard]] gfx_result render(size16 size, const rect16& window, image_sink& sink, resample_mode how) const;
+    [[nodiscard]] gfx_result render(size16 size, const rect16& window, raster_image_sink& sink, resample_mode how) const;
 };
 }  // namespace gfx
 #endif  // GFX_IMAGE_HPP

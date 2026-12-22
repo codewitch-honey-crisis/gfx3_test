@@ -77,8 +77,8 @@ struct axis final {
 
 // Resizes a picture as its pieces arrive. Pieces side by side are gathered into
 // whole rows; each row is resized across, and rows are then combined down.
-class resizer final : public image_sink {
-    image_sink& m_to;
+class resizer final : public raster_image_sink {
+    raster_image_sink& m_to;
     axis m_x, m_y;
     rect16 m_from, m_window;
     allocator& m_alloc;
@@ -212,7 +212,7 @@ class resizer final : public image_sink {
     }
 
    public:
-    resizer(image_sink& to, size16 in, size16 size, const rect16& window, bool hard, image_pixels pixels, allocator& alloc)
+    resizer(raster_image_sink& to, size16 in, size16 size, const rect16& window, bool hard, image_pixels pixels, allocator& alloc)
         : m_to(to), m_x(in.width, size.width, hard), m_y(in.height, size.height, hard), m_from(), m_window(window), m_alloc(alloc), m_memory(nullptr), m_size(0),
           m_band(nullptr), m_row(nullptr), m_before(nullptr), m_sums(nullptr), m_next(window.y1), m_pixels(pixels) {
         m_from = rect16(uint16_t(m_x.first(window.x1)), uint16_t(m_y.first(window.y1)), uint16_t(m_x.last(window.x2)), uint16_t(m_y.last(window.y2)));
@@ -281,7 +281,7 @@ uint16_t raster_image::block_height(size16 size) const {
     const unsigned n = choose(*m_decoder, size, m_interpolation);
     return halved(m_decoder->dimensions(), n) == size ? m_decoder->block_height(n) : uint16_t(0);
 }
-gfx_result raster_image::render(size16 size, const rect16& window, image_sink& sink, resample_mode how) const {
+gfx_result raster_image::render(size16 size, const rect16& window, raster_image_sink& sink, resample_mode how) const {
     if (!m_decoder->initialized()) return gfx_result::invalid_state;
     if (size.width == 0 || size.height == 0) return gfx_result::success;
     const rect16 w = window.normalize();

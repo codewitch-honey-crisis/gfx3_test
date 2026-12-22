@@ -404,7 +404,7 @@ gfx_result jpg_image_decoder::headers(run& r) const {
         if (result != gfx_result::success) return result;
     }
 }
-gfx_result jpg_image_decoder::picture(run& r, unsigned reduction, const rect16& wanted, image_sink& sink) const {
+gfx_result jpg_image_decoder::picture(run& r, unsigned reduction, const rect16& wanted, raster_image_sink& sink) const {
     jpg_plane planes[3];
     const unsigned side = 8u >> reduction, w = side * m_across, h = side * m_down;
     uint8_t* at = reinterpret_cast<uint8_t*>(&r + 1);
@@ -455,7 +455,7 @@ gfx_result jpg_image_decoder::picture(run& r, unsigned reduction, const rect16& 
     }
     return gfx_result::success;
 }
-gfx_result jpg_image_decoder::decode(unsigned reduction, const rect16& window, image_sink& sink) const {
+gfx_result jpg_image_decoder::decode(unsigned reduction, const rect16& window, raster_image_sink& sink) const {
     if (!initialized()) return gfx_result::invalid_state;
     if (reduction > reductions()) return gfx_result::invalid_argument;
     const unsigned up = (1u << reduction) - 1u;

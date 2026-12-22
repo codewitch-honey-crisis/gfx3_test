@@ -1324,6 +1324,11 @@ class gradient_walker final {
         m_e.set(g);
         if constexpr (is_same_v<eval_t, linear_eval> || is_same_v<eval_t, radial_eval>) m_affine = m_e.bind(m_map);
     }
+    // true if a row is all one color: a linear gradient straight up or down
+    bool level() const {
+        if constexpr (is_same_v<eval_t, linear_eval>) return !m_empty && m_affine && m_e.tx == 0;
+        else return false;
+    }
     // positions along the gradient (Q16, 0 to 65536, spread applied), -1
     // where nothing is painted, or an entry_code() for n pixels from (x, y)
     void run_t(int x, int y, int n, int32_t* out) {
@@ -1588,6 +1593,7 @@ class gradient_context final {
         return mp;
     }
     bool valid() const { return m_valid; }
+    bool level() const { return m_walk.level(); }
     void fill(int x, int y, int n, W* px, uint8_t* al) {
         int32_t ts[GFX_PAINT_CHUNK];
         m_walk.run_t(x, y, n, ts);

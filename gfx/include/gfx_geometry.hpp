@@ -2,7 +2,7 @@
 #define GFX_GEOMETRY_HPP
 /// @file gfx_geometry.hpp
 /// Geometry: a shape recorded as drawing commands, which is itself an edge
-/// source for draw::rasterize(), draw::clip_to() and draw::transform().
+/// source for draw::rasterize(), clip_to() and transform().
 ///
 /// A geometry takes SVG's path commands (move, line, horizontal and vertical
 /// lines, quadratic and cubic Béziers with their smooth forms, elliptical
@@ -572,7 +572,7 @@ struct geometry_traits<float> {
 }  // namespace helpers
 
 /// @brief A geometry as an edge source: a view of a basic_geometry's commands, for
-/// draw::rasterize(), draw::clip_to() and draw::transform(). Cheap to copy;
+/// draw::rasterize(), clip_to() and transform(). Cheap to copy;
 /// the geometry must outlive it and not change while it is in use. Get one
 /// with basic_geometry::view(). (The draws take a geometry directly and make
 /// the view themselves.)
@@ -719,6 +719,10 @@ class basic_geometry_view final {
     /// scale (16.16), so they stay within the tolerance after it.
     /// @param scale how far the transform stretches the shape, 16.16 (65536: not at all)
     void scale_steps(uint32_t scale) { m_scale = scale > 65536u ? scale : 65536u; }
+    /// @brief Changes how far a curve's lines may stray from it, for this view alone: a
+    /// transform that shrinks the shape can do with fewer.
+    /// @param value the tolerance, 24.8
+    void tolerance_raw(int32_t value) { m_tolerance = value < 1 ? 1 : value; }
     /// @brief An upper bound on the cells the edges touch: each line's Manhattan
     /// length, and each curve's control polygon's, plus 2 per edge.
     /// @return an upper bound on the cells the edges touch: each line's Manhattan length, and each curve's control polygon's, plus 2 per edge
@@ -1522,6 +1526,7 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
                                                                                                      draw_cache& cache, const Clip& clip = Clip()) {
     return helpers::raster_draw(destination, source.view(), paint, rule, m, &cache, clip);
 }
+}  // namespace draw
 /// @brief Makes a clip shape from a geometry. The geometry must outlive the
 /// draw and not change before it.
 /// @param shape the geometry
@@ -1570,6 +1575,5 @@ transformed_edges<basic_geometry_view<Coord>, helpers::raster_xformf> transform(
     return transformed_edges<basic_geometry_view<Coord>, helpers::raster_xformf>(shape.view(), helpers::raster_xformf(m));
 }
 #endif
-}  // namespace draw
 }  // namespace gfx
 #endif

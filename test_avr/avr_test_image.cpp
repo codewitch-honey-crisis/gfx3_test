@@ -80,10 +80,10 @@ int main() {
         check(draw::fast_image(target, spoint16(0, 0), img) == gfx_result::success, "jpg");
         EXPECT("jpg pixels", 0x95C3125Cul);
         clear();
-        check(draw::fast_image(target, spoint16(3, 2), img, fixed16_16::from_raw(40000), rotation::r90) == gfx_result::success, "jpg shrunk and turned");
+        check(draw::fast_image(target, spoint16(3, 2), img, fixed16_16::from_raw(40000), rotation::rotate90) == gfx_result::success, "jpg shrunk and turned");
         EXPECT("jpg shrunk pixels", 0x68E3D519ul);
         clear();
-        check(draw::fast_image(target, spoint16(9, 1), img, 0, rotation::r180) == gfx_result::success, "jpg fitted");
+        check(draw::fast_image(target, spoint16(9, 1), img, 0, rotation::rotate180) == gfx_result::success, "jpg fitted");
         EXPECT("jpg fitted pixels", 0x06C21E6Eul);
     }
     printf("jpg heap %u\n", unsigned(heap.peak()));

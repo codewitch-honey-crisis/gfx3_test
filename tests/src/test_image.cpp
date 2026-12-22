@@ -185,7 +185,7 @@ TEST(fast_image_rotations_and_clips) {
     for (const opened& o : files) {
         for (int scale = 0; scale < 3; ++scale) {
             const scalar s = scale == 0 ? scalar(1) : scale == 1 ? scalar(part(5, 10)) : scalar(part(37, 100));
-            const size16 z = draw::image_size(o.img, s);
+            const size16 z = image_size(o.img, s);
             bitmap<rgba32> up(z, g_src);
             up.clear(up.bounds());
             CHECK(draw::fast_image(up, {0, 0}, o.img, s) == gfx_result::success);
@@ -196,7 +196,7 @@ TEST(fast_image_rotations_and_clips) {
                 const srect16 clip(31, 17, 250, 190);
                 const spoint16 at(-11, 9);
                 CHECK(draw::fast_image(b, at, o.img, s, rotation(rot), clip) == gfx_result::success);
-                CHECK(draw::image_size(o.img, s, rotation(rot)) == rotate_size(z, rotation(rot)));
+                CHECK(image_size(o.img, s, rotation(rot)) == rotate_size(z, rotation(rot)));
                 long wrong = 0;
                 for (int y = 0; y < H; ++y) {
                     for (int x = 0; x < W; ++x) {
@@ -230,13 +230,13 @@ TEST(fast_image_fits_the_destination) {
         rotation rot;
         size16 want;
     } cases[] = {
-        {wide, {100, 100}, {0, 0}, rotation::r0, {100, 75}},     {wide, {100, 100}, {0, 0}, rotation::r90, {75, 100}},  {wide, {200, 60}, {0, 0}, rotation::r0, {80, 60}},
-        {wide, {110, 200}, {10, 40}, rotation::r0, {100, 75}},   {wide, {160, 120}, {0, 0}, rotation::r180, {160, 120}}, {square, {200, 150}, {20, 30}, rotation::r270, {120, 120}},
-        {square, {32, 200}, {0, 0}, rotation::mirror_r0, {32, 32}}, {wide, {300, 3}, {0, 0}, rotation::r0, {4, 3}},     {wide, {100, 100}, {100, 0}, rotation::r0, {0, 0}},
+        {wide, {100, 100}, {0, 0}, rotation::none, {100, 75}},     {wide, {100, 100}, {0, 0}, rotation::rotate90, {75, 100}},  {wide, {200, 60}, {0, 0}, rotation::none, {80, 60}},
+        {wide, {110, 200}, {10, 40}, rotation::none, {100, 75}},   {wide, {160, 120}, {0, 0}, rotation::rotate180, {160, 120}}, {square, {200, 150}, {20, 30}, rotation::rotate270, {120, 120}},
+        {square, {32, 200}, {0, 0}, rotation::mirror, {32, 32}}, {wide, {300, 3}, {0, 0}, rotation::none, {4, 3}},     {wide, {100, 100}, {100, 0}, rotation::none, {0, 0}},
     };
     for (const auto& c : cases) {
         const size16 room(uint16_t(c.to.width - c.at.x), uint16_t(c.to.height - c.at.y));
-        CHECK(draw::image_size(c.o.img, room, c.rot) == c.want);
+        CHECK(image_size(c.o.img, room, c.rot) == c.want);
         bitmap<rgba32> b(c.to, g_1);
         b.clear(b.bounds());
         CHECK(draw::fast_image(b, c.at, c.o.img, 0, c.rot) == gfx_result::success);
@@ -260,7 +260,7 @@ TEST(fast_image_fits_the_destination) {
         CHECK(x1 - at.x <= slack && y1 - at.y <= slack && x1 >= at.x && y1 >= at.y);
         CHECK(at.x + c.want.width - 1 - x2 <= slack && at.y + c.want.height - 1 - y2 <= slack);
         // and the same as a matrix that fits it
-        if (c.rot == rotation::r0) {
+        if (c.rot == rotation::none) {
             bitmap<rgba32> m(c.to, g_2);
             m.clear(m.bounds());
             const size16 z = c.o.img.dimensions();
@@ -284,7 +284,7 @@ TEST(image_stops_when_the_clip_does) {
         const raster_image img(d);
         bitmap<rgb16> b(k_dim, g_1);
         in.total = 0;
-        CHECK(draw::fast_image(b, {0, 0}, img, 1, rotation::r0, clip) == gfx_result::success);
+        CHECK(draw::fast_image(b, {0, 0}, img, 1, rotation::none, clip) == gfx_result::success);
         const size_t fast = in.total;
         in.total = 0;
         CHECK(draw::image(b, coord_point(part(5, 10), 0), img, matrix::identity, resample_mode::bilinear, clip) == gfx_result::success);
@@ -323,7 +323,7 @@ TEST(image_same_as_a_copy) {
                 if (!fast) CHECK(same(a, b));
                 memcpy(g_2, g_1, sizeof(g_1));
                 // through a clip shape, and a rectangle
-                const auto clip = draw::clip_to(ellipse_edges(srect16(20, 12, 200, 180)), fill_rule::non_zero, srect16(0, 20, 180, 170));
+                const auto clip = clip_to(ellipse_edges(srect16(20, 12, 200, 180)), fill_rule::non_zero, srect16(0, 20, 180, 170));
                 CHECK(draw::image(a, spoint16(5, 3), o.img, m, mode, cache, clip) == gfx_result::success);
                 CHECK(draw::copy(b, spoint16(5, 3), src, copy_mode::blend, m, mode, cache, clip) == gfx_result::success);
                 CHECK(same(a, b));
@@ -374,7 +374,7 @@ TEST(image_fast_through_a_matrix) {
         for (int rot = 0; rot < 8; ++rot) {
             for (int size = 0; size < 3; ++size) {
                 const scalar s = size == 0 ? scalar(1) : size == 1 ? scalar(part(1, 2)) : scalar(part(5, 4));
-                const size16 up = draw::image_size(o.img, s), t = rotate_size(up, rotation(rot));
+                const size16 up = image_size(o.img, s), t = rotate_size(up, rotation(rot));
                 // the turn as a matrix that keeps the picture's corner at (7, 5)
                 matrix m = matrix::create_scale(s, s);
                 if ((rot & 4) != 0) m = m * matrix::create_scale(-1, 1) * matrix::create_translate(up.width, 0);
@@ -505,8 +505,8 @@ TEST(image_destinations) {
     CHECK(draw::fast_image(p, {0, 0}, o.img) == gfx_result::success);
     CHECK(same(p.to, plain));
     CHECK(p.points == 0 && p.copies > 0);
-    CHECK(draw::fast_image(p, {0, 0}, o.img, 1, rotation::r270) == gfx_result::success);
-    CHECK(draw::fast_image(plain, {0, 0}, o.img, 1, rotation::r270) == gfx_result::success);
+    CHECK(draw::fast_image(p, {0, 0}, o.img, 1, rotation::rotate270) == gfx_result::success);
+    CHECK(draw::fast_image(plain, {0, 0}, o.img, 1, rotation::rotate270) == gfx_result::success);
     CHECK(same(p.to, plain));
     // indexed, gray, one bit, and a surface over the edge of its target
     using pal_t = ega_palette<rgb_pixel<24>>;
@@ -592,7 +592,7 @@ struct speckled final : raster_image_decoder {
     size16 dimensions() const override { return size16(40, 30); }
     image_pixels pixels() const override { return image_pixels::rgb888; }
     uint16_t block_height(unsigned) const override { return 1; }
-    gfx_result decode(unsigned, const rect16& w, image_sink& sink) const override {
+    gfx_result decode(unsigned, const rect16& w, raster_image_sink& sink) const override {
         for (int y = w.y1; y <= w.y2; ++y) {
             for (int x = w.x1; x <= w.x2; ++x) {
                 const uint8_t px[3] = {uint8_t(x * 6), uint8_t(y * 8), 50};
@@ -628,7 +628,7 @@ TEST(image_in_single_pixels) {
 TEST(image_smaller_than_an_eighth) {
     const opened files[] = {opened(small_444_jpg), opened(small_gray_jpg), opened(photo_jpg)};
     for (const opened& o : files) {
-        const size16 z = o.img.dimensions(), t = draw::image_size(o.img, part(1, 10));
+        const size16 z = o.img.dimensions(), t = image_size(o.img, part(1, 10));
         bitmap<rgb24> a(t, g_1), b(t, g_2);
         CHECK(draw::fast_image(a, {0, 0}, o.img, part(1, 10)) == gfx_result::success);
         // close to averaging the picture
@@ -647,7 +647,7 @@ TEST(image_smaller_than_an_eighth) {
         CHECK(off < 8L * t.width * t.height * 3);
         // through strips, and a piece at a time
         CHECK(draw::image(b, spoint16(0, 0), o.img, matrix::create_scale(part(1, 10), part(1, 10)) * matrix::create_rotate(3), resample_mode::bilinear) == gfx_result::success);
-        for (int x = 0; x < t.width; ++x) CHECK(draw::fast_image(b, {0, 0}, o.img, part(1, 10), rotation::r0, srect16(int16_t(x), 0, int16_t(x), int16_t(t.height - 1))) == gfx_result::success);
+        for (int x = 0; x < t.width; ++x) CHECK(draw::fast_image(b, {0, 0}, o.img, part(1, 10), rotation::none, srect16(int16_t(x), 0, int16_t(x), int16_t(t.height - 1))) == gfx_result::success);
         CHECK(same(a, b));
     }
 }
@@ -728,13 +728,13 @@ TEST(image_output_images) {
     bitmap<rgb16> b(k_dim, g_1);
     b.fill(b.bounds(), color<rgb16>::white);
     (void)draw::fast_image(b, {4, 4}, jpg.img, part(4, 10));
-    (void)draw::fast_image(b, {140, 4}, png.img, part(25, 100), rotation::r90);
-    (void)draw::fast_image(b, {208, 4}, jpg.img, part(25, 100), rotation::mirror_r0);
+    (void)draw::fast_image(b, {140, 4}, png.img, part(25, 100), rotation::rotate90);
+    (void)draw::fast_image(b, {208, 4}, jpg.img, part(25, 100), rotation::mirror);
     (void)draw::fast_image(b, {208, 70}, sprite.img);
     (void)draw::fast_image(b, {276, 70}, sprite.img, part(5, 10));
     (void)draw::image(b, spoint16(0, 0), jpg.img, matrix::create_scale(part(4, 10), part(4, 10)) * matrix::create_rotate(-14) * matrix::create_translate(6, 146));
     (void)draw::image(b, spoint16(0, 0), png.img, matrix::create_scale(part(5, 10), part(5, 10)) * matrix::create_translate(150, 118), resample_mode::automatic, cache,
-                      draw::clip_to(ellipse_edges(srect16(160, 122, 300, 236)), fill_rule::non_zero));
+                      clip_to(ellipse_edges(srect16(160, 122, 300, 236)), fill_rule::non_zero));
     save("out/image.bmp", b);
     using pal_t = ega_palette<rgb_pixel<24>>;
     static const pal_t pal;

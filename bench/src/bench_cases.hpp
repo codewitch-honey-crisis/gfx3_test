@@ -846,6 +846,15 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         run("tvg shield 24x24", [&] { tvg(shield_16_tvg, sizeof(shield_16_tvg), 1); });
         run("tvg shield at 8x", [&] { tvg(shield_16_tvg, sizeof(shield_16_tvg), 8); });
         run("tvg everything at 0.3", [&] { tvg(everything_tvg, sizeof(everything_tvg), 0.3f); });
+        auto svg = [&](const uint8_t* data, size_t size, float scale) {
+            const_buffer_stream in(data, size);
+            canvas cvs(k_dim);
+            if (cvs.initialize() != gfx_result::success || draw::canvas(bmp, cvs) != gfx_result::success) return;
+            (void)cvs.render_svg(in, matrix::create_scale(scale, scale));
+        };
+        run("svg dial 24x24", [&] { svg(dial_svg, sizeof(dial_svg), 1); });
+        run("svg dial at 8x", [&] { svg(dial_svg, sizeof(dial_svg), 8); });
+        run("svg harbor 320x240", [&] { svg(harbor_svg, sizeof(harbor_svg), 1); });
         ctx.run("image", "photo jpg dimensions", "", [&] { jpg(jpg_scale::scale_1_1, [](const auto& i) { sink() = sink() + i.dimensions().width; }); });
         ctx.run("image", "photo png dimensions", "", [&] { png(photo_png, sizeof(photo_png), [](const auto& i) { sink() = sink() + i.dimensions().width; }); });
     }

@@ -102,7 +102,7 @@ int main() {
         ok &= g.arc_to(30, 30, 0, false, true, 60, 0) == gfx_result::success;
         ok &= g.close() == gfx_result::success;
         ok &= draw::filled_ellipse(b, srect16(0, 0, 63, 47), gsc_pixel<8>(255), tiny,
-                                   draw::clip_to(draw::transform(g, matrix::create_translate(int16_t(2), int16_t(40))))) == gfx_result::success;
+                                   clip_to(transform(g, matrix::create_translate(int16_t(2), int16_t(40))))) == gfx_result::success;
         uint32_t sum;
         const uint32_t h = hash(&sum);
 #ifdef __AVR__
