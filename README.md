@@ -16,6 +16,7 @@ CMake Tools only knows how to parse files that a target lists.
 gfx/                    gfx3 library under development (CMake target htcw_gfx)
   include/              the headers (gfx.hpp is the umbrella header)
   source/
+  docs/                 the documentation: start at docs/index.md. samples/ draws its pictures
 gfx2/                   gfx 2.11.9, patched to survive running out of memory; the bench's other half (see gfx2/CHANGES.md)
 tests/                  the test program (gfx3_test)
   CMakeLists.txt
