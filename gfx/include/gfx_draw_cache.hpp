@@ -35,6 +35,9 @@
 #include "gfx_memory.hpp"
 
 namespace gfx {
+namespace helpers {
+struct stroke_thin;
+}
 /// @brief The stack buffer the anti-aliased draws use when they are given no cache,
 /// in bytes. Every draw works with it; larger shapes are drawn in more bands.
 #ifndef GFX_DRAW_CACHE_STACK_SIZE
@@ -43,6 +46,7 @@ namespace gfx {
 
 /// @brief Scratch memory for the anti-aliased draws. See gfx_draw_cache.hpp.
 class draw_cache {
+    friend struct helpers::stroke_thin;  // (reads the limit)
     allocator* m_alloc;  // grows through this; null when fixed
     uint8_t* m_first;    // the caller's buffer, if any (never freed)
     size_t m_first_size;

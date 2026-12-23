@@ -37,6 +37,11 @@
 /// All math is 32-bit integer.
 #include "gfx_geometry.hpp"
 
+// The way short of edges for thin lines (stroke_thin): define GFX_NO_THIN_LINES to
+// leave it out. The small rasterizer does.
+#if !defined(GFX_NO_THIN_LINES) && !defined(GFX_RASTER_SMALL)
+#define GFX_THIN_LINES
+#endif
 namespace gfx {
 /// @brief How a stroke's open ends are drawn.
 enum struct line_cap {
@@ -1053,6 +1058,13 @@ class stroke_path_source final {
 
    public:
     explicit stroke_path_source(const coord_path& path) : m_path(path) {}
+#ifdef GFX_THIN_LINES
+    static constexpr bool thin = !Closed;
+    size_t thin_points(const coord_path** out_path, coord_point*) const {
+        *out_path = &m_path;
+        return m_path.size();
+    }
+#endif
     bool raw_bounds(int32_t* x1, int32_t* y1, int32_t* x2, int32_t* y2) const {
         coord_rect b;
         if (m_path.size() < 2 || !m_path.bounds(&b)) return false;
@@ -1093,6 +1105,157 @@ class stroke_path_source final {
         (void)pen.end(Closed);
     }
 };
+// ---- thin lines ----
+// A line or a round-joined polyline of a few pixels' width, without edges: each
+// row's coverage comes from each pixel's distance to the segments that reach the
+// row, and the most of any of them is what's drawn. A row is a byte a column, so it
+// needs next to no memory, where the rasterizer goes over the whole stroke
+// again for every few rows it has no room for. Within a few percent of the exact coverage.
+#ifdef GFX_THIN_LINES
+struct stroke_thin final {
+    static constexpr int32_t max_h = 4 * raster_one;  // the most half a width can be
+    static constexpr int columns = 320;                // a tile
+    static constexpr int kept = 40;                    // segments whose directions are kept
+    const coord_path* path;  // or null: a line, between ends (which are where they're drawn)
+    const coord_point* ends;
+    int32_t h;
+    bool round;  // caps
+    uint8_t cov[columns];
+    struct unit {
+        int16_t x, y;  // Q14
+    } units[kept];
+
+    coord_point point(size_t i) const {
+        if (path == nullptr) return ends[i];
+        coord_point p = (*path)[i];
+        p.x.raw += raster_one / 2;
+        p.y.raw += raster_one / 2;
+        return p;
+    }
+    static unit direction(const coord_point& a, const coord_point& b) {
+        int32_t x = 0, y = 0;
+        (void)stroke_unit(b.x.raw - a.x.raw, b.y.raw - a.y.raw, &x, &y, nullptr);
+        return unit{int16_t(x), int16_t(y)};
+    }
+    // adds segment a-b's coverage to row y of columns x1..x2, widening lo..hi
+    void segment(const coord_point& a, const coord_point& b, unit u, bool first, bool last, int y, int x1, int x2, int* lo, int* hi) {
+        const int32_t band = h + raster_one / 2, cy = int32_t(y) * raster_one + raster_one / 2;
+        int32_t l = (a.x.raw < b.x.raw ? a.x.raw : b.x.raw) - band, r = (a.x.raw < b.x.raw ? b.x.raw : a.x.raw) + band;
+        l >>= raster_shift;
+        r >>= raster_shift;
+        if (l < x1) l = x1;
+        if (r > x2) r = x2;
+        if (l > r) return;
+        // at pixel l: d, across the line, and t, along it, in pixels (Q14). A step right
+        // adds the direction's y and x, and they're stepped from the segment's own start,
+        // so a clip doesn't change a pixel
+        const int32_t s0 = a.x.raw >> raster_shift, px = s0 * raster_one + raster_one / 2 - a.x.raw, py = cy - a.y.raw;
+        int32_t d = (stroke_mul14(px, u.y) - stroke_mul14(py, u.x)) * 64 + (l - s0) * u.y;
+        int32_t t = (stroke_mul14(px, u.x) + stroke_mul14(py, u.y)) * 64 + (l - s0) * u.x;
+        const int32_t len = (stroke_mul14(b.x.raw - a.x.raw, u.x) + stroke_mul14(b.y.raw - a.y.raw, u.y)) * 64;
+        const int32_t w = band * 64;
+        // only where |d| is under the band
+        if (u.y != 0) {
+            const int32_t s = u.y < 0 ? -u.y : u.y, e = u.y < 0 ? -d : d;
+            if (e >= w) return;
+            if (e < -w) {
+                const int32_t skip = (-w - e) / s;
+                if (skip > r - l) return;
+                l += skip;
+                d += skip * u.y;
+                t += skip * u.x;
+            }
+            const int32_t n = (w - (u.y < 0 ? -d : d)) / s;
+            if (n < r - l) r = l + n;
+        } else if (d >= w || d <= -w) {
+            return;
+        }
+        if (l < *lo) *lo = l;
+        if (r > *hi) *hi = r;
+        const int32_t top = 2 * h < 255 ? 2 * h : 255;
+        const bool flat = !round && (first || last);
+        uint8_t* c = cov + (l - x1);
+        for (int32_t n = r - l; n >= 0; --n, ++c, d += u.y, t += u.x) {
+            int32_t v = (d < 0 ? -d : d) >> 6;
+            if (uint32_t(t) > uint32_t(len) && (t < 0 ? round || !first : round || !last)) {
+                // past a round end or a joint: the distance to the point, within 3%. (A
+                // joint is the segment's that ends there.)
+                if (t < 0 && !first) continue;
+                const int32_t o = (t < 0 ? -t : t - len) >> 6, m = v > o ? v : o, k = v > o ? o : v;
+                const int32_t p = m + (k >> 3), q = (m * 27 + k * 18) >> 5;
+                v = p > q ? p : q;
+            } else if (flat) {
+                // near a flat end
+                int32_t f = first ? t : len - t;
+                if (last && len - t < f) f = len - t;
+                f = h - (f >> 6);
+                if (f > v) v = f;
+            }
+            v = band - v;
+            if (v > top) v = top;
+            if (v > int32_t(*c)) *c = uint8_t(v);
+        }
+    }
+    // not_supported, with nothing drawn, for a segment with no length
+    gfx_result draw(size_t n, const srect16& area, const raster_renderer_ref& renderer) {
+        for (size_t i = 0; i < n; ++i) {
+            const unit u = direction(point(i), point(i + 1));
+            if (u.x == 0 && u.y == 0) return gfx_result::not_supported;
+            if (i < size_t(kept)) units[i] = u;
+        }
+        memset(cov, 0, sizeof(cov));
+        const int32_t band = h + raster_one / 2;
+        for (int x1 = area.x1; x1 <= area.x2; x1 += columns) {
+            const int x2 = x1 + columns - 1 < area.x2 ? x1 + columns - 1 : area.x2;
+            for (int y = area.y1; y <= area.y2; ++y) {
+                const int32_t cy = int32_t(y) * raster_one + raster_one / 2;
+                int lo = x2 + 1, hi = x1 - 1;
+                coord_point a = point(0);
+                for (size_t i = 0; i < n; ++i) {
+                    const coord_point b = point(i + 1);
+                    const int32_t up = a.y.raw < b.y.raw ? a.y.raw : b.y.raw, down = a.y.raw < b.y.raw ? b.y.raw : a.y.raw;
+                    if (cy > up - band && cy < down + band) segment(a, b, i < size_t(kept) ? units[i] : direction(a, b), i == 0, i + 1 == n, y, x1, x2, &lo, &hi);
+                    a = b;
+                }
+                if (lo > hi) continue;
+                const gfx_result r = renderer.cover(lo, y, hi - lo + 1, cov + (lo - x1));
+                if (r != gfx_result::success) return r;
+                memset(cov + (lo - x1), 0, size_t(hi - lo + 1));
+            }
+        }
+        return gfx_result::success;
+    }
+    // whether a stroke can be drawn like this, and is better so
+    static bool suits(size_t n, const int32_t* extent, const stroke_params& p, const srect16& area, const draw_cache* cache) {
+        if (n < 2 || p.h <= 0 || p.h > max_h || p.dashed() || p.cap == line_cap::square) return false;
+        // (32-bit math: pixels up to 2047)
+        if (area.x2 > 2047 || area.y2 > 2047) return false;
+        for (int i = 0; i < 4; ++i) {
+            if (extent[i] < -2047 * raster_one || extent[i] > 2047 * raster_one) return false;
+        }
+        // the rasterizer is better at level and upright lines, and wide ones
+        if (n == 2) return p.h <= 2 * raster_one && extent[0] != extent[2] && extent[1] != extent[3];
+        if (p.join != line_join::round) return false;
+        // with few segments the edge list is quicker, given the memory to go over the stroke once
+        if (n > size_t(kept) || cache == nullptr) return true;
+        const size_t want = raster_dense_row_bytes(int32_t(area.x2) - area.x1 + 1) + n * 7u * (sizeof(raster_edge_slot) + sizeof(raster_active) / 2u);
+        return cache->can_grow() ? cache->m_max != 0 && cache->m_max < want : cache->size() < want;
+    }
+    // draws a stroke of n points: of a path, or a line between ends (path null).
+    // False, with nothing drawn, when it's one for the rasterizer
+    GFX_NOINLINE static bool run(size_t n, const coord_path* path, const coord_point* ends, const int32_t* extent, const stroke_params& p, const srect16& area, const draw_cache* cache,
+                                 const raster_renderer_ref& renderer, gfx_result* out_result) {
+        if (!suits(n, extent, p, area, cache)) return false;
+        stroke_thin s;
+        s.path = path;
+        s.ends = ends;
+        s.h = p.h;
+        s.round = p.cap == line_cap::round;
+        *out_result = s.draw(n - 1, area, renderer);
+        return *out_result != gfx_result::not_supported;
+    }
+};
+#endif
 // a line from (x1, y1) to (x2, y2), pixel centers
 class stroke_line_source final {
     int32_t m_x1, m_y1, m_x2, m_y2;
@@ -1100,6 +1263,17 @@ class stroke_line_source final {
    public:
     explicit stroke_line_source(const coord_rect& l)
         : m_x1(l.x1.raw + raster_one / 2), m_y1(l.y1.raw + raster_one / 2), m_x2(l.x2.raw + raster_one / 2), m_y2(l.y2.raw + raster_one / 2) {}
+#ifdef GFX_THIN_LINES
+    static constexpr bool thin = true;
+    size_t thin_points(const coord_path** out_path, coord_point* ends) const {
+        *out_path = nullptr;
+        ends[0].x.raw = m_x1;
+        ends[0].y.raw = m_y1;
+        ends[1].x.raw = m_x2;
+        ends[1].y.raw = m_y2;
+        return 2;
+    }
+#endif
     bool raw_bounds(int32_t* x1, int32_t* y1, int32_t* x2, int32_t* y2) const {
         *x1 = m_x1 < m_x2 ? m_x1 : m_x2;
         *x2 = m_x1 < m_x2 ? m_x2 : m_x1;
@@ -1236,6 +1410,16 @@ struct has_contour_scale_steps<T, void_t<decltype(declval_helper<T&>().scale_ste
 /// contour source with stroke parameters, for draw::rasterize(),
 /// clip_to() and transform(). Draws make these themselves; a
 /// contour source is a helpers:: type (or a geometry's view).
+namespace helpers {
+template <typename T, typename = void>
+struct has_thin_points {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct has_thin_points<T, enable_if_t<T::thin>> {
+    static constexpr bool value = true;
+};
+}  // namespace helpers
 template <typename Contours>
 class stroke_edges final {
     Contours m_c;
@@ -1248,6 +1432,24 @@ class stroke_edges final {
     /// @param contours the center lines
     /// @param params the stroke's parameters
     stroke_edges(const Contours& contours, const helpers::stroke_params& params) : m_c(contours), m_p(params), m_scale(65536), m_ext(params.extent()) {}
+    /// @cond
+    static constexpr bool draws_thin = helpers::has_thin_points<Contours>::value;
+    bool draw_thin(const srect16& area, const draw_cache* cache, const helpers::raster_renderer_ref& renderer, gfx_result* out_result) const {
+#ifdef GFX_THIN_LINES
+        if constexpr (draws_thin) {
+            const coord_path* path;
+            coord_point ends[2];
+            const size_t n = m_c.thin_points(&path, ends);
+            int32_t e[4];
+            return m_c.raw_bounds(&e[0], &e[1], &e[2], &e[3]) && helpers::stroke_thin::run(n, path, ends, e, m_p, area, cache, renderer, out_result);
+        } else
+#endif
+        {
+            (void)area, (void)cache, (void)renderer, (void)out_result;
+            return false;
+        }
+    }
+    /// @endcond
     /// @brief The pixels the stroke can touch; false when it draws nothing.
     /// @param out receives the result
     /// @return false when the stroke draws nothing

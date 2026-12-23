@@ -46,7 +46,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # (Windows: powershell -ExecutionPolicy Bypass -File test_avr\run.ps1) after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits/htcw_ml)
 ```
 
-Expect 263 tests, 268,581 checks, 0 failures in the normal build (264 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 261 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 264 tests, 274,995 checks, 0 failures in the normal build (265 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 262 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -1161,6 +1161,37 @@ Decided with the user: `fast_image` draws them, anti-aliased, by the rules it ha
 
 **Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `GFX_NO_DIRECT_ROWS`, `-m32`, gcc and clang (`-Wpedantic`) `-Wconversion -Wsign-conversion` (nothing from gfx), the eleven AVR programs, and the Espmon bench and both of gfx3's linked for a Teensy 4.1. ASan/UBSan over all the tests. Not checked: MSVC, xtensa, PlatformIO, hardware.
 
+## Session 27: thin lines, smaller text, and the Core2
+
+The user ran the devices on session 26 (the `_new.md` files) and asked about two things: the no-cache polyline at a quarter of 2.x's speed (Core2, S3, and the Teensy at 0.15x), and the Teensy gaining less than hoped. Figures are QEMU's M7 instructions unless they say otherwise. **No device has run this session's code yet.** No public API changed.
+
+**The polyline.** With no cache a draw has 512 bytes of stack. A dense row 300 pixels wide takes 1.2 KB, so the stroke went through cells, in tiles, and was made again 154 times. 2.x's "no cache" run takes 1.3 KB of heap for itself, and even with that much gfx3 would have been at 0.42x.
+
+**`stroke_thin`** (`gfx_draw_stroke.hpp`): a line or a round-joined polyline up to 8 pixels wide, by each pixel's distance to the segments, a row of coverage bytes at a time. No edges, about 1 KB of stack in all. `GFX_NO_THIN_LINES` leaves it out.
+- `stroke_thin::suits()` decides. Single lines: up to 4 wide, and not level or upright (the rasterizer is quicker at those). Polylines: when the cache can't hold the edge list, or there are more than 40 segments. No dashes, square caps, transforms or clip shapes: those go by edges.
+- Distances are stepped from the segment's own start, so strips and clips give the same pixels (tested).
+- Against the edges the coverage is within 3% over 400 random strokes. The most it's off is in the crotch where two strokes meet. A hairline that doubles back is truer than by its edges, which draw it over itself.
+
+| | 2.x over gfx3, before | now |
+| --- | --- | --- |
+| polyline 32pt w3, strip, no cache | 0.20x | 1.40x |
+| polyline 32pt w3, 320x240, no cache | 1.07x | 1.38x |
+| line w3 20x6 | 1.0x | 1.6x |
+| line w1 300x40, no cache | 3.3x | 8.3x |
+| line w1 290x190 | 12.6x | 16.3x |
+
+**Flash** (a small UI for the ESP32, -Os, Espressif's gcc 12.2): 36.1 KB before session 26, 42.4 after it, 37.6 now, 1.9 of it the thin lines. What was saved: one copy of the edge splitter for dense rows and bands (`raster_has_rows`), and `fast_text_draw` sending glyphs straight to `blend_cov_rect()`, with the color converted once a string. Cached text takes 7% to 18% fewer instructions too. Uncached turned text (r90) takes 28% more, since it goes a pixel at a time now: the glyph cache keeps glyphs turned, so cached it doesn't.
+
+**Core2 text is slower for the flash cache, almost certainly, not the code.** By the reports in git, cached 8-bit text went up twice, only on the Core2: by 9% to 55% at 279973a ("feature complete"), which changed nothing but names in the text path, and again with session 26. The S3 ran the same code at 1.00x and then 0.76x. The Core2's board file has flash at 40 MHz DIO (the S3's: 80 MHz QIO), and one 32 KB cache holds the code, the constants and the PSRAM's data. As the library grows, hot functions land on the same cache lines, and every miss costs several microseconds. Other things on the Core2 move by 1.3x to 2x between builds in the same way (the r8 circle, uncached .fon). So compare Core2 runs with that in mind, and check against the S3 before looking for a slow line of code. To prove it: `board_build.f_flash = 80000000L` in the Core2's env.
+- `-mfix-esp32-psram-cache-issue` isn't it: it adds one `memw` per pixel written, in every version.
+- Putting the hot loops in internal RAM isn't open to templates: gcc ignores a section attribute on them (tested).
+
+**`fill_words()`** is a plain loop for MSVC, which makes vector stores of that and, it's thought, not of eight stores a turn (the PC's 200x150 fill went from 1.6 to 4.5 us). Not built or timed on MSVC here. gcc is quicker with the eight.
+
+**Still behind 2.x:** the small arc with no cache (0.85x), the 200x150 ellipse outline (0.82x), the quarter arc outline (0.66x), the 24x24 svg (0.95x), and reading a png's size.
+
+**Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `GFX_NO_DIRECT_ROWS`, `-m32`, ASan/UBSan, gcc and clang `-Wconversion -Wsign-conversion` on the strokes (nothing from gfx), the eleven AVR programs, the Teensy 4.1 bench linked, and a small UI compiled for the ESP32. Not checked: PlatformIO, hardware. The user built it with MSVC, which gave C4702 (code after an `if constexpr` that returns): fixed with an `else`, to be confirmed.
+
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 
 For SVG's `@font-face`, where fonts arrive as base64 in the file. Order: images, then WOFF with them (it shares PNG's zlib), then WOFF2 when the SVG renderer needs it.
@@ -1198,8 +1229,8 @@ So Inter takes about 2.1 MB at its peak to produce 605 KB: over half of a 4 MB P
 ## Next steps
 
 0. **Text, if wanted:** PE .fon files; a vertical (top to bottom) layout; fractional glyph positions in the glyph cache; GSUB ligatures.
-0. **Rerun the devices, for session 26:** `embedded_bench` (the Teensy 4.1 and the S3 first) and `espmon_bench`. (`test_avr/run.sh` passed in session 26; `run.ps1` hasn't been run.)
-0. **Decide:** whether the ellipse and quarter arc outlines are worth the flash of a tracer of their own (a few hundred bytes a destination type), and whether draws with no cache and no heap matter.
+0. **Rerun the devices, for session 27:** `embedded_bench` (the Core2 above all, then the Teensy 4.1 and the S3), the PC's fills on MSVC, and `espmon_bench` (never reported). Try the Core2 with 80 MHz flash (session 27). (`run.ps1` hasn't been run since session 26.)
+0. **Decide:** whether the ellipse and quarter arc outlines are worth the flash of a tracer of their own (a few hundred bytes a destination type).
 0. **Images (phase 9):** WOFF (`helpers::inflate_reader` is ready for it, and `gfx_svg_fonts.cpp` is where it goes), and later WOFF2 (see the section above). Rerun the devices for the `image` group and the stack column.
 1. **Review session 13's API changes with the user**, then rebuild on MSVC (nothing since session 4 has been built there).
 2. **Drop shadows:** done (session 22). Rerun the devices for the `shadow` group and the new ram column.
@@ -1208,7 +1239,6 @@ So Inter takes about 2.1 MB at its peak to produce 605 KB: over half of a 4 MB P
    - Icon follow-ups if wanted: bench cases in `bench/` (gfx2 `draw::icon` vs `fast_icon` at 8/4/1 bits); a mono/gray4 destination fast path (the `blend_tag` TODO); `draw::icon` taking a rotation without a matrix.
 5. **Espmon on gfx3 + new UIX** (unchanged from before): port the graph and bar controls, then measure the whole frame on a device.
 6. **Possible rasterizer perf work:** small shapes' per-call setup (short line, r8 circle, the 24x24 gradient rectangle); the per-row divides in `row()` on M0.
-7. **If no-cache draws matter:** decide with the user between a per-pixel thin-stroke path and leaving it to caches.
 
 When convenient, not blocking:
 - **Device runs of session 8:** the `aa` group's `filled path` cases on the Core2 and S3, with and without a cache.

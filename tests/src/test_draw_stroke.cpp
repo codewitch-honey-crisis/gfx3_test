@@ -840,3 +840,85 @@ TEST(raster_edge_list_matches_banded) {
     printf("    edge list used in %d of %d\n", used, runs);
     CHECK(used > runs / 4);
 }
+
+#ifdef GFX_THIN_LINES
+namespace {
+// a stroke's edges, and nothing else of it
+struct by_edges {
+    stroke_edges<helpers::stroke_path_source<false>> s;
+    bool bounds(srect16* out) const { return s.bounds(out); }
+    template <typename Sink>
+    void edges(Sink& sink) const {
+        s.edges(sink);
+    }
+};
+}  // namespace
+#endif
+// thin lines and round-joined polylines are drawn by distance, not by edges
+// (stroke_thin): close to the edges' coverage, whatever the clip, the cache and the memory
+TEST(stroke_thin_lines) {
+#ifdef GFX_THIN_LINES
+    static uint8_t ma[100 * 100], mb[100 * 100], edges_mem[32768];
+    bitmap<gray> a(size16(100, 100), ma), b(size16(100, 100), mb);
+    uint32_t seed = 77;
+    int64_t all_a = 0, all_b = 0, all_d = 0;
+    const auto rnd = [&](int n) {
+        seed = seed * 1103515245u + 12345u;
+        return int((seed >> 16) % unsigned(n));
+    };
+    for (int k = 0; k < 400; ++k) {
+        a.fill(black);
+        b.fill(black);
+        fixed24_8 w;
+        w.raw = 128 + rnd(1400);
+        const line_cap cap = rnd(2) ? line_cap::round : line_cap::butt;
+        pointfx p[6];
+        const int n = k & 1 ? 2 : 3 + rnd(4);
+        for (int i = 0; i < n; ++i) {
+            p[i].x.raw = rnd(100 * 256);
+            p[i].y.raw = rnd(100 * 256);
+        }
+        const const_pathfx path(size_t(n), p);
+        draw_cache big(edges_mem, sizeof(edges_mem));
+        CHECK(draw::polyline(a, path, white, w, cap, line_join::round, 4, draw_cache_none) == gfx_result::success);
+        CHECK(draw::rasterize(b, by_edges{helpers::make_stroke(helpers::stroke_path_source<false>(path), helpers::stroke_params(w, cap, line_join::round, 4))}, white, fill_rule::non_zero, big) ==
+              gfx_result::success);
+        int64_t sa = 0, sb = 0, sd = 0;
+        for (int i = 0; i < 100 * 100; ++i) {
+            sa += ma[i];
+            sb += mb[i];
+            sd += ma[i] > mb[i] ? ma[i] - mb[i] : mb[i] - ma[i];
+        }
+        // (a hairline that doubles back is brighter by its edges: it's drawn over itself)
+        CHECK(sd * 100 <= sb * 30 + 200000);
+        all_a += sa;
+        all_b += sb;
+        all_d += sd;
+        // drawn in strips it's the same
+        b.fill(black);
+        for (int y = 0; y < 100; y += 17) CHECK(draw::polyline(b, path, white, w, cap, line_join::round, 4, draw_cache_none, srect16(0, int16_t(y), 60, int16_t(y + 16))) == gfx_result::success);
+        for (int y = 0; y < 100; y += 17) CHECK(draw::polyline(b, path, white, w, cap, line_join::round, 4, draw_cache_none, srect16(61, int16_t(y), 99, int16_t(y + 16))) == gfx_result::success);
+        CHECK(memcmp(ma, mb, sizeof(ma)) == 0);
+    }
+    CHECK(all_d * 100 <= all_b * 3);
+    CHECK(all_a * 100 <= all_b * 101 && all_b * 100 <= all_a * 101);
+    // wider than a tile, and more points than have their directions kept
+    static uint8_t mw[700 * 20], mv[700 * 20];
+    bitmap<gray> wide(size16(700, 20), mw), strips(size16(700, 20), mv);
+    static spoint16 z[90];
+    for (int i = 0; i < 90; ++i) z[i] = spoint16(int16_t(i * 8 - 5), int16_t(i & 1 ? 3 : 15));
+    wide.fill(black);
+    strips.fill(black);
+    CHECK(draw::polyline(wide, const_spath16(z), white, 2, line_cap::butt, line_join::round, 4, draw_cache_none) == gfx_result::success);
+    for (int x = 0; x < 700; x += 100) {
+        CHECK(draw::polyline(strips, const_spath16(z), white, 2, line_cap::butt, line_join::round, 4, draw_cache_none, srect16(int16_t(x), 0, int16_t(x + 99), 19)) == gfx_result::success);
+    }
+    CHECK(memcmp(mw, mv, sizeof(mw)) == 0);
+    CHECK(mw[9 * 700 + 350] != 0 || mw[9 * 700 + 351] != 0 || mw[9 * 700 + 352] != 0 || mw[9 * 700 + 353] != 0);
+    // points on top of each other are the rasterizer's
+    const spoint16 same[] = {spoint16(10, 10), spoint16(10, 10), spoint16(30, 14)};
+    a.fill(black);
+    CHECK(draw::polyline(a, const_spath16(same), white, 3, line_cap::round, line_join::round, 4, draw_cache_none) == gfx_result::success);
+    CHECK(ma[12 * 100 + 20] == 255);
+#endif
+}

@@ -264,6 +264,8 @@ GFX_NOINLINE inline void fill_words(alias_u32* p, size_t n, uint32_t v) {
         memset((void*)p, int(v & 0xFFu), n * 4u);
         return;
     }
+    // (MSVC makes vector stores of a plain loop, and not of this one)
+#ifndef _MSC_VER
     for (; n >= 8; n -= 8, p += 8) {
         p[0] = v;
         p[1] = v;
@@ -274,6 +276,7 @@ GFX_NOINLINE inline void fill_words(alias_u32* p, size_t n, uint32_t v) {
         p[6] = v;
         p[7] = v;
     }
+#endif
     for (; n; --n) *p++ = v;
 }
 // writes count copies of a byte-aligned pixel at p, with word stores from

@@ -79,16 +79,40 @@ struct text_run final {
 template <typename Destination, typename PixelType>
 struct fast_text_draw final {
     static constexpr bool draws_outlines = false;
+    // glyphs go straight from their packed bits into the destination's memory
+    static constexpr bool direct = is_draw_source_v<Destination> && has_cov_rect<Destination>::value;
     Destination& destination;
     PixelType color;
     srect16 clip;
+    typename Destination::pixel_type solid;  // color in the destination's type, opaque, and its alpha: once for all the glyphs
+    uint8_t alpha;
+    fast_text_draw(Destination& dst, PixelType c, const srect16& k) : destination(dst), color(c), clip(k), solid(), alpha(0) {
+        if constexpr (direct) {
+            if (convert_palette_from(dst, c.opacity8(255), &solid) == gfx_result::success) alpha = c.opacity8();
+        }
+    }
     template <typename Source>
     gfx_result operator()(const Source& source, spoint16 location, rotation rot) const {
         return fast_icon_impl(destination, location, source, source.bounds(), color, rot, false, &clip);
     }
     // a whole glyph, as the bitmap it is, so its rows go straight to the blenders
     gfx_result packed(const uint8_t* bits, size16 size, uint8_t depth, spoint16 location, rotation rot) const {
-        switch (depth) {
+        if constexpr (direct) {
+            if (rot == rotation::none) {
+                int x1, y1, x2, y2;
+                if (alpha == 0 || !icon_visible(location, size, clip, &x1, &y1, &x2, &y2)) return gfx_result::success;
+                const size_t stride = coverage_stride(size.width, depth), bit = size_t(x1 - location.x) * depth;
+                const uint8_t* const at = bits + size_t(y1 - location.y) * stride + (bit >> 3);
+                const int w = x2 - x1 + 1, h = y2 - y1 + 1;
+                const unsigned o = unsigned(bit & 7u);
+                const bool done = depth == 8   ? blend_cov_rect<8>(destination, x1, y1, w, h, solid, at, o, ptrdiff_t(stride), alpha)
+                                  : depth == 1 ? blend_cov_rect<1>(destination, x1, y1, w, h, solid, at, o, ptrdiff_t(stride), alpha)
+                                               : blend_cov_rect<4>(destination, x1, y1, w, h, solid, at, o, ptrdiff_t(stride), alpha);
+                if (done) return gfx_result::success;
+            }
+            // turned and not kept that way, or memory that isn't in one piece: a pixel at a time
+            return (*this)(glyph_source(bits, nullptr, size, depth, rot), location, rotation::none);
+        } else switch (depth) {
             case 1: return (*this)(const_bitmap<alpha_pixel<1>, palette_none<alpha_pixel<1>>, 1>(size, bits), location, rot);
             case 4: return (*this)(const_bitmap<alpha_pixel<4>, palette_none<alpha_pixel<4>>, 1>(size, bits), location, rot);
             default: return (*this)(const_bitmap<alpha_pixel<8>>(size, bits), location, rot);
@@ -128,7 +152,7 @@ gfx_result fast_text_impl(Destination& destination, const srect16& bounds, const
         c = c.crop(k);
     }
     using draw_type = fast_text_draw<Destination, PixelType>;
-    text_run<draw_type> run{info.text_font, glyphs, nullptr, c, true, draw_type{destination, color, c}, scratch, nullptr};
+    text_run<draw_type> run{info.text_font, glyphs, nullptr, c, true, draw_type(destination, color, c), scratch, nullptr};
     return layout.layout_visible(info, bounds, c, &text_run<draw_type>::glyph, &run);
 }
 // the rectangle a clip has, if it has one

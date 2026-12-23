@@ -181,6 +181,17 @@ TEST(draw_fractions_move_the_shape) {
             clear(g_b);
             CHECK(draw_kind(g_a, k, bf, const_pathfx(pf), w, rad, a0, a1, matrix::identity) == gfx_result::success);
             CHECK(draw_kind(g_b, k, b, const_spath16(k_star), w, rad, a0, a1, m) == gfx_result::success);
+#ifdef GFX_THIN_LINES
+            if (k == 4 || k == 5) {
+                // (thin lines without a matrix aren't drawn by their edges: near is enough)
+                long off = 0, all = total(g_b);
+                for (int i = 0; i < W * H; ++i) off += labs(long(px(g_a)[i]) - long(px(g_b)[i]));
+                if (off * 100 > all * 8 + 200000) printf("    kind %d by (%ld, %ld)/256: %ld of %ld\n", k, long(dx), long(dy), off, all);
+                CHECK(off * 100 <= all * 8 + 200000);
+                drawn += total(g_a) != 0;
+                continue;
+            }
+#endif
             const int d = worst();
             if (d > 2) printf("    kind %d by (%ld, %ld)/256: off by %d\n", k, long(dx), long(dy), d);
             CHECK(d <= 2);

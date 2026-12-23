@@ -201,6 +201,15 @@ GFX_RASTER_SPLIT_INLINE void raster_split_row(Acc& acc, int32_t m_left, int32_t 
 #if !defined(GFX_RASTER_SMALL) && defined(__AVR__) && !defined(GFX_RASTER_NO_SMALL)
 #define GFX_RASTER_SMALL
 #endif
+// true for an accumulator of several rows, with row_of(row): a row's own
+template <typename T, typename = void>
+struct raster_has_rows {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct raster_has_rows<T, enable_if_t<T::has_rows>> {
+    static constexpr bool value = true;
+};
 // raster_split_row() with the common cases inline: a piece within one or
 // two columns of the tile (most of a thin or steep shape's pieces) is one or
 // two adds, with the values raster_split_row() gives them; anything else
@@ -208,6 +217,11 @@ GFX_RASTER_SPLIT_INLINE void raster_split_row(Acc& acc, int32_t m_left, int32_t 
 template <typename Acc>
 GFX_FORCE_INLINE void raster_split_piece(Acc& acc, int32_t m_left, int32_t m_right, int32_t m_x1, int32_t m_x2, int32_t ey, int32_t xa, int32_t fya, int32_t xb,
                                          int32_t fyb, int32_t dir) {
+    if constexpr (raster_has_rows<Acc>::value) {
+        // a band of rows: its row's, so that one copy of the splitting does for both
+        auto one = acc.row_of(ey);
+        raster_split_piece(one, m_left, m_right, m_x1, m_x2, ey, xa, fya, xb, fyb, dir);
+    } else {  // (an else, not a return: MSVC's C4702)
 #ifndef GFX_RASTER_SMALL
     const int32_t lo = xa < xb ? xa : xb, hi = xa < xb ? xb : xa;
     // the column, and its left edge (floor, for negative coordinates too)
@@ -241,6 +255,7 @@ GFX_FORCE_INLINE void raster_split_piece(Acc& acc, int32_t m_left, int32_t m_rig
     }
 #endif
     raster_split_row(acc, m_left, m_right, m_x1, m_x2, ey, xa, fya, xb, fyb, dir);
+    }
 }
 
 
@@ -1054,6 +1069,27 @@ inline gfx_result raster_sweep_dense(raster_dense_row& d, int x2, int y, bool ev
 #endif
 }
 
+// GFX_RASTER_MERGED_ACC: the cell bands split lines through raster_any_acc,
+// the same copy of raster_split_line as the dense bands, instead of a copy
+// of their own. Saves about 5 KB of flash; costs up to about 25% on big
+// fills drawn in cell bands (no cache, or a small one). On by default on AVR.
+#if !defined(GFX_RASTER_MERGED_ACC) && defined(__AVR__) && !defined(GFX_RASTER_NO_MERGED_ACC)
+#define GFX_RASTER_MERGED_ACC
+#endif
+// a band of one row, for the edge list: a cell needs no row worked out
+struct raster_row_acc final {
+    int32_t* acc;  // column 0's (it may be outside the row's memory)
+    uint32_t* mask;
+    int32_t x1;
+    GFX_FORCE_INLINE void add(int32_t x, int32_t, int32_t cover, int32_t area) {
+        int32_t* const a = acc + x;
+        a[0] += cover * (2 * raster_one) - area;
+        a[1] += area;
+        const uint32_t i = uint32_t(x - x1);
+        mask[i >> 5] |= uint32_t(1) << (i & 31u);
+    }
+};
+
 // A band of dense rows (see raster_dense_row): h rows of w columns, each its
 // own acc row (w + 1 entries) and mask row. An edge sink for source.edges(),
 // through the same band entry and row stepping as the cells.
@@ -1071,24 +1107,14 @@ struct raster_dense_band final {
         a[i + 1] += area;
         mask[row * words + (i >> 5)] |= uint32_t(1) << (i & 31);
     }
+#ifndef GFX_RASTER_MERGED_ACC
+    static constexpr bool has_rows = true;
+    GFX_FORCE_INLINE raster_row_acc row_of(int32_t ey) const { return raster_row_acc{acc + (ey - y0) * (w + 1) - x1, mask + (ey - y0) * words, x1}; }
+#endif
     bool line(int32_t ax0, int32_t ay0, int32_t ax1, int32_t ay1);
     void band(int32_t* top, int32_t* bottom) const {
         *top = y0 * raster_one;
         *bottom = (y0 + h) * raster_one;
-    }
-};
-
-// a band of one row, for the edge list: a cell needs no row worked out
-struct raster_row_acc final {
-    int32_t* acc;  // column 0's (it may be outside the row's memory)
-    uint32_t* mask;
-    int32_t x1;
-    GFX_FORCE_INLINE void add(int32_t x, int32_t, int32_t cover, int32_t area) {
-        int32_t* const a = acc + x;
-        a[0] += cover * (2 * raster_one) - area;
-        a[1] += area;
-        const uint32_t i = uint32_t(x - x1);
-        mask[i >> 5] |= uint32_t(1) << (i & 31u);
     }
 };
 
@@ -1108,13 +1134,6 @@ struct raster_any_acc final {
         }
     }
 };
-// GFX_RASTER_MERGED_ACC: the cell bands split lines through raster_any_acc,
-// the same copy of raster_split_line as the dense bands, instead of a copy
-// of their own. Saves about 5 KB of flash; costs up to about 25% on big
-// fills drawn in cell bands (no cache, or a small one). On by default on AVR.
-#if !defined(GFX_RASTER_MERGED_ACC) && defined(__AVR__) && !defined(GFX_RASTER_NO_MERGED_ACC)
-#define GFX_RASTER_MERGED_ACC
-#endif
 inline bool raster_cells::line(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
 #ifdef GFX_RASTER_MERGED_ACC
     raster_any_acc a{this, nullptr};
@@ -1613,6 +1632,16 @@ inline gfx_result raster_rasterize_core(const raster_source_ref& source, const s
     }
     return raster_memory::on_stack(source, area, rule, cache, renderer);
 }
+// true for a source with bool draw_thin(area, cache, renderer, gfx_result*): a stroke
+// that may have a cheaper way to be drawn than by its edges, or false having done nothing
+template <typename T, typename = void>
+struct has_thin_draw {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct has_thin_draw<T, enable_if_t<T::draws_thin>> {
+    static constexpr bool value = true;
+};
 template <typename Source, typename Renderer>
 gfx_result rasterize(const Source& source, fill_rule rule, const srect16& clip, draw_cache* cache, Renderer& renderer) {
     srect16 area;
@@ -1620,6 +1649,10 @@ gfx_result rasterize(const Source& source, fill_rule rule, const srect16& clip, 
     area = area.normalize();
     if (!area.intersects(clip)) return gfx_result::success;
     area = area.crop(clip);
+    if constexpr (has_thin_draw<Source>::value) {
+        gfx_result r;
+        if (source.draw_thin(area, cache, make_raster_renderer(renderer), &r)) return r;
+    }
     return raster_rasterize_core(make_raster_source(source), area, rule, cache, make_raster_renderer(renderer));
 }
 
