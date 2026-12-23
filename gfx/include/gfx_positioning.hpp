@@ -53,6 +53,8 @@ struct pos_limits<math::fixed<T, Frac>, true> {
 template <typename T, typename = void>
 struct is_integer_like { static constexpr bool value = false; };
 template <typename T>
+inline constexpr bool is_integer_like_v = is_integer_like<T>::value;
+template <typename T>
 struct is_integer_like<T, enable_if_t<(T(1) / T(2) == T(0))>> { static constexpr bool value = true; };
 // What the positioning types need of a coordinate type, for the plain types
 // and for math::fixed: the signed form, the value an integer (the raw value)
@@ -82,7 +84,7 @@ struct pos_traits<math::fixed<T, Frac>> {
             return U(v.to_float());
         } else
 #endif
-            if constexpr (is_integer_like<U>::value) {
+            if constexpr (is_integer_like_v<U>) {
             return U(v.round());
         } else {
             return U(v);
@@ -126,7 +128,7 @@ struct pointx final {
     /// @param y the y coordinate
     constexpr pointx(T x, T y) : x(x), y(y) {}
     /// @brief Converts to a point with another coordinate type (for example
-    /// `(spoint16)pt`, `(pointf)pt`). Values out of range wrap or truncate.
+    /// `(spoint16)pt`, `(pointr)pt`). Values out of range wrap or truncate.
     /// @return the converted point
     template <typename U>
     constexpr explicit operator pointx<U>() const { return pointx<U>(helpers::pos_to<U>(x), helpers::pos_to<U>(y)); }
@@ -634,6 +636,7 @@ using path_view_t = conditional_t<Space == memory_space::ram, array_view<PointT>
 /// @tparam Space where the points live
 template <typename PointT, memory_space Space = memory_space::ram>
 struct basic_path final : helpers::path_view_t<PointT, Space> {
+    /// @brief The view of the points it is.
     using view_type = helpers::path_view_t<PointT, Space>;
     static_assert(Space == memory_space::ram || helpers::is_const_v<PointT>, "A PROGMEM path is read-only: use a const point type");
 
@@ -834,17 +837,17 @@ using progmem_path32 = progmem_pathx<uint32_t>;
 
 #ifndef GFX_NO_FLOATING_POINT
 /// @brief A point with floating point coordinates.
-using pointf = pointx<float>;
+using pointr = pointx<float>;
 /// @brief A size with floating point values.
-using sizef = sizex<float>;
+using sizer = sizex<float>;
 /// @brief A rectangle with floating point coordinates.
-using rectf = rectx<float>;
+using rectr = rectx<float>;
 /// @brief A mutable path with floating point coordinates.
-using pathf = pathx<float>;
+using pathr = pathx<float>;
 /// @brief A read-only path with floating point coordinates.
-using const_pathf = const_pathx<float>;
+using const_pathr = const_pathx<float>;
 /// @brief A read-only path with floating point coordinates over a PROGMEM array.
-using progmem_pathf = progmem_pathx<float>;
+using progmem_pathr = progmem_pathx<float>;
 #endif
 
 /// @cond
@@ -875,7 +878,7 @@ struct point_traits {
 };
 template <typename T>
 struct point_traits<pointx<T>> {
-    static constexpr bool value = true, whole = is_integer_like<T>::value;
+    static constexpr bool value = true, whole = is_integer_like_v<T>;
 };
 template <>
 struct point_traits<coord_point> {
@@ -927,7 +930,7 @@ struct scalar_point final {
 
 /// @brief A rectangle as the anti-aliased draws take it, in 24.8. It converts
 /// implicitly from a rectangle of any coordinate type (srect16, rect16,
-/// rectfx, rectf).
+/// rectfx, rectr).
 ///
 /// The one rule for every coordinate type is the integer one: (x1, y1) and
 /// (x2, y2) are pixels, both inside the rectangle, so a fill reaches x2 + 1
@@ -1044,9 +1047,9 @@ class coord_path final {
     /// @return the point
     coord_point operator[](size_t index) const { return m_read(m_points, index); }
     /// @brief The points' extent.
-    /// @param out receives the smallest rectangle around the points
+    /// @param out_bounds receives the smallest rectangle around the points
     /// @return false when there are none
-    bool bounds(coord_rect* out) const {
+    bool bounds(coord_rect* out_bounds) const {
         if (m_size == 0) return false;
         coord_point p = (*this)[0];
         coord_rect r(p.x, p.y, p.x, p.y);
@@ -1057,7 +1060,7 @@ class coord_path final {
             if (p.y.raw < r.y1.raw) r.y1 = p.y;
             if (p.y.raw > r.y2.raw) r.y2 = p.y;
         }
-        *out = r;
+        *out_bounds = r;
         return true;
     }
 };
@@ -1067,6 +1070,8 @@ template <typename T>
 struct path_traits {
     static constexpr bool value = false;
 };
+template <typename T>
+inline constexpr bool path_traits_v = path_traits<T>::value;
 template <typename PointT, memory_space Space>
 struct path_traits<basic_path<PointT, Space>> {
     static constexpr bool value = true;
@@ -1077,7 +1082,7 @@ struct path_traits<coord_path> {
 };
 // a path of points (which the draws take as a polygon or a polyline)
 template <typename T>
-constexpr bool is_path_v = path_traits<T>::value;
+constexpr bool is_path_v = path_traits_v<T>;
 }  // namespace helpers
 
 // The constants for gfx's coordinate types, specialized so clang folds them

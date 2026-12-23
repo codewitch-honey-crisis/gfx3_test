@@ -116,9 +116,8 @@ void text(mode m, const char* s, int x, int y, int w, int h, uint32_t color) {
     }
 }
 bitmap<px_t> sprite() { return bitmap<px_t>(size16(64, 40), reinterpret_cast<uint8_t*>(g_sprite)); }
-// the blur that looks the most like an LVGL shadow_width of w, in 256ths of it (see README.md)
-constexpr int k_blur = 80;
-shadow_style like_lvgl(int w, int down) { return shadow_style(coord_point(0, down), coord(fixed24_8::from_raw(w * 256 * k_blur / 256))); }
+// what looks the most like an LVGL shadow_width of w (see README.md)
+shadow_style like_lvgl(int w, int down) { return shadow_style::like_lvgl(w, coord_point(0, down)); }
 }  // namespace
 
 allocator& gfx3_heap() { return heap(); }
@@ -135,8 +134,8 @@ size_t gfx3_peak() { return heap().peak(); }
 void gfx3_reset_peak() { heap().reset_stats(); }
 void gfx3_release() {
     cache().release();
-    glyphs().release();
-    measures().release();
+    glyphs().clear(true);
+    measures().clear(true);
 }
 
 void gfx3_rect(mode) { (void)draw::fast_filled_rectangle(screen(), rect(k_rect), rgb(k_ink)); }

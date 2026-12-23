@@ -138,8 +138,8 @@ TEST(draw_whole_numbers_same_in_any_type) {
     pointfx pf[k_n];
     for (size_t i = 0; i < k_n; ++i) pf[i] = (pointfx)k_star[i];
 #ifndef GFX_NO_FLOATING_POINT
-    pointf pr[k_n];
-    for (size_t i = 0; i < k_n; ++i) pr[i] = (pointf)k_star[i];
+    pointr pr[k_n];
+    for (size_t i = 0; i < k_n; ++i) pr[i] = (pointr)k_star[i];
 #endif
     for (int it = 0; it < 30; ++it) {
         const srect16 b(int16_t(r.next(0, 60)), int16_t(r.next(0, 40)), int16_t(r.next(50, 127)), int16_t(r.next(30, 95)));
@@ -153,7 +153,7 @@ TEST(draw_whole_numbers_same_in_any_type) {
             CHECK(same());
 #ifndef GFX_NO_FLOATING_POINT
             clear(g_b);
-            CHECK(draw_kind(g_b, k, as<float>(b), const_pathf(pr), float(w), sizef(float(rx), float(ry)), float(a0), double(a1), matrix::identity) ==
+            CHECK(draw_kind(g_b, k, as<float>(b), const_pathr(pr), float(w), sizer(float(rx), float(ry)), float(a0), double(a1), matrix::identity) ==
                   gfx_result::success);
             CHECK(same());
 #endif

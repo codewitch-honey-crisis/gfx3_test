@@ -98,9 +98,9 @@ struct png_image_decoder::run final {
 unsigned png_image_decoder::bits_per_pixel() const {
     return m_depth * (m_type == type_rgb ? 3u : m_type == type_gray_alpha ? 2u : m_type == type_rgb_alpha ? 4u : 1u);
 }
-image_pixels png_image_decoder::pixels() const {
-    if (m_keyed || m_type >= type_gray_alpha) return image_pixels::rgba8888;
-    return m_type == type_gray ? image_pixels::gray8 : image_pixels::rgb888;
+pixel_format png_image_decoder::format() const {
+    if (m_keyed || m_type >= type_gray_alpha) return pixel_format::rgba8888;
+    return m_type == type_gray ? pixel_format::gray8 : pixel_format::rgb888;
 }
 gfx_result png_image_decoder::initialize() {
     if (initialized()) return gfx_result::success;
@@ -149,7 +149,7 @@ gfx_result png_image_decoder::decode(unsigned reduction, const rect16& window, r
     if (reduction != 0) return gfx_result::invalid_argument;
     if (!window.intersects(m_size.bounds())) return gfx_result::success;
     const rect16 wanted = window.crop(m_size.bounds());
-    const unsigned bits = bits_per_pixel(), channels = unsigned(pixels());
+    const unsigned bits = bits_per_pixel(), channels = unsigned(format());
     const size_t bpp = bits < 8 ? 1 : bits / 8;
     const uint32_t row_size = (uint32_t(m_size.width) * bits + 7) / 8;
     // rows that are already what's going out go straight from the file's
@@ -275,14 +275,14 @@ gfx_result png_image_decoder::decode(unsigned reduction, const rect16& window, r
                     for (uint32_t x = x0 + i * dx; x <= wanted.x2; x += dx, ++i) convert_pixel(row, i, line + size_t(x - wanted.x1) * channels);
                     out = made;
                 }
-                if (!m_interlaced) result = sink.block(image_block{rect16(wanted.x1, uint16_t(y), wanted.x2, uint16_t(y)), out, size_t(out_row), pixels()});
+                if (!m_interlaced) result = sink.block(image_block{rect16(wanted.x1, uint16_t(y), wanted.x2, uint16_t(y)), out, size_t(out_row), format()});
             }
             uint8_t* const t = up;
             up = row;
             row = t;
         }
     }
-    if (m_interlaced && result == gfx_result::success) result = sink.block(image_block{wanted, made, size_t(out_row), pixels()});
+    if (m_interlaced && result == gfx_result::success) result = sink.block(image_block{wanted, made, size_t(out_row), format()});
     if (result == gfx_result::invalid_format && !r.in.ok()) result = gfx_result::io_error;  // it was cut short
     r.~run();
     m_alloc->deallocate(m_alloc->state, memory, size);

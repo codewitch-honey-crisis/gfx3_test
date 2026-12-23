@@ -56,7 +56,7 @@
 #endif
 
 // Define GFX_NO_FLOATING_POINT to compile out every public float API
-// (float channel accessors, pointf/rectf/pathf, and later matrix,
+// (float channel accessors, pointr/rectr/pathr, and later matrix,
 // path_builder and the v_ routines). The integer core is unaffected.
 //
 // Define GFX_STRICT to make every ignored gfx_result a compiler warning.
@@ -332,17 +332,25 @@ using byte_pointer_t = typename byte_pointer<Byte>::type;
 
 /// @brief A readable and/or writable byte stream (from htcw_io).
 using stream = io::stream;
+/// @brief Where a stream's seek() counts from (from htcw_io).
 using seek_origin = io::seek_origin;
+/// @brief What a stream can do: read, write and seek (from htcw_io).
 using stream_caps = io::stream_caps;
+/// @brief A stream over memory that can be written (from htcw_io).
 using buffer_stream = io::buffer_stream;
+/// @brief A stream over memory that's only read, such as a file in an array (from htcw_io).
 using const_buffer_stream = io::const_buffer_stream;
 #ifndef IO_NO_FS
+/// @brief A stream over a file (from htcw_io).
 using file_stream = io::file_stream;
 #endif
-// from io::text_XXXXX
+/// @brief The text encodings there are: utf8, utf16, latin1, the PC code pages... (from htcw_io).
 using text_encoding = io::text_encoding;
+/// @brief Turns text in one encoding into codepoints and back (from htcw_io).
 using text_encoder = io::text_encoder;
+/// @brief A pointer to text in any encoding (from htcw_io).
 using text_handle = io::text_handle;
+/// @brief What a text_encoder's calls return (from htcw_io).
 using text_result = io::text_result;
 
 /// @brief A read-only, seekable stream over bytes in flash (PROGMEM), at
@@ -457,29 +465,53 @@ enum struct GFX_RESULT_NODISCARD gfx_result {
     unknown_error
 };
 
-// TODO: I'm wondering if this data in spans shouldn't be specified in pixels, and returned from all bitmaps, so it can return things like monochrome and 3-bit
-
-/// @brief A run of mutable pixel memory: a pointer and a length in bytes. Empty
-/// (null data, zero length) when the memory isn't available.
+/// @brief Pixels next to each other in memory that can be written, from one pixel to the
+/// end of its row (or of what's addressable there). Empty when there's no such memory.
+///
+/// Its length is in pixels, so it says the same thing whatever their size. Pixels
+/// are packed from the most significant bit down, and the first may start partway into
+/// a byte: pixel i is at bit bit_offset + i * bit_depth, counting from data. For
+/// pixels that are whole bytes bit_offset is always 0.
 struct gfx_span final {
+    /// @brief The byte the first pixel starts in, or null.
+    uint8_t* data;
+    /// @brief The number of pixels.
+    uint16_t length;
+    /// @brief How many bits into data the first pixel starts, 0 to 7 (0 is the most significant bit).
+    uint8_t bit_offset = 0;
+    /// @brief True if the span holds memory.
+    constexpr explicit operator bool() const { return data != nullptr && length != 0; }
+};
+/// @brief Pixels next to each other in memory that can only be read (see gfx_span).
+struct gfx_cspan final {
+    /// @brief The byte the first pixel starts in, or null.
+    const uint8_t* cdata;
+    /// @brief The number of pixels.
+    uint16_t length;
+    /// @brief How many bits into cdata the first pixel starts, 0 to 7 (0 is the most significant bit).
+    uint8_t bit_offset = 0;
+    /// @brief True if the span holds memory.
+    constexpr explicit operator bool() const { return cdata != nullptr && length != 0; }
+};
+/// @brief A whole block of memory that can be written, in bytes: all of a bitmap's, with what
+/// pads its rows. (A gfx_span is some of its pixels.)
+struct gfx_buffer final {
     /// @brief The first byte, or null.
     uint8_t* data;
     /// @brief The number of bytes.
     size_t length;
-    /// @brief True if the span holds memory.
+    /// @brief True if there's memory.
     constexpr explicit operator bool() const { return data != nullptr && length != 0; }
 };
-/// @brief A run of read-only pixel memory: a pointer and a length in bytes. Empty
-/// (null data, zero length) when the memory isn't available.
-struct gfx_cspan final {
+/// @brief A whole block of memory that can only be read, in bytes (see gfx_buffer).
+struct gfx_cbuffer final {
     /// @brief The first byte, or null.
     const uint8_t* cdata;
     /// @brief The number of bytes.
     size_t length;
-    /// @brief True if the span holds memory.
+    /// @brief True if there's memory.
     constexpr explicit operator bool() const { return cdata != nullptr && length != 0; }
 };
-/// @brief The resample mode for stretching, and font interpolation
 /// @brief One of the eight ways to turn and flip a rectangle by quarter turns,
 /// numbered like TFT_eSPI's screen rotations 0-7. Bits 0-1 count quarter turns
 /// clockwise from upright; bit 2 mirrors the image left to right (as in
@@ -508,31 +540,7 @@ enum struct rotation : uint8_t {
 /// @return true for rotate90, rotate270, mirror_rotate90 and mirror_rotate270
 constexpr bool rotation_swaps_axes(rotation r) { return (uint8_t(r) & 1) != 0; }
 
-/// @brief What every decoder does, for fonts and images alike. It reads a file from a stream:
-///
-/// 1. initialize() reads the headers. Until it succeeds, the rest gives nothing.
-/// 2. The kind of decoder says what's in the file: an image's dimensions(), a font's
-///    metrics and glyphs. None of that gives pixels or shapes.
-/// 3. decode() reads one thing whole or in part: a glyph, or the picture. It's const, and
-///    can be called again. What's too big to hold, or whose size isn't
-///    known, goes to a sink a piece at a time (vector_outline_sink, raster_image_sink,
-///    vector_image_sink), which stops it by returning false or anything but success. A raster
-///    font's glyph is small and its size is known, so it goes straight into a buffer.
-class stream_decoder {
-   protected:
-    ~stream_decoder() = default;
-
-   public:
-    /// @brief Reads the file's headers. Call it before use.
-    /// @return the result: not_supported for a kind of file it can't read
-    [[nodiscard]] virtual gfx_result initialize() = 0;
-    /// @brief True once initialize() has succeeded.
-    /// @return true once initialize() has succeeded
-    virtual bool initialized() const = 0;
-    /// @brief Forgets the file, and frees what was kept of it.
-    virtual void deinitialize() = 0;
-};
-
+/// @brief How something is resized, or read between its pixels.
 enum struct resample_mode {
     /// @brief Do not resample: a raster_font draws its nearest size as it is.
     /// (Textures and icons treat it as bilinear.)
@@ -549,14 +557,15 @@ enum struct resample_mode {
     bicubic
 };
 #ifdef GFX_HAS_PROGMEM
-/// @brief A run of pixel memory in flash (PROGMEM), read through pgmspace: an
-/// address and a length in bytes. Empty (null, zero length) when the memory
-/// isn't available.
+/// @brief Pixels next to each other in flash (PROGMEM), read through pgmspace (see
+/// gfx_span). Empty when the memory isn't available.
 struct gfx_pspan final {
-    /// @brief The first byte, or null.
+    /// @brief The byte the first pixel starts in, or null.
     progmem_address pdata;
-    /// @brief The number of bytes.
-    size_t length;
+    /// @brief The number of pixels.
+    uint16_t length;
+    /// @brief How many bits into pdata the first pixel starts, 0 to 7 (0 is the most significant bit).
+    uint8_t bit_offset = 0;
     /// @brief True if the span holds memory.
     constexpr explicit operator bool() const { return pdata != nullptr && length != 0; }
 };
@@ -836,8 +845,9 @@ class random_access_iterator_base {
     friend constexpr bool operator>=(const Derived& a, const Derived& b) { return a.distance_to(b) <= 0; }
 
    protected:
-    // defaults; a derived class's own increment()/decrement() hide these
+    /// @brief Moves on by one. A derived class can hide it with a quicker one.
     constexpr void increment() { self().advance(1); }
+    /// @brief Moves back by one. A derived class can hide it with a quicker one.
     constexpr void decrement() { self().advance(-1); }
 
    private:
@@ -936,7 +946,7 @@ class array_view {
     constexpr array_view(T (&data)[N]) : m_data(data), m_size(N) {}
     /// @brief Converts a mutable view to a read-only one.
     /// @param rhs the other operand
-    template <typename U = T, typename = helpers::enable_if_t<helpers::is_const<U>::value>>
+    template <typename U = T, typename = helpers::enable_if_t<helpers::is_const_v<U>>>
     constexpr array_view(const array_view<value_type>& rhs) : m_data(rhs.data()), m_size(rhs.size()) {}
     /// @brief The first element, or null when empty.
     /// @return the first element, or null when empty
@@ -974,7 +984,7 @@ class array_view {
 /// like RAM, paths use array_view instead.
 template <typename T, memory_space Space>
 class progmem_array_view {
-    static_assert(helpers::is_const<T>::value, "A PROGMEM view is read-only: use a const element type");
+    static_assert(helpers::is_const_v<T>, "A PROGMEM view is read-only: use a const element type");
     progmem_address m_data;
     size_t m_size;
 

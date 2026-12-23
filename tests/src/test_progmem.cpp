@@ -95,7 +95,7 @@ TEST(progmem_types) {
     CHECK(memory_space::progmem != memory_space::ram);
     CHECK(!has_cspan_v<progmem_bitmap<rgb_pixel<16>>>);
     CHECK(has_pspan_v<progmem_bitmap<rgb_pixel<16>>>);
-    CHECK(!has_pspan_v<progmem_bitmap<gsc_pixel<1>>>);
+    CHECK(has_pspan_v<progmem_bitmap<gsc_pixel<1>>>);
     CHECK(!(helpers::is_same_v<progmem_spath16, const_spath16>));
 #else
     // flash reads like RAM: the progmem types are the plain ones

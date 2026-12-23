@@ -26,7 +26,6 @@
 #include "gfx_dither.hpp"
 #include "gfx_draw_shadow.hpp"
 #include "gfx_draw_icon.hpp"
-#include "gfx_encoding.hpp"
 #include "gfx_font.hpp"
 #include "gfx_win_font.hpp"
 #include "gfx_vlw_font.hpp"

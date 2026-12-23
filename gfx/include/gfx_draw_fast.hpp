@@ -477,7 +477,7 @@ struct ellipse_sector {
     // the general test's answer with axis-aligned directions: the angle class
     // (0 = east, 1 = between east and south, 2 = south, ... 7) is fixed per
     // zone, and the center pixel counts as east.
-    int quad_spans(int lo, int hi, int y, int* out) const {
+    int quad_spans(int lo, int hi, int y, int* out_values) const {
         const int ys = 2 * (y - y0) + 1 - H;  // sign of py
         const int xc2 = 2 * x0 + W - 1;       // twice the center column
         // zones: x < center (px < 0), x == center (px == 0, odd W), x > center
@@ -500,8 +500,8 @@ struct ellipse_sector {
                     run_b = b;
                 } else {
                     if (run_b >= run_a) {
-                        out[2 * n] = run_a;
-                        out[2 * n + 1] = run_b;
+                        out_values[2 * n] = run_a;
+                        out_values[2 * n + 1] = run_b;
                         ++n;
                     }
                     run_a = a;
@@ -513,24 +513,24 @@ struct ellipse_sector {
         if ((xc2 & 1) == 0) zone(xc2 >> 1, xc2 >> 1, in(cls(0)));
         zone(pos_lo, hi, in(cls(1)));
         if (run_b >= run_a) {
-            out[2 * n] = run_a;
-            out[2 * n + 1] = run_b;
+            out_values[2 * n] = run_a;
+            out_values[2 * n + 1] = run_b;
             ++n;
         }
         return n;
     }
     // the runs of row y within [lo,hi] (lo <= hi) that are inside: up to two,
     // as x pairs in out. returns how many.
-    int spans(int lo, int hi, int y, int* out) const {
-        if (quad) return quad_spans(lo, hi, y, out);
+    int spans(int lo, int hi, int y, int* out_values) const {
+        if (quad) return quad_spans(lo, hi, y, out_values);
         int a1, b1, a2, b2;
         if (!reflex) {
             half_line<true>(sx, sy, lo, hi, y, &a1, &b1);
             half_line<false>(ex, ey, lo, hi, y, &a2, &b2);
             const int a = a1 > a2 ? a1 : a2, b = b1 < b2 ? b1 : b2;
             if (a > b) return 0;
-            out[0] = a;
-            out[1] = b;
+            out_values[0] = a;
+            out_values[1] = b;
             return 1;
         }
         // the complement of the convex gap [end, start)
@@ -538,19 +538,19 @@ struct ellipse_sector {
         half_line<false>(sx, sy, lo, hi, y, &a2, &b2);
         const int a = a1 > a2 ? a1 : a2, b = b1 < b2 ? b1 : b2;
         if (a > b) {
-            out[0] = lo;
-            out[1] = hi;
+            out_values[0] = lo;
+            out_values[1] = hi;
             return 1;
         }
         int n = 0;
         if (a > lo) {
-            out[0] = lo;
-            out[1] = a - 1;
+            out_values[0] = lo;
+            out_values[1] = a - 1;
             n = 1;
         }
         if (b < hi) {
-            out[2 * n] = b + 1;
-            out[2 * n + 1] = hi;
+            out_values[2 * n] = b + 1;
+            out_values[2 * n + 1] = hi;
             ++n;
         }
         return n;
@@ -671,7 +671,7 @@ class rect_writer final {
 // of the box, and neighbors in the sweep merge. A quarter arc is one
 // rectangle (plus the center pixel, when it starts east on an odd x odd box).
 // Writes the rectangles to out (room for 8) and returns how many.
-inline int quad_sector_rects(const srect16& r, int qs, int qw, srect16* out) {
+inline int quad_sector_rects(const srect16& r, int qs, int qw, srect16* out_bounds) {
     // the zones of ellipse_sector::quad_spans, as pixel ranges
     const int32_t xc2 = int32_t(r.x1) + r.x2, yc2 = int32_t(r.y1) + r.y2;
     const int32_t xneg = math::floor_div<int32_t>(xc2 - 1, 2), xpos = math::floor_div<int32_t>(xc2, 2) + 1;
@@ -684,7 +684,7 @@ inline int quad_sector_rects(const srect16& r, int qs, int qw, srect16* out) {
         srect16 k{int16_t(xa), int16_t(ya), int16_t(xb), int16_t(yb)};
         // merge with an earlier rectangle when the union is a rectangle
         for (int i = 0; i < n; ++i) {
-            srect16& o = out[i];
+            srect16& o = out_bounds[i];
             if (o.x1 == k.x1 && o.x2 == k.x2 && (o.y2 + 1 == k.y1 || k.y2 + 1 == o.y1)) {
                 o.y1 = o.y1 < k.y1 ? o.y1 : k.y1;
                 o.y2 = o.y2 > k.y2 ? o.y2 : k.y2;
@@ -696,7 +696,7 @@ inline int quad_sector_rects(const srect16& r, int qs, int qw, srect16* out) {
                 return;
             }
         }
-        out[n++] = k;
+        out_bounds[n++] = k;
     };
     for (int i = 0; i < qw; ++i) {
         switch ((qs + i) & 7) {
@@ -714,13 +714,13 @@ inline int quad_sector_rects(const srect16& r, int qs, int qw, srect16* out) {
     // piece filled a gap (three-quarter arcs)
     for (int i = 0; i < n; ++i) {
         for (int j = i + 1; j < n; ++j) {
-            srect16& a = out[i];
-            const srect16& b = out[j];
+            srect16& a = out_bounds[i];
+            const srect16& b = out_bounds[j];
             const bool vert = a.x1 == b.x1 && a.x2 == b.x2 && (a.y2 + 1 == b.y1 || b.y2 + 1 == a.y1);
             const bool horz = a.y1 == b.y1 && a.y2 == b.y2 && (a.x2 + 1 == b.x1 || b.x2 + 1 == a.x1);
             if (!vert && !horz) continue;
             a = srect16(a.x1 < b.x1 ? a.x1 : b.x1, a.y1 < b.y1 ? a.y1 : b.y1, a.x2 > b.x2 ? a.x2 : b.x2, a.y2 > b.y2 ? a.y2 : b.y2);
-            out[j] = out[--n];
+            out_bounds[j] = out_bounds[--n];
             j = i;  // start over against the grown rectangle
         }
     }
@@ -773,7 +773,7 @@ gfx_result fast_arc_impl(Writer& w, const srect16& bounds, int16_t start_angle, 
 /// @brief Drawing routines. See gfx_draw_fast.hpp for the fast_* family.
 // The public fast_ draws take an optional clip rectangle (an srect16) as
 // their last argument. Clip shapes are for the anti-aliased draws.
-#define GFX_FAST_CLIP_RESULT(Clip) helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip>>::value, gfx_result>
+#define GFX_FAST_CLIP_RESULT(Clip) helpers::enable_if_t<helpers::fast_clip_check_v<Clip, helpers::is_draw_clip_v<Clip>>, gfx_result>
 namespace helpers {
 // true for a clip a fast_ draw takes; a clip shape is a readable error, and
 // anything else isn't a clip (the overload drops out)
@@ -781,6 +781,8 @@ template <typename Clip, bool IsClip>
 struct fast_clip_check {
     static constexpr bool value = false;
 };
+template <typename Clip, bool IsClip>
+inline constexpr bool fast_clip_check_v = fast_clip_check<Clip, IsClip>::value;
 template <typename Clip>
 struct fast_clip_check<Clip, true> {
     static_assert(is_rect_clip_v<Clip>, "draw::fast_ routines take a clipping rectangle (srect16) only; clip shapes need the anti-aliased draws");

@@ -615,7 +615,7 @@ TEST(stroke_transforms) {
     clear(a);
     clear(b);
     CHECK(draw::line(a, srect16(100, 20, 100, 120), white, 5) == gfx_result::success);
-    CHECK(draw::line(b, srect16(20, 100, 120, 100), white, stroke_style(5), matrixr::create_rotate(-3.14159265f / 2.f, pointf(100.5f, 100.5f))) ==
+    CHECK(draw::line(b, srect16(20, 100, 120, 100), white, stroke_style(5), matrixr::create_rotate(-3.14159265f / 2.f, pointr(100.5f, 100.5f))) ==
           gfx_result::success);
     CHECK(near(area(b), area(a), 1.0, 3));
 #endif
@@ -846,7 +846,7 @@ namespace {
 // a stroke's edges, and nothing else of it
 struct by_edges {
     stroke_edges<helpers::stroke_path_source<false>> s;
-    bool bounds(srect16* out) const { return s.bounds(out); }
+    bool bounds(srect16* out_bounds) const { return s.bounds(out_bounds); }
     template <typename Sink>
     void edges(Sink& sink) const {
         s.edges(sink);

@@ -43,11 +43,11 @@ class picture_strips final : public helpers::image_strips {
     // (the rasterizer's)
     gfx_result cover(int x, int y, int len, const uint8_t* cov) { return run(x, y, len, cov, 255); }
     gfx_result solid(int x, int y, int len, uint8_t a) { return run(x, y, len, nullptr, a); }
-    bool visible(srect16* out) const {
-        if (m_draw.to.x.raw <= m_draw.from.x.raw || m_draw.to.y.raw <= m_draw.from.y.raw || !m_context.valid() || !m_edges.bounds(out)) return false;
-        *out = out->normalize();
-        if (!out->intersects(m_draw.clip)) return false;
-        *out = out->crop(m_draw.clip);
+    bool visible(srect16* out_bounds) const {
+        if (m_draw.to.x.raw <= m_draw.from.x.raw || m_draw.to.y.raw <= m_draw.from.y.raw || !m_context.valid() || !m_edges.bounds(out_bounds)) return false;
+        *out_bounds = out_bounds->normalize();
+        if (!out_bounds->intersects(m_draw.clip)) return false;
+        *out_bounds = out_bounds->crop(m_draw.clip);
         return true;
     }
 };
@@ -65,11 +65,11 @@ gfx_result draw_strips(const helpers::picture_draw& draw, const raster_image& im
 }
 class embedded_picture final : public vector_picture {
    public:
-    auto_image_decoder decoder;
+    auto_raster_image_decoder decoder;
     raster_image image;
     embedded_picture(stream& in, allocator& alloc) : decoder(in, alloc), image(decoder, alloc) {}
     gfx_result draw_through(const helpers::picture_draw& draw) const override {
-        if (image.pixels() == image_pixels::rgba8888) return draw_strips<rgba_pixel<32, endian::big>>(draw, image, image.memory());
+        if (image.format() == pixel_format::rgba8888) return draw_strips<rgba_pixel<32, endian::big>>(draw, image, image.memory());
         return draw_strips<rgb_pixel<24, endian::big>>(draw, image, image.memory());
     }
     size16 dimensions() const override { return image.dimensions(); }

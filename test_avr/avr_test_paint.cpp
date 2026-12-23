@@ -59,9 +59,9 @@ static bool draw_case(int k, bitmap<rgb16>& b, draw_cache& c) {
     switch (k) {
         case 0: {
 #ifdef GFX_HAS_PROGMEM
-            const progmem_linear_gradient<rgb16> g(2, 2, 60, 40, GFX_PROGMEM_ADDRESS(pstops), 3, spread_method::reflect);
+            const progmem_linear_gradient<rgb16> g({2, 2}, {60, 40}, GFX_PROGMEM_ADDRESS(pstops), 3, spread_method::reflect);
 #else
-            const progmem_linear_gradient<rgb16> g(2, 2, 60, 40, pstops, 3, spread_method::reflect);
+            const progmem_linear_gradient<rgb16> g({2, 2}, {60, 40}, pstops, 3, spread_method::reflect);
 #endif
             return draw::filled_ellipse(b, srect16(2, 2, 61, 45), g, c) == gfx_result::success;
         }
@@ -69,7 +69,7 @@ static bool draw_case(int k, bitmap<rgb16>& b, draw_cache& c) {
             return draw::filled_rounded_rectangle(b, srect16(0, 0, 63, 47), radial_gradient(spoint16(30, 22), 20, stops2, spread_method::repeat), 6, c) ==
                    gfx_result::success;
         case 2:
-            return draw::filled_ellipse(b, srect16(2, 2, 61, 45), radial_gradient(32, 24, 22, 20, 18, 2, stops2, 3), c) == gfx_result::success;
+            return draw::filled_ellipse(b, srect16(2, 2, 61, 45), radial_gradient({32, 24}, 22, {20, 18}, 2, stops2, 3), c) == gfx_result::success;
         case 3:
             return draw::filled_ellipse(b, srect16(2, 2, 61, 45), conic_gradient(spoint16(32, 24), 45, stops2), c) == gfx_result::success;
         case 4: {

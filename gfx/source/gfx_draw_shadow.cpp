@@ -37,8 +37,8 @@ shadow_memory::shadow_memory(draw_cache* cache, size_t want, size_t least, uint8
 
 // ---- boxes ----
 
-GFX_NOINLINE bool shadow_box_bounds(const raster_round_box& box, const shadow_style& style, srect16* out) {
-    return shadow_box_field(shadow_cast(box, style), style).bounds(out);
+GFX_NOINLINE bool shadow_box_bounds(const raster_round_box& box, const shadow_style& style, srect16* out_bounds) {
+    return shadow_box_field(shadow_cast(box, style), style).bounds(out_bounds);
 }
 // (not inlined: a plain shadow doesn't need it)
 GFX_NOINLINE static gfx_result shadow_soft_compose(shadow_box_field& field, const shadow_job& job) {
@@ -147,10 +147,10 @@ shadow_box_field::shadow_box_field(const raster_round_box& box, const shadow_sty
     m_ay1 = int((m_b.y1 - m_half) >> 8);
     m_ay2 = int((m_b.y2 + m_half) >> 8);
 }
-bool shadow_box_field::bounds(srect16* out) const {
+bool shadow_box_field::bounds(srect16* out_bounds) const {
     // the last of the kernel's tail, a sixteenth of its reach, rounds to nothing
     const int32_t d = m_half - (m_half * 2) / 16;
-    *out = srect16(coord_pixel(m_b.x1 - d), coord_pixel(m_b.y1 - d), coord_pixel(m_b.x2 + d), coord_pixel(m_b.y2 + d));
+    *out_bounds = srect16(coord_pixel(m_b.x1 - d), coord_pixel(m_b.y1 - d), coord_pixel(m_b.x2 + d), coord_pixel(m_b.y2 + d));
     return !m_empty;
 }
 // The memory holds, in this order: a row of 32-bit sums (then the current
@@ -356,13 +356,13 @@ void shadow_box_field::row(int y) {
     m_fy = (uint32_t(depth) & ((uint32_t(1) << m_shift) - 1u)) >> (m_shift - 8);
 }
 // n pixels of a ramp from x: from its outer end in (left) or its inner end out
-void shadow_box_field::line(bool left, int x, int n, uint8_t* out) {
+void shadow_box_field::line(bool left, int x, int n, uint8_t* out_coverage) {
     const int32_t c = int32_t(x) * 256 + 128;
     // the pixel's depth in from the side, from node 0; on the right it shrinks
     int32_t d = (left ? c - m_b.x1 : m_b.x2 - c) + m_first;
     const uint8_t flip = m_flip;
     while (left && n > 0 && d < 0) {
-        *out++ = flip;
+        *out_coverage++ = flip;
         d += 256;
         --n;
     }
@@ -382,7 +382,7 @@ void shadow_box_field::line(bool left, int x, int n, uint8_t* out) {
         int32_t dt = d0 * dir * (256 >> down);
         const int last = left ? m_at + m_cap - 2 : m_at;  // the last node to start from here
         for (;;) {
-            *out++ = uint8_t(uint8_t(t >> 16) ^ flip);
+            *out_coverage++ = uint8_t(uint8_t(t >> 16) ^ flip);
             d += dir * 256;
             if (--n == 0) return;
             t += dt;
@@ -396,7 +396,7 @@ void shadow_box_field::line(bool left, int x, int n, uint8_t* out) {
             }
         }
     }
-    while (n-- > 0) *out++ = flip;
+    while (n-- > 0) *out_coverage++ = flip;
 }
 int shadow_box_field::run(int x, int xe, uint8_t* a, const uint8_t** cov) {
     *cov = nullptr;

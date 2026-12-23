@@ -196,7 +196,7 @@ class inflate_reader final {
     // starts on a new input. max_output: the most that will be read (0: not known)
     gfx_result begin(source more, void* state, allocator& alloc, uint32_t max_output = 0, bool zlib = true);
     // the next size bytes. invalid_format if the data ends first, or is damaged
-    gfx_result read(uint8_t* out, size_t size);
+    gfx_result read(uint8_t* out_coverage, size_t size);
     // true once every byte has been read
     bool finished() const { return m_step == step::done; }
     // gives back its memory

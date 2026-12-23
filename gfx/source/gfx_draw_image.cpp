@@ -68,7 +68,7 @@ gfx_result image_strips::flush(bool last) {
     return r;
 }
 void image_strips::put(const image_block& b, const rect16& part, uint32_t y) {
-    const size_t n = size_t(b.pixels), width = size_t(part.width());
+    const size_t n = size_t(b.format), width = size_t(part.width());
     const uint8_t* s = b.data + size_t(y - b.bounds.y1) * b.stride + size_t(part.x1 - b.bounds.x1) * n;
     uint8_t* d = m_memory + size_t(y - m_first) * m_strip.stride + size_t(part.x1 - m_window.x1) * m_channels;
     if (n == m_channels) {
@@ -120,15 +120,15 @@ void image_window(const matrix& inverse, size16 size, const srect16& area, resam
     auto within = [](int32_t v, int32_t n) { return uint16_t(v < 0 ? 0 : v >= n ? n - 1 : v); };
     *out_window = rect16(within(x1 - more, w), within(y1 - more, h), within(x2 + more, w), within(y2 + more, h));
 }
-bool image_upright(size16 size, const matrix& m, const int32_t* corners, srect16* out_bounds, rotation* out_rotation, bool* out_exact) {
+bool image_upright(size16 size, const matrix& xform, const int32_t* corners, srect16* out_bounds, rotation* out_rotation, bool* out_exact) {
     // what's off the axes has to move the picture's far edge under 1/64 pixel
     auto none = [](fixed16_16 v, uint16_t length) { return math::uabs(v.raw) <= 1023u / (length == 0 ? 1u : length); };
     unsigned turn;
-    if (none(m.b, size.width) && none(m.c, size.height)) {
+    if (none(xform.b, size.width) && none(xform.c, size.height)) {
         // (mirrored: left to right, and that turned upside down is top to bottom)
-        turn = m.a.raw > 0 ? (m.d.raw > 0 ? 0 : 6) : (m.d.raw > 0 ? 4 : 2);
-    } else if (none(m.a, size.width) && none(m.d, size.height)) {
-        turn = m.c.raw < 0 ? (m.b.raw > 0 ? 1 : 5) : (m.b.raw > 0 ? 7 : 3);
+        turn = xform.a.raw > 0 ? (xform.d.raw > 0 ? 0 : 6) : (xform.d.raw > 0 ? 4 : 2);
+    } else if (none(xform.a, size.width) && none(xform.d, size.height)) {
+        turn = xform.c.raw < 0 ? (xform.b.raw > 0 ? 1 : 5) : (xform.b.raw > 0 ? 7 : 3);
     } else {
         return false;
     }
@@ -146,7 +146,7 @@ bool image_upright(size16 size, const matrix& m, const int32_t* corners, srect16
     *out_rotation = rotation(turn);
     return true;
 }
-size16 image_shrunk(size16 size, const matrix& m, resample_mode interpolation) {
+size16 image_shrunk(size16 size, const matrix& xform, resample_mode interpolation) {
     if (interpolation == resample_mode::nearest) return size;
     auto shrink = [](uint16_t n, int32_t a, int32_t b) {
         const uint32_t x = math::uabs(a), y = math::uabs(b);
@@ -157,7 +157,7 @@ size16 image_shrunk(size16 size, const matrix& m, resample_mode interpolation) {
         const uint32_t v = (uint32_t(n) * s + 32768u) >> 16;
         return uint16_t(v == 0 ? 1 : v);
     };
-    return size16(shrink(size.width, m.a.raw, m.b.raw), shrink(size.height, m.c.raw, m.d.raw));
+    return size16(shrink(size.width, xform.a.raw, xform.b.raw), shrink(size.height, xform.c.raw, xform.d.raw));
 }
 matrix image_placement(size16 size, size16 shrunk, const coord_point& location) {
     const int32_t sx = int32_t((uint32_t(size.width) << 16) / shrunk.width), sy = int32_t((uint32_t(size.height) << 16) / shrunk.height);
@@ -176,8 +176,8 @@ matrix image_landing(size16 picture, size16 size, rotation rot, spoint16 locatio
         default: return matrix::from_raw(0, -a, sy, 0, x, y + w - e);
     }
 }
-bool image_extent(const matrix& m, size16 size, srect16* in_out) {
-    const raster_xform x(m);
+bool image_extent(const matrix& xform, size16 size, srect16* in_out_area) {
+    const raster_xform x(xform);
     int32_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
     for (int i = 0; i < 4; ++i) {
         int32_t u, v;
@@ -188,8 +188,8 @@ bool image_extent(const matrix& m, size16 size, srect16* in_out) {
         if (i == 0 || v > y2) y2 = v;
     }
     const srect16 b(coord_pixel(x1), coord_pixel(y1), coord_pixel(x2 - 1), coord_pixel(y2 - 1));
-    if (x2 <= x1 || y2 <= y1 || !b.intersects(*in_out)) return false;
-    *in_out = in_out->crop(b);
+    if (x2 <= x1 || y2 <= y1 || !b.intersects(*in_out_area)) return false;
+    *in_out_area = in_out_area->crop(b);
     return true;
 }
 }  // namespace helpers

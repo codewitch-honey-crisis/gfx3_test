@@ -10,8 +10,9 @@
 ///   vector_image_decoder (tvg_image_decoder; see gfx_vector_image.hpp).
 ///
 /// Each kind of file is a header of its own, so a program only links the ones
-/// it names. When a file could be any kind, detect_image() says which, and
-/// auto_image_decoder (gfx_auto_image.hpp) reads whichever it is.
+/// it names. When a file could be any kind, image::open() opens it as an any_image
+/// (gfx_auto_image.hpp), detect_image() says which it is, and auto_image_decoder reads
+/// whichever it is.
 ///
 /// initialize() reads a file's headers only, so an image's dimensions() cost
 /// little. Decoding goes from the top down, skips what isn't drawn, and stops
@@ -44,7 +45,7 @@ enum struct image_format : uint8_t {
 image_format detect_image(stream& source);
 
 /// @brief The pixels a raster decoder gives, a byte to a channel.
-enum struct image_pixels : uint8_t {
+enum struct pixel_format : uint8_t {
     /// @brief A byte of gray.
     gray8 = 1,
     /// @brief Red, green, blue.
@@ -61,7 +62,7 @@ struct image_block final {
     /// @brief The bytes from one row to the next.
     size_t stride;
     /// @brief What its pixels are.
-    image_pixels pixels;
+    pixel_format format;
 };
 /// @brief Takes the pieces of a picture as they're decoded: from the top down,
 /// and left to right in each band. A piece can reach outside the window that
@@ -77,15 +78,35 @@ class raster_image_sink {
     virtual gfx_result block(const image_block& block) = 0;
 };
 
-/// @brief What every image decoder does (see stream_decoder).
-class image_decoder : public stream_decoder {
+class raster_image_decoder;
+class vector_image_decoder;
+/// @brief What every image decoder does. initialize() reads the headers, which say how big
+/// the picture is. decode() (each kind of decoder has its own) reads the picture and hands it
+/// to a sink a piece at a time, as it's too big to hold. It's const, and can be called again.
+class image_decoder {
    protected:
     ~image_decoder() = default;
 
    public:
+    /// @brief Reads the file's headers. Call it before use: until it succeeds, the rest gives nothing.
+    /// @return the result: not_supported for a kind of file it can't read
+    [[nodiscard]] virtual gfx_result initialize() = 0;
+    /// @brief True once initialize() has succeeded.
+    /// @return true once initialize() has succeeded
+    virtual bool initialized() const = 0;
+    /// @brief Forgets the file, and frees what was kept of it.
+    virtual void deinitialize() = 0;
     /// @brief The picture's size in pixels.
     /// @return the size ({0, 0} before initialize())
     virtual size16 dimensions() const = 0;
+    /// @brief The decoder as one for pixels, for raster_image.
+    /// @return the decoder, or null if what it reads isn't made of pixels (or, for one that
+    ///   has to look first, if it isn't initialized)
+    virtual const raster_image_decoder* raster() const { return nullptr; }
+    /// @brief The decoder as one for shapes, for vector_image.
+    /// @return the decoder, or null if what it reads isn't made of shapes (or, for one that
+    ///   has to look first, if it isn't initialized)
+    virtual const vector_image_decoder* vector() const { return nullptr; }
 };
 /// @brief A decoder for images made of pixels.
 class raster_image_decoder : public image_decoder {
@@ -93,9 +114,12 @@ class raster_image_decoder : public image_decoder {
     ~raster_image_decoder() = default;
 
    public:
+    /// @brief The image as a raster image, for its pixels.
+    /// @return the image, or null if it isn't made of pixels
+    const raster_image_decoder* raster() const final { return this; }
     /// @brief What its pixels are.
     /// @return what its pixels are
-    virtual image_pixels pixels() const = 0;
+    virtual pixel_format format() const = 0;
     /// @brief How many times it can halve the picture as it decodes it, for less
     /// work than decoding it whole. A picture halved n times is dimensions()
     /// divided by 2^n, rounded up.
@@ -118,6 +142,7 @@ class raster_image_decoder : public image_decoder {
 };
 
 class raster_image;
+class any_image;
 namespace helpers {
 struct shapes_draw;  // (see gfx_draw_image.hpp)
 }
@@ -135,6 +160,32 @@ class image {
     /// @brief Not copyable.
     /// @return nothing
     image& operator=(const image&) = delete;
+    /// @brief Opens an image of any kind there's a decoder for: png, jpg, svg or tvg. It's defined in
+    /// gfx_auto_image.hpp's source, and links all of their decoders.
+    ///
+    ///     any_image img;
+    ///     if (image::open(file, &img) == gfx_result::success) draw::fast_image(dst, spoint16(0, 0), img);
+    ///
+    /// @param source a stream that can read and seek (it must outlive the image)
+    /// @param out_image receives the image (what it held before is closed)
+    /// @param alloc where the decoder goes (under 1 KB, until the image is closed), and where a
+    ///   draw's memory comes from. It must outlive the image
+    /// @return not_supported if it isn't an image there's a decoder for, or the decoder's
+    ///   result. Unless it's success the image is left closed
+    [[nodiscard]] static gfx_result open(stream& source, any_image* out_image, allocator& alloc = default_allocator());
+    /// @brief Opens an image with a decoder of your own, so that only that one is linked, or to
+    /// set it up first. The decoder has the stream already.
+    ///
+    ///     svg_image_decoder svg(file);
+    ///     svg.enable_embedded_fonts();
+    ///     any_image img;
+    ///     gfx_result r = image::open(svg, &img);
+    ///
+    /// @param decoder the decoder. It's initialized if it hasn't been. It must outlive the image
+    /// @param out_image receives the image (what it held before is closed)
+    /// @param alloc where a draw's memory comes from. It must outlive the image
+    /// @return the decoder's result. Unless it's success the image is left closed
+    [[nodiscard]] static gfx_result open(image_decoder& decoder, any_image* out_image, allocator& alloc = default_allocator());
     /// @brief The image's own size in pixels, from its headers.
     /// @return the size ({0, 0} if its decoder isn't initialized)
     virtual size16 dimensions() const = 0;
@@ -168,11 +219,15 @@ class raster_image final : public image {
     /// @param alloc where the rows for resizing and transforms go, during a draw
     explicit raster_image(const raster_image_decoder& decoder, allocator& alloc = default_allocator())
         : m_decoder(&decoder), m_alloc(&alloc), m_interpolation(resample_mode::automatic) {}
+    /// @brief Its size in pixels.
+    /// @return the size
     size16 dimensions() const override { return m_decoder->initialized() ? m_decoder->dimensions() : size16(0, 0); }
+    /// @brief The image as a raster image, for its pixels.
+    /// @return the image, or null if it isn't made of pixels
     const raster_image* raster() const override { return this; }
     /// @brief What its pixels are.
     /// @return what its pixels are
-    image_pixels pixels() const { return m_decoder->pixels(); }
+    pixel_format format() const { return m_decoder->format(); }
     /// @brief Where its memory comes from during a draw.
     /// @return the allocator
     allocator& memory() const { return *m_alloc; }

@@ -10,7 +10,7 @@
 /// alpha, edge pixels as a coverage array.
 ///
 /// An edge source is any type with:
-///   bool bounds(srect16* out) const;      // pixels any edge may touch (inclusive); false if empty
+///   bool bounds(srect16* out_bounds) const;      // pixels any edge may touch (inclusive); false if empty
 ///   template <typename Sink>
 ///   void edges(Sink& sink) const;         // sink.line(x0, y0, x1, y1) for every edge, 24.8;
 ///                                         // stop early when line() returns false
@@ -207,6 +207,8 @@ struct raster_has_rows {
     static constexpr bool value = false;
 };
 template <typename T>
+inline constexpr bool raster_has_rows_v = raster_has_rows<T>::value;
+template <typename T>
 struct raster_has_rows<T, enable_if_t<T::has_rows>> {
     static constexpr bool value = true;
 };
@@ -217,7 +219,7 @@ struct raster_has_rows<T, enable_if_t<T::has_rows>> {
 template <typename Acc>
 GFX_FORCE_INLINE void raster_split_piece(Acc& acc, int32_t m_left, int32_t m_right, int32_t m_x1, int32_t m_x2, int32_t ey, int32_t xa, int32_t fya, int32_t xb,
                                          int32_t fyb, int32_t dir) {
-    if constexpr (raster_has_rows<Acc>::value) {
+    if constexpr (raster_has_rows_v<Acc>) {
         // a band of rows: its row's, so that one copy of the splitting does for both
         auto one = acc.row_of(ey);
         raster_split_piece(one, m_left, m_right, m_x1, m_x2, ey, xa, fya, xb, fyb, dir);
@@ -635,6 +637,8 @@ struct has_dense_row {
     static constexpr bool value = false;
 };
 template <typename T>
+inline constexpr bool has_dense_row_v = has_dense_row<T>::value;
+template <typename T>
 struct has_dense_row<T, enable_if_t<T::draws_rows>> {
     static constexpr bool value = true;
 };
@@ -661,12 +665,14 @@ struct has_rect_run {
     static constexpr bool value = false;
 };
 template <typename T>
+inline constexpr bool has_rect_run_v = has_rect_run<T>::value;
+template <typename T>
 struct has_rect_run<T, enable_if_t<T::draws_rects>> {
     static constexpr bool value = true;
 };
 template <typename Renderer>
 constexpr auto raster_rect_function() -> gfx_result (*)(void*, int, int, int, int, uint8_t) {
-    if constexpr (has_rect_run<Renderer>::value) {
+    if constexpr (has_rect_run_v<Renderer>) {
         return [](void* c, int x, int y, int w, int h, uint8_t a) { return ((Renderer*)c)->rect(x, y, w, h, a); };
     } else {
         return nullptr;
@@ -674,7 +680,7 @@ constexpr auto raster_rect_function() -> gfx_result (*)(void*, int, int, int, in
 }
 template <typename Renderer>
 constexpr auto raster_row_function() -> bool (*)(void*, raster_dense_row&, int) {
-    if constexpr (has_dense_row<Renderer>::value) {
+    if constexpr (has_dense_row_v<Renderer>) {
         return [](void* c, raster_dense_row& d, int y) { return ((Renderer*)c)->row(d, y); };
     } else {
         return nullptr;
@@ -1658,12 +1664,39 @@ inline gfx_result raster_rasterize_core(const raster_source_ref& source, const s
     }
     return raster_memory::on_stack(source, area, rule, cache, renderer);
 }
+// true for an edge source (see the top of this file)
+template <typename T, typename = void>
+struct is_edge_source {
+    static constexpr bool value = false;
+};
+template <typename T>
+inline constexpr bool is_edge_source_v = is_edge_source<T>::value;
+template <typename T>
+struct is_edge_source<T, void_t<decltype(declval_helper<const T&>().bounds((srect16*)nullptr)), decltype(declval_helper<const T&>().edges(declval_helper<raster_sink_ref&>()))>> {
+    static constexpr bool value = true;
+};
+// a copyable form of an edge source: its view() when it has one (a geometry
+// or an edge_list, which own memory), else the source itself
+template <typename T, typename = void>
+struct source_view {
+    using type = T;
+    static const T& get(const T& s) { return s; }
+};
+template <typename T>
+struct source_view<T, void_t<decltype(declval_helper<const T&>().view())>> {
+    using type = remove_const_t<decltype(declval_helper<const T&>().view())>;
+    static type get(const T& s) { return s.view(); }
+};
+template <typename T>
+using source_view_t = typename source_view<T>::type;
 // true for a source with bool draw_thin(area, cache, renderer, gfx_result*): a stroke
 // that may have a cheaper way to be drawn than by its edges, or false having done nothing
 template <typename T, typename = void>
 struct has_thin_draw {
     static constexpr bool value = false;
 };
+template <typename T>
+inline constexpr bool has_thin_draw_v = has_thin_draw<T>::value;
 template <typename T>
 struct has_thin_draw<T, enable_if_t<T::draws_thin>> {
     static constexpr bool value = true;
@@ -1687,6 +1720,8 @@ struct has_sides {
     static constexpr bool value = false;
 };
 template <typename T>
+inline constexpr bool has_sides_v = has_sides<T>::value;
+template <typename T>
 struct has_sides<T, void_t<decltype(declval_helper<const T&>().sides((raster_sides*)nullptr))>> {
     static constexpr bool value = true;
 };
@@ -1697,6 +1732,8 @@ struct has_covers {
     static constexpr bool value = false;
 };
 template <typename T>
+inline constexpr bool has_covers_v = has_covers<T>::value;
+template <typename T>
 struct has_covers<T, void_t<decltype(declval_helper<const T&>().covers(declval_helper<const srect16&>()))>> {
     static constexpr bool value = true;
 };
@@ -1705,6 +1742,8 @@ template <typename T, typename = void>
 struct takes_any_order {
     static constexpr bool value = false;
 };
+template <typename T>
+inline constexpr bool takes_any_order_v = takes_any_order<T>::value;
 template <typename T>
 struct takes_any_order<T, enable_if_t<T::any_order>> {
     static constexpr bool value = true;
@@ -1793,16 +1832,16 @@ gfx_result rasterize(const Source& source, fill_rule rule, const srect16& clip, 
     area = area.normalize();
     if (!area.intersects(clip)) return gfx_result::success;
     area = area.crop(clip);
-    if constexpr (has_thin_draw<Source>::value) {
+    if constexpr (has_thin_draw_v<Source>) {
         gfx_result r;
         if (source.draw_thin(area, cache, make_raster_renderer(renderer), &r)) return r;
     }
 #ifdef GFX_SQUEEZE
-    if constexpr (has_covers<Source>::value) {
+    if constexpr (has_covers_v<Source>) {
         // a window wholly inside the shape: a rectangle, with no edges to walk
         if (source.covers(area)) return make_raster_renderer(renderer).rect(area.x1, area.y1, int(area.x2) - area.x1 + 1, int(area.y2) - area.y1 + 1, 255);
     }
-    if constexpr (has_sides<Source>::value && takes_any_order<Renderer>::value) {
+    if constexpr (has_sides_v<Source> && takes_any_order_v<Renderer>) {
         raster_sides s;
         gfx_result r;
         if (source.sides(&s) && raster_squeeze::run(make_raster_source(source), s, area, rule, cache, make_raster_renderer(renderer), &r)) return r;
@@ -2120,11 +2159,11 @@ class polygon_edges final {
 
    public:
     explicit polygon_edges(const coord_path& path) : m_path(path) {}
-    bool bounds(srect16* out) const {
+    bool bounds(srect16* out_bounds) const {
         coord_rect b;
         if (m_path.size() < 3 || !m_path.bounds(&b)) return false;
         // corners: the shape reaches up to, not into, the pixel at x2
-        *out = srect16(coord_pixel(b.x1.raw), coord_pixel(b.y1.raw), coord_pixel(b.x2.raw - 1), coord_pixel(b.y2.raw - 1));
+        *out_bounds = srect16(coord_pixel(b.x1.raw), coord_pixel(b.y1.raw), coord_pixel(b.x2.raw - 1), coord_pixel(b.y2.raw - 1));
         return b.x2.raw > b.x1.raw && b.y2.raw > b.y1.raw;
     }
     template <typename Sink>
@@ -2167,7 +2206,7 @@ class solid_span_renderer final {
             using P = typename Destination::pixel_type;
             constexpr size_t ps = P::packed_size;
             const gfx_span s = m_dst.span(point16(uint16_t(d.x1), uint16_t(y)));
-            if (s.data == nullptr || s.length < size_t(d.w) * ps || !blender::ok(s.data)) return false;
+            if (s.data == nullptr || s.length < uint32_t(d.w) || !blender::ok(s.data)) return false;
             uint8_t* const mem = s.data;
             blender b(m_w.color());
             const uint32_t alpha = m_w.alpha();
@@ -2295,7 +2334,7 @@ class solid_span_renderer final {
             using blender = mem_blender_t<Destination>;
             const uint32_t al = div255(uint32_t(a) * m_w.alpha());
             const gfx_span s = m_dst.span(point16(uint16_t(x), uint16_t(y))), n = m_dst.span(point16(uint16_t(x), uint16_t(h > 1 ? y + 1 : y)));
-            if (al != 0 && s.data != nullptr && n.data != nullptr && s.length >= size_t(w) * Destination::pixel_type::packed_size && blender::ok(s.data) && blender::ok(n.data)) {
+            if (al != 0 && s.data != nullptr && n.data != nullptr && s.length >= uint32_t(w) && blender::ok(s.data) && blender::ok(n.data)) {
                 blender b(m_w.color());
                 uint8_t* p = s.data;
                 for (; h > 0; --h, p += n.data - s.data) b.put_run(p, w, al);
@@ -2327,9 +2366,11 @@ template <typename T>
 struct paint_requires_header {
     static constexpr bool value = false;
 };
+template <typename T>
+inline constexpr bool paint_requires_header_v = paint_requires_header<T>::value;
 template <typename Destination, typename Paint, typename = void>
 struct span_renderer_select {
-    static_assert(paint_requires_header<Paint>::value,
+    static_assert(paint_requires_header_v<Paint>,
                   "not a pixel or paint type (gradients and textures need gfx_draw_paint.hpp, which gfx.hpp includes)");
     using type = void;
 };
@@ -2372,6 +2413,8 @@ template <typename T>
 struct is_shape_clip {
     static constexpr bool value = false;
 };
+template <typename T>
+inline constexpr bool is_shape_clip_v = is_shape_clip<T>::value;
 template <typename S>
 struct is_shape_clip<shape_clip<S>> {
     static constexpr bool value = true;
@@ -2385,8 +2428,8 @@ namespace helpers {
 // translation. Points map in 32-bit (fx16_mul splits the products).
 struct raster_xform final {
     int32_t a, b, c, d, e, f;
-    explicit raster_xform(const matrix& m)
-        : a(m.a.raw), b(m.b.raw), c(m.c.raw), d(m.d.raw), e(round_div_pow2(m.e.raw)), f(round_div_pow2(m.f.raw)) {}
+    explicit raster_xform(const matrix& xform)
+        : a(xform.a.raw), b(xform.b.raw), c(xform.c.raw), d(xform.d.raw), e(round_div_pow2(xform.e.raw)), f(round_div_pow2(xform.f.raw)) {}
     bool is_identity() const { return a == 65536 && b == 0 && c == 0 && d == 65536 && e == 0 && f == 0; }
     GFX_FORCE_INLINE void map(int32_t x, int32_t y, int32_t* ox, int32_t* oy) const {
         *ox = fx16_mul(a, x) + fx16_mul(c, y) + e;
@@ -2407,9 +2450,9 @@ struct raster_xform final {
 // a matrixr as it is: each point maps in float, straight to 24.8, so the
 // float transform keeps its precision (a large viewBox scaled down a lot)
 // and only the vertices pay for float math, never the pixels
-struct raster_xformf final {
+struct raster_xformr final {
     float a, b, c, d, e, f;  // e, f in 24.8 units
-    explicit raster_xformf(const matrixr& m) : a(m.a), b(m.b), c(m.c), d(m.d), e(m.e * float(raster_one)), f(m.f * float(raster_one)) {}
+    explicit raster_xformr(const matrixr& xform) : a(xform.a), b(xform.b), c(xform.c), d(xform.d), e(xform.e * float(raster_one)), f(xform.f * float(raster_one)) {}
     bool is_identity() const { return a == 1 && b == 0 && c == 0 && d == 1 && e == 0 && f == 0; }
     GFX_FORCE_INLINE void map(int32_t x, int32_t y, int32_t* ox, int32_t* oy) const {
         const float fx = float(x), fy = float(y);
@@ -2433,9 +2476,9 @@ struct raster_xformf final {
 };
 #endif
 // the rasterizer's form of a transform: 16.16 for matrix, float for matrixr
-GFX_FORCE_INLINE raster_xform make_raster_xform(const matrix& m) { return raster_xform(m); }
+GFX_FORCE_INLINE raster_xform make_raster_xform(const matrix& xform) { return raster_xform(xform); }
 #ifndef GFX_NO_FLOATING_POINT
-GFX_FORCE_INLINE raster_xformf make_raster_xform(const matrixr& m) { return raster_xformf(m); }
+GFX_FORCE_INLINE raster_xformr make_raster_xform(const matrixr& xform) { return raster_xformr(xform); }
 #endif
 
 // true for an edge source with void scale_steps(uint32_t): a generator that
@@ -2444,6 +2487,8 @@ template <typename T, typename = void>
 struct has_scale_steps {
     static constexpr bool value = false;
 };
+template <typename T>
+inline constexpr bool has_scale_steps_v = has_scale_steps<T>::value;
 template <typename T>
 struct has_scale_steps<T, void_t<decltype(declval_helper<T&>().scale_steps(uint32_t(0)))>> {
     static constexpr bool value = true;
@@ -2476,12 +2521,12 @@ class transformed_edges final {
     /// @param src the source
     /// @param x the x coordinate
     transformed_edges(const Source& src, const Xform& x) : m_src(src), m_x(x) {
-        if constexpr (helpers::has_scale_steps<Source>::value) m_src.scale_steps(m_x.max_scale());
+        if constexpr (helpers::has_scale_steps_v<Source>) m_src.scale_steps(m_x.max_scale());
     }
     /// @brief The pixels the transformed bounds' corners span.
-    /// @param out receives the result
+    /// @param out_bounds receives the result
     /// @return false when the transformed shape covers no pixels
-    bool bounds(srect16* out) const {
+    bool bounds(srect16* out_bounds) const {
         srect16 b;
         if (!m_src.bounds(&b)) return false;
         b = b.normalize();
@@ -2501,7 +2546,7 @@ class transformed_edges final {
             return int16_t(v < -32768 ? -32768 : (v > 32767 ? 32767 : v));
         };
         // x2/y2 are corners: the last pixel is the one before, unless it's fractional
-        *out = srect16(px(x1), px(y1), px(x2 - 1), px(y2 - 1));
+        *out_bounds = srect16(px(x1), px(y1), px(x2 - 1), px(y2 - 1));
         return true;
     }
     /// @brief The source's estimate stretched by the transform, when it has one.
@@ -2537,7 +2582,7 @@ class transformed_source_ref final {
    public:
     explicit transformed_source_ref(const Source& s) : m_s(s) {}
     const Source& source() const { return m_s; }
-    bool bounds(srect16* out) const { return m_s.bounds(out); }
+    bool bounds(srect16* out_bounds) const { return m_s.bounds(out_bounds); }
     template <typename S = Source, typename = enable_if_t<has_cells_estimate_v<S>>>
     uint32_t cells_estimate() const {
         return m_s.cells_estimate();
@@ -2563,7 +2608,7 @@ GFX_FORCE_INLINE const Source& raster_plain(const transformed_source_ref<Source>
 // with no transform
 template <typename Destination, typename Source, typename Paint, typename Clip>
 gfx_result raster_draw_plain(Destination& destination, const Source& source, Paint paint, fill_rule rule, draw_cache* cache, const Clip& clip) {
-    if constexpr (is_shape_clip<Clip>::value) {
+    if constexpr (is_shape_clip_v<Clip>) {
         span_renderer_t<Destination, Paint> rn(destination, paint, clip.rect_ptr(), identity_matrix(), cache);
         if (!rn.visible()) return gfx_result::success;
         return rasterize_clipped(source, rule, clip.shape, clip.rule, rn.clip(), cache, rn);
@@ -2578,36 +2623,36 @@ gfx_result raster_draw_plain(Destination& destination, const Source& source, Pai
 // drawn shape only: a clip rect or clip shape stays in destination
 // coordinates (place a clip shape with transform()).
 template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip>
-gfx_result rasterize_xf(Destination& destination, const Source& source, Paint paint, fill_rule rule, const Transform& m, draw_cache* cache, const Clip& clip) {
-    const auto x = make_raster_xform(m);
+gfx_result rasterize_xf(Destination& destination, const Source& source, Paint paint, fill_rule rule, const Transform& xform, draw_cache* cache, const Clip& clip) {
+    const auto x = make_raster_xform(xform);
     if (x.is_identity()) return raster_draw_plain(destination, raster_plain(source), paint, rule, cache, clip);
-    if constexpr (is_shape_clip<Clip>::value) {
-        span_renderer_t<Destination, Paint> rn(destination, paint, clip.rect_ptr(), m, cache);
+    if constexpr (is_shape_clip_v<Clip>) {
+        span_renderer_t<Destination, Paint> rn(destination, paint, clip.rect_ptr(), xform, cache);
         if (!rn.visible()) return gfx_result::success;
         return rasterize_clipped(transformed_edges<Source, decltype(x)>(source, x), rule, clip.shape, clip.rule, rn.clip(), cache, rn);
     } else {
-        span_renderer_t<Destination, Paint> rn(destination, paint, clip_rect(clip), m, cache);
+        span_renderer_t<Destination, Paint> rn(destination, paint, clip_rect(clip), xform, cache);
         if (!rn.visible()) return gfx_result::success;
         return rasterize(transformed_edges<Source, decltype(x)>(source, x), rule, rn.clip(), cache, rn);
     }
 }
 // The one entry point of every anti-aliased draw: rasterizes source (an edge
-// source) with paint (a pixel or a paint) under rule, through m
+// source) with paint (a pixel or a paint) under rule, through xform
 // (identity_matrix: no transform, decided at compile time; a matrix or a
 // matrixr) and clip (no_clip, an srect16 or a shape_clip). Under a transform
 // a source with scale_steps is copied, so its curves can be cut finer for the
 // stretch; others are referenced.
 template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip>
-gfx_result raster_draw(Destination& destination, const Source& source, Paint paint, fill_rule rule, const Transform& m, draw_cache* cache, const Clip& clip) {
+gfx_result raster_draw(Destination& destination, const Source& source, Paint paint, fill_rule rule, const Transform& xform, draw_cache* cache, const Clip& clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     static_assert(is_draw_clip_v<Clip>, "clip must be an srect16 or a clip shape from clip_to()");
-    if constexpr (is_same<Transform, identity_matrix>::value) {
-        (void)m;
+    if constexpr (is_same_v<Transform, identity_matrix>) {
+        (void)xform;
         return raster_draw_plain(destination, source, paint, rule, cache, clip);
-    } else if constexpr (has_scale_steps<Source>::value) {
-        return rasterize_xf(destination, source, paint, rule, m, cache, clip);
+    } else if constexpr (has_scale_steps_v<Source>) {
+        return rasterize_xf(destination, source, paint, rule, xform, cache, clip);
     } else {
-        return rasterize_xf(destination, transformed_source_ref<Source>(source), paint, rule, m, cache, clip);
+        return rasterize_xf(destination, transformed_source_ref<Source>(source), paint, rule, xform, cache, clip);
     }
 }
 }  // namespace helpers
@@ -2656,29 +2701,29 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destin
 /// @param source the edge source
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const Source& source,
-                                                                                                     Paint paint, fill_rule rule, const Transform& m, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
-    return helpers::raster_draw(destination, source, paint, rule, m, helpers::draw_scratch(scratch), clip);
+                                                                                                     Paint paint, fill_rule rule, const Transform& xform, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::raster_draw(destination, source, paint, rule, xform, helpers::draw_scratch(scratch), clip);
 }
 /// @brief rasterize() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
 /// @param source the edge source
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> rasterize(Destination& destination, const Source& source,
-                                                                                                     Paint paint, fill_rule rule, const Transform& m,
+                                                                                                     Paint paint, fill_rule rule, const Transform& xform,
                                                                                                      draw_cache& cache, const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, source, paint, rule, m, &cache, clip);
+    return helpers::raster_draw(destination, source, paint, rule, xform, &cache, clip);
 }
 
 /// @brief Fills the polygon through a path's points, anti-aliased. Points
@@ -2716,31 +2761,31 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(D
 /// @param path the points; the last connects back to the first
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, const coord_path& path,
-                                                                                                          Paint paint, fill_rule rule, const Transform& m,
+                                                                                                          Paint paint, fill_rule rule, const Transform& xform,
                                                                                                           const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
-    return helpers::raster_draw(destination, helpers::polygon_edges(path), paint, rule, m, helpers::draw_scratch(scratch), clip);
+    return helpers::raster_draw(destination, helpers::polygon_edges(path), paint, rule, xform, helpers::draw_scratch(scratch), clip);
 }
 /// @brief filled_polygon() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
 /// @param path the points; the last connects back to the first
 /// @param paint a color in any pixel type, or a paint
 /// @param rule how overlapping and self-intersecting areas are decided
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_polygon(Destination& destination, const coord_path& path,
-                                                                                                          Paint paint, fill_rule rule, const Transform& m,
+                                                                                                          Paint paint, fill_rule rule, const Transform& xform,
                                                                                                           draw_cache& cache,
                                                                                                           const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, helpers::polygon_edges(path), paint, rule, m, &cache, clip);
+    return helpers::raster_draw(destination, helpers::polygon_edges(path), paint, rule, xform, &cache, clip);
 }
 
 }  // namespace draw
@@ -2798,53 +2843,53 @@ shape_clip<helpers::polygon_edges> clip_to(const basic_path<PointT, Space>& path
     return clip_to(coord_path(path), rule, rect);
 }
 /// @brief An edge source through a transform:
-/// the shape's edges moved by m (mapped as the rasterizer asks; nothing
+/// the shape's edges moved by xform (mapped as the rasterizer asks; nothing
 /// stored). Use it to position a clip shape with its own matrix, since a
 /// draw's matrix moves only the drawn shape. Generators add chords for how
-/// far m stretches them.
+/// far xform stretches them.
 /// @param shape the edge source (copied in; a polygon's points are not)
-/// @param m the transform: matrix::identity returns shape itself
+/// @param xform the transform: matrix::identity returns shape itself
 /// @return the shape itself
 template <typename Shape, typename = helpers::enable_if_t<!helpers::is_path_v<Shape>>>
-Shape transform(const Shape& shape, identity_matrix m) {
-    (void)m;
+Shape transform(const Shape& shape, identity_matrix xform) {
+    (void)xform;
     return shape;
 }
 /// @brief The same, through a 16.16 matrix.
 /// @param shape the edge source (copied in; a polygon's points are not)
-/// @param m the transform
+/// @param xform the transform
 /// @return the same, through a 16.16 matrix
 template <typename Shape, typename = helpers::enable_if_t<!helpers::is_path_v<Shape>>>
-transformed_edges<Shape, helpers::raster_xform> transform(const Shape& shape, const matrix& m) {
-    return transformed_edges<Shape, helpers::raster_xform>(shape, helpers::raster_xform(m));
+transformed_edges<Shape, helpers::raster_xform> transform(const Shape& shape, const matrix& xform) {
+    return transformed_edges<Shape, helpers::raster_xform>(shape, helpers::raster_xform(xform));
 }
 #ifndef GFX_NO_FLOATING_POINT
 /// @brief The same, through a float matrix (each vertex mapped in float).
 /// @param shape the edge source (copied in; a polygon's points are not)
-/// @param m the transform
+/// @param xform the transform
 /// @return the same, through a float matrix (each vertex mapped in float)
 template <typename Shape, typename = helpers::enable_if_t<!helpers::is_path_v<Shape>>>
-transformed_edges<Shape, helpers::raster_xformf> transform(const Shape& shape, const matrixr& m) {
-    return transformed_edges<Shape, helpers::raster_xformf>(shape, helpers::raster_xformf(m));
+transformed_edges<Shape, helpers::raster_xformr> transform(const Shape& shape, const matrixr& xform) {
+    return transformed_edges<Shape, helpers::raster_xformr>(shape, helpers::raster_xformr(xform));
 }
 #endif
 /// @brief The polygon through a path's points (pixel corners), as an edge source
 /// through a transform (matrix::identity: the polygon as it is). The points
 /// must outlive the draw.
 /// @param path the points, of any coordinate type, in RAM or PROGMEM
-/// @param m the transform
+/// @param xform the transform
 /// @return the polygon, transformed
 template <typename Transform>
-auto transform(const coord_path& path, const Transform& m) -> decltype(transform(helpers::polygon_edges(path), m)) {
-    return transform(helpers::polygon_edges(path), m);
+auto transform(const coord_path& path, const Transform& xform) -> decltype(transform(helpers::polygon_edges(path), xform)) {
+    return transform(helpers::polygon_edges(path), xform);
 }
 /// @brief transform() for a path.
 /// @param path the points (they must outlive the draw)
-/// @param m the transform
+/// @param xform the transform
 /// @return the polygon, transformed
 template <typename PointT, memory_space Space, typename Transform>
-auto transform(const basic_path<PointT, Space>& path, const Transform& m) -> decltype(transform(helpers::polygon_edges(coord_path(path)), m)) {
-    return transform(helpers::polygon_edges(coord_path(path)), m);
+auto transform(const basic_path<PointT, Space>& path, const Transform& xform) -> decltype(transform(helpers::polygon_edges(coord_path(path)), xform)) {
+    return transform(helpers::polygon_edges(coord_path(path)), xform);
 }
 
 }  // namespace gfx

@@ -16,6 +16,7 @@ endif()
 
 add_executable(gfx3_test
     src/main.cpp
+    src/test_api.cpp
     src/test_positioning.cpp
     src/test_pixel.cpp
     src/test_bitmap.cpp

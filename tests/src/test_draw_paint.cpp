@@ -177,7 +177,7 @@ TEST(paint_follows_draw_matrix) {
 #ifndef GFX_NO_FLOATING_POINT
     clear(b);
     CHECK(draw::filled_rounded_rectangle(b, srect16(20, 20, 99, 59), linear_gradient(spoint16(20, 0), spoint16(100, 0), st), 0,
-                                         matrixr::create_rotate(3.14159265f, pointf(60, 40))) == gfx_result::success);
+                                         matrixr::create_rotate(3.14159265f, pointr(60, 40))) == gfx_result::success);
     int worst = 0;
     for (int y = 22; y < 58; ++y)
         for (int x = 22; x < 98; ++x) worst = iabs(int(at(a, x, y)) - int(at(b, x, y))) > worst ? iabs(int(at(a, x, y)) - int(at(b, x, y))) : worst;
@@ -253,7 +253,7 @@ TEST(paint_radial_gradient) {
     // the focal form: focal point at (44, 48), fr 0. At the focal point t = 0,
     // on the circle t = 1, and between them t rises along the ray.
     clear(a);
-    const radial_gradient fg(64, 48, 40, 44, 48, 0, st, 2);
+    const radial_gradient fg({64, 48}, 40, {44, 48}, 0, st, 2);
     CHECK(draw::filled_rounded_rectangle(a, srect16(0, 0, W - 1, H - 1), fg, 0) == gfx_result::success);
     save("paint_radial_focal.bmp", a);
     CHECK(at(a, 44, 48) >= 245);
@@ -266,8 +266,8 @@ TEST(paint_radial_gradient) {
     clear(a);
     clear(b);
     const gradient_stop<gray> st2[] = {{0, white}, {1, black}};
-    CHECK(draw::filled_rounded_rectangle(a, srect16(0, 0, W - 1, H - 1), radial_gradient(64, 48, 40, 64, 48, 0, st2, 2), 0) == gfx_result::success);
-    CHECK(draw::filled_rounded_rectangle(b, srect16(0, 0, W - 1, H - 1), radial_gradient(64, 48, 40, 64, 48, fixed16_16::from_raw(1), st2, 2), 0) ==
+    CHECK(draw::filled_rounded_rectangle(a, srect16(0, 0, W - 1, H - 1), radial_gradient({64, 48}, 40, {64, 48}, 0, st2, 2), 0) == gfx_result::success);
+    CHECK(draw::filled_rounded_rectangle(b, srect16(0, 0, W - 1, H - 1), radial_gradient({64, 48}, 40, {64, 48}, fixed16_16::from_raw(1), st2, 2), 0) ==
           gfx_result::success);
     int worst = 0;
     for (int y = 0; y < H; ++y)
@@ -283,7 +283,7 @@ TEST(paint_radial_focal_fast_path) {
     const gradient_stop<gray> st[] = {{0, white}, {1, black}};
     const int offs[][2] = {{0, 0}, {-40, -30}, {60, 0}, {0, -80}, {-90, 10}, {-95, 0}, {96, 10}, {-66, -66}, {50, 50}, {3, -2}};
     for (const auto& o : offs) {
-        const radial_gradient<gray> g(160, 120, 100, 160 + o[0], 120 + o[1], 0, st, 2);
+        const radial_gradient<gray> g({160, 120}, 100, {160 + o[0], 120 + o[1]}, 0, st, 2);
         helpers::radial_eval e;
         e.set(g);
         CHECK(e.fast);
@@ -311,11 +311,11 @@ TEST(paint_radial_focal_fast_path) {
     // the general solver keeps the rest: fr above 0, the focal point near the
     // edge (|A| under 1/16 of r^2) or outside the circle
     helpers::radial_eval e;
-    e.set(radial_gradient<gray>(160, 120, 100, 150, 120, 4, st, 2));
+    e.set(radial_gradient<gray>({160, 120}, 100, {150, 120}, 4, st, 2));
     CHECK(!e.fast);
-    e.set(radial_gradient<gray>(160, 120, 100, 258, 120, 0, st, 2));
+    e.set(radial_gradient<gray>({160, 120}, 100, {258, 120}, 0, st, 2));
     CHECK(!e.fast);
-    e.set(radial_gradient<gray>(160, 120, 100, 300, 120, 0, st, 2));
+    e.set(radial_gradient<gray>({160, 120}, 100, {300, 120}, 0, st, 2));
     CHECK(!e.fast);
 }
 
@@ -357,7 +357,7 @@ TEST(paint_pixel_types_and_palettes) {
     using ega = indexed_pixel<4>;
     ega_palette<rgb_pixel<24>> pal;
     const gradient_stop<ega> est[] = {{0, ega(0)}, {1, ega(15)}};  // black to white
-    const linear_gradient<ega, ega_palette<rgb_pixel<24>>> eg(0, 0, W, 0, est, 2, spread_method::pad, &pal);
+    const linear_gradient<ega, ega_palette<rgb_pixel<24>>> eg({0, 0}, {W, 0}, est, 2, spread_method::pad, &pal);
     a.fill(a.bounds(), rgb16(0, 0, 0));
     CHECK(draw::filled_rounded_rectangle(a, srect16(0, 0, W - 1, 3), eg, 0) == gfx_result::success);
     rgb16 l, r;

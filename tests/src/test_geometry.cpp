@@ -633,7 +633,7 @@ TEST(geometry_arcs_against_exact) {
             int k;
             if (fl) {
                 float of[48];
-                k = helpers::geometry_arcf(float(x0) / 256.f, float(y0) / 256.f, float(rx) / 256.f, float(ry) / 256.f, float(ph) / 256.f, large, sweep, float(x1) / 256.f,
+                k = helpers::geometry_arcr(float(x0) / 256.f, float(y0) / 256.f, float(rx) / 256.f, float(ry) / 256.f, float(ph) / 256.f, large, sweep, float(x1) / 256.f,
                                            float(y1) / 256.f, of);
                 for (int i = 0; i < 6 * (k > 0 ? k : 0); ++i) o[i] = int32_t(of[i] * 256.f + (of[i] < 0 ? -.5f : .5f));
             } else {

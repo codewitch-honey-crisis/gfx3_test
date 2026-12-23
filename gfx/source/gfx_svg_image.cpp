@@ -275,9 +275,9 @@ class tape final : public stream {
     void resume() { (void)m_in->seek((long long)(m_end)); }
     uint32_t position() const { return m_end - (m_filled - m_at); }
     int getch() override { return m_at < m_filled || fill() ? m_buffer[m_at++] : -1; }
-    size_t read(uint8_t* out, size_t size) override {
+    size_t read(uint8_t* out_coverage, size_t size) override {
         size_t n = 0;
-        for (int c; n < size && (c = getch()) >= 0;) out[n++] = uint8_t(c);
+        for (int c; n < size && (c = getch()) >= 0;) out_coverage[n++] = uint8_t(c);
         return n;
     }
     int putch(int) override { return -1; }
@@ -498,7 +498,7 @@ struct svg_image_decoder::run final {
         : d(decoder), sink(out), alloc(*decoder.m_alloc), first(*decoder.m_stream, text_location(1, 1, 0, 0)), now_reading(&first), status(gfx_result::success), source(from::nowhere), p(""), p_end(nullptr), half_unit(false),
           styles(), kept(nullptr), rules(nullptr), last_rule(nullptr), gradients(nullptr), stops(), chars(), pieces(), jumps(), fresh(nullptr), fresh_photo(nullptr), clips(nullptr), clipping(nullptr), clipped(nullptr), clipped_place(), replays(0), e(0), view_width(0), view_height(0),
           side(1), shape(*decoder.m_alloc), fineness(0), placed(), placed_fineness(0), any_placed(false), pen_x(0), pen_y(0), pen_face(nullptr), pen_glyph(0), pen_size(0), spaced(true),
-          space_due(false), linear(0, 0, 0, 0, nullptr, 0), radial(0, 0, 0, nullptr, 0), dash{} {}
+          space_due(false), linear({}, {}, nullptr, 0), radial({}, 0, nullptr, 0), dash{} {}
     run(const run&) = delete;
     run& operator=(const run&) = delete;
     ~run() {
@@ -532,6 +532,12 @@ struct svg_image_decoder::run final {
     // the start of what the markup is on
     bool wrong(gfx_result r = gfx_result::invalid_format) {
         if (status != gfx_result::success) return false;
+        note();
+        return fail(r);
+    }
+    // where that is, for error_location(): the first, when it carries on after them
+    void note() {
+        if (d.m_failed) return;
         text_location at = located(markup().location(), now_reading->base);
         if ((source == from::attribute || source == from::content) && markup().has_content()) {
             for (const char* c = markup().value(); c < p; ++c) {
@@ -547,7 +553,6 @@ struct svg_image_decoder::run final {
         }
         d.m_location = at;
         d.m_failed = true;
-        return fail(r);
     }
     void* remember(size_t size) {
         static_assert(alignof(rule) <= alignof(block) && alignof(gradient) <= alignof(block) && alignof(gradient_stop<rgba>) <= alignof(block) && alignof(clip_path) <= alignof(block), "a block's contents follow it");
@@ -669,7 +674,7 @@ struct svg_image_decoder::run final {
     // ---- numbers ----
 
     // a number, from the character it's on; false and nothing taken but a sign or a point if it isn't one
-    bool digits(number* out) {
+    bool digits(number* out_value) {
         const bool minus = now() == '-';
         if (minus || now() == '+') ++p;
         constexpr uint32_t most = uint32_t(1) << 21;
@@ -706,41 +711,41 @@ struct svg_image_decoder::run final {
                 half_unit = true;
             }
         }
-        *out = minus ? -v : v;
+        *out_value = minus ? -v : v;
         return true;
     }
     // one that nothing can follow but the next, or the end
-    bool plain(number* out) {
+    bool plain(number* out_value) {
         space();
-        return digits(out) && !half_unit;
+        return digits(out_value) && !half_unit;
     }
     // a number and its unit. Physical ones and absolute ones come to pixels
-    bool a_length(length* out) {
+    bool a_length(length* out_length) {
         space();
-        if (!digits(&out->value)) return false;
-        out->in = unit::user;
+        if (!digits(&out_length->value)) return false;
+        out_length->in = unit::user;
         if (half_unit) {
             half_unit = false;
             const uint32_t u = name(true);
-            out->in = u == hash_of("m") ? unit::em : unit::ex;
+            out_length->in = u == hash_of("m") ? unit::em : unit::ex;
             return u == hash_of("m") || u == hash_of("x");
         }
         if (take_if('%')) {
-            out->in = unit::percent;
+            out_length->in = unit::percent;
             return true;
         }
         if (!is_letter(now())) return true;
-        const number v = out->value;
+        const number v = out_length->value;
         const int dots = d.m_dpi;
         switch (name(true)) {
             case hash_of("px"): break;
-            case hash_of("pt"): out->value = limit(v * dots / 72); break;
-            case hash_of("pc"): out->value = limit(v * dots / 6); break;
-            case hash_of("mm"): out->value = limit(v * dots * 5 / 127); break;
-            case hash_of("cm"): out->value = limit(v * dots * 50 / 127); break;
-            case hash_of("q"): out->value = limit(v * dots * 5 / 508); break;
-            case hash_of("in"): out->value = limit(v * dots); break;
-            case hash_of("rem"): out->value = limit(v * 16); break;
+            case hash_of("pt"): out_length->value = limit(v * dots / 72); break;
+            case hash_of("pc"): out_length->value = limit(v * dots / 6); break;
+            case hash_of("mm"): out_length->value = limit(v * dots * 5 / 127); break;
+            case hash_of("cm"): out_length->value = limit(v * dots * 50 / 127); break;
+            case hash_of("q"): out_length->value = limit(v * dots * 5 / 508); break;
+            case hash_of("in"): out_length->value = limit(v * dots); break;
+            case hash_of("rem"): out_length->value = limit(v * 16); break;
             default: return false;
         }
         return true;
@@ -758,23 +763,23 @@ struct svg_image_decoder::run final {
         const uint64_t w = uint64_t(view_width >> 11), h = uint64_t(view_height >> 11);
         return number(math::isqrt((w * w + h * h) / 2)) << 11;
     }
-    bool a_width(int32_t* out) {
+    bool a_width(int32_t* out_values) {
         length l;
         if (!a_length(&l)) return false;
-        *out = to_16(resolve(l, axis::both));
+        *out_values = to_16(resolve(l, axis::both));
         return true;
     }
     // 0 to 1, or a percentage
-    bool fraction(uint8_t* out) {
+    bool fraction(uint8_t* out_coverage) {
         number v;
         if (!plain(&v)) return false;
-        *out = take_if('%') ? to_byte(v * 255 / 100) : to_byte(v * 255);
+        *out_coverage = take_if('%') ? to_byte(v * 255 / 100) : to_byte(v * 255);
         return true;
     }
 
     // ---- colors ----
 
-    outcome a_color(rgba* out) {
+    outcome a_color(rgba* out_color) {
         space();
         if (take_if('#')) {
             uint32_t v = 0;
@@ -787,21 +792,21 @@ struct svg_image_decoder::run final {
             if (n == 3) v = v << 4 | 15u;
             if (n == 6) v = v << 8 | 255u;
             if (n == 3 || n == 4) {
-                *out = rgba(uint8_t((v >> 12 & 15u) * 17u), uint8_t((v >> 8 & 15u) * 17u), uint8_t((v >> 4 & 15u) * 17u), uint8_t((v & 15u) * 17u));
+                *out_color = rgba(uint8_t((v >> 12 & 15u) * 17u), uint8_t((v >> 8 & 15u) * 17u), uint8_t((v >> 4 & 15u) * 17u), uint8_t((v & 15u) * 17u));
                 return outcome::good;
             }
             if (n != 6 && n != 8) return outcome::bad;
-            *out = rgba(uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v));
+            *out_color = rgba(uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v));
             return outcome::good;
         }
-        return color_named(name(true), out);
+        return color_named(name(true), out_color);
     }
-    outcome color_named(uint32_t h, rgba* out) {
+    outcome color_named(uint32_t h, rgba* out_color) {
         if (h == 0) return outcome::bad;
         const bool hsl = h == hash_of("hsl") || h == hash_of("hsla");
-        if ((hsl || h == hash_of("rgb") || h == hash_of("rgba")) && take_if('(')) return color_parts(hsl, out) ? outcome::good : outcome::bad;
+        if ((hsl || h == hash_of("rgb") || h == hash_of("rgba")) && take_if('(')) return color_parts(hsl, out_color) ? outcome::good : outcome::bad;
         if (h == hash_of("transparent")) {
-            *out = rgba(0, 0, 0, 0);
+            *out_color = rgba(0, 0, 0, 0);
             return outcome::good;
         }
         uint32_t lo = 0, hi = sizeof(k_colors) / sizeof(k_colors[0]) / 2;
@@ -811,11 +816,11 @@ struct svg_image_decoder::run final {
         }
         if (lo == sizeof(k_colors) / sizeof(k_colors[0]) / 2 || GFX_TABLE_AT(k_colors, lo * 2) != h) return outcome::unknown;
         const uint32_t v = GFX_TABLE_AT(k_colors, lo * 2 + 1);
-        *out = rgba(uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v), 255);
+        *out_color = rgba(uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v), 255);
         return outcome::good;
     }
     // rgb() and hsl()'s, after the parenthesis
-    bool color_parts(bool hsl, rgba* out) {
+    bool color_parts(bool hsl, rgba* out_color) {
         uint8_t c[4] = {0, 0, 0, 255};
         int32_t hue = 0;
         for (int i = 0;; ++i) {
@@ -846,11 +851,11 @@ struct svg_image_decoder::run final {
             const int32_t b = sector == 3 || sector == 4 ? chroma : sector == 2 || sector == 5 ? x : 0;
             for (int i = 0; i < 3; ++i) c[i] = uint8_t(math::clamp<int32_t>((i == 0 ? r : i == 1 ? g : b) + m, 0, 255));
         }
-        *out = rgba(c[0], c[1], c[2], c[3]);
+        *out_color = rgba(c[0], c[1], c[2], c[3]);
         return true;
     }
     // the id in url(#id), after the parenthesis; 0 for one that isn't in this file
-    bool reference(uint32_t* out) {
+    bool reference(uint32_t* out_values) {
         space();
         const int quote = now() == '"' || now() == '\'' ? take() : 0;
         uint32_t h = 0;
@@ -858,7 +863,7 @@ struct svg_image_decoder::run final {
         for (int c; (c = now()) >= 0 && c != (quote != 0 ? quote : ')'); ++p) {
             if (h != 0) h = hash_add(h, uint8_t(c));
         }
-        *out = h;
+        *out_values = h;
         if (quote != 0) (void)take();
         space();
         return take_if(')');
@@ -1148,7 +1153,7 @@ struct svg_image_decoder::run final {
 
     // ---- attributes ----
 
-    bool a_transform(xform* out) {
+    bool a_transform(xform* out_xform) {
         xform all;
         for (comma(); now() >= 0; comma()) {
             const uint32_t h = name(true);
@@ -1198,7 +1203,7 @@ struct svg_image_decoder::run final {
             ++p;  // (its parenthesis)
             all = m.then(all);
         }
-        *out = all;
+        *out_xform = all;
         return true;
     }
     static number trig(int32_t q15) { return (number(q15) * k_one + (q15 < 0 ? -16383 : 16383)) / 32767; }
@@ -1340,7 +1345,11 @@ struct svg_image_decoder::run final {
             if (node() == ml_node_type::attribute_content) {
                 source = from::attribute;
                 p = markup().value();
-                if (!an_attribute(h)) return wrong();
+                if (!an_attribute(h)) {
+                    // (running out of memory isn't the file's fault)
+                    if (!d.m_lenient || status != gfx_result::success) return wrong();
+                    note();
+                }
                 while (node() == ml_node_type::attribute_content && next()) {
                 }
                 source = from::nowhere;
@@ -1405,10 +1414,10 @@ struct svg_image_decoder::run final {
     }
     fixed24_8 to(number v) const { return fixed24_8::from_raw(raw(v)); }
     // a flag in an arc: they can be run together
-    bool flag(bool* out) {
+    bool flag(bool* out_value) {
         comma();
         const int c = take();
-        *out = c == '1';
+        *out_value = c == '1';
         return c == '0' || c == '1';
     }
     bool path_data() {
@@ -1701,12 +1710,12 @@ struct svg_image_decoder::run final {
             m = matrix::from_raw(term(a), term(b), term(c), term(f), limit32(x), limit32(y));
         }
         if (round) {
-            radial = radial_gradient<rgba>(coordinate(v[0]), coordinate(v[1]), coordinate(v[2]), coordinate(v[3]), coordinate(v[4]), coordinate(v[5]), colors, count, spread);
+            radial = radial_gradient<rgba>({coordinate(v[0]), coordinate(v[1])}, coordinate(v[2]), {coordinate(v[3]), coordinate(v[4])}, coordinate(v[5]), colors, count, spread);
             radial.transform = m;
             radial.opacity = alpha;
             return use(radial);
         }
-        linear = linear_gradient<rgba>(coordinate(v[0]), coordinate(v[1]), coordinate(v[2]), coordinate(v[3]), colors, count, spread);
+        linear = linear_gradient<rgba>({coordinate(v[0]), coordinate(v[1])}, {coordinate(v[2]), coordinate(v[3])}, colors, count, spread);
         linear.transform = m;
         linear.opacity = alpha;
         return use(linear);
@@ -2509,7 +2518,11 @@ struct svg_image_decoder::run final {
                 top().none = true;
                 return true;
             case hash_of("svg"): {
-                if (nested >= 8) return wrong(gfx_result::not_supported);
+                if (nested >= 8) {
+                    if (!d.m_lenient) return wrong(gfx_result::not_supported);
+                    note();
+                    return skip_element();
+                }
                 ++nested;
                 const bool good = a_nested_svg();
                 --nested;

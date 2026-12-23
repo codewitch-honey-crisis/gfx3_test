@@ -56,7 +56,7 @@ class painter2 final {
     struct label {
         const_buffer_stream stream;
         canvas_path path;
-        rectf bounds;
+        rectr bounds;
         int w, h;
         const char* text;
         bool built;

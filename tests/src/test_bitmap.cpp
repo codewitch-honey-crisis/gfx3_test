@@ -14,7 +14,7 @@ static_assert(is_draw_source_v<const_bitmap<gsc_pixel<4>>>);
 static_assert(!is_draw_destination_v<const_bitmap<gsc_pixel<4>>>);
 static_assert(has_fill_v<bitmap<rgb_pixel<24>>>);
 static_assert(has_span_v<bitmap<rgb_pixel<24>>> && has_cspan_v<bitmap<rgb_pixel<24>>>);
-static_assert(!has_span_v<bitmap<gsc_pixel<4>>>);  // no byte-addressable rows
+static_assert(has_span_v<bitmap<gsc_pixel<4>>> && has_cspan_v<const_bitmap<indexed_pixel<3>, ega_palette<rgb_pixel<24>>>>);  // rows of any pixels
 static_assert(!has_span_v<const_bitmap<rgb_pixel<24>>> && has_cspan_v<const_bitmap<rgb_pixel<24>>>);
 // surfaces follow their target
 static_assert(is_draw_source_v<surface<bitmap<rgb_pixel<16>>>> && is_draw_destination_v<surface<bitmap<rgb_pixel<16>>>>);
@@ -141,7 +141,7 @@ TEST(surfaces) {
     CHECK(b.point(point16(6, 3)) == p888::from_logical(0));
     // spans pass through, cut at the surface's edge
     const gfx_span sp = s.span(point16(1, 0));
-    CHECK_EQ(sp.length, 3u * 3u);
+    CHECK_EQ(sp.length, 3u);
     CHECK(sp.data == b.span(point16(3, 3)).data);
     CHECK(!s.span(point16(4, 0)));
     CHECK_EQ(b.buffer().length, b.size_bytes());
@@ -157,7 +157,7 @@ TEST(surfaces) {
     CHECK(b.point(point16(0, 2)) == p888::from_logical(0));
     CHECK(off.point(point16(0, 0)) == p888());       // off the target reads default
     CHECK(off.point(point16(3, 2)) == color<p888>::red);
-    CHECK(off.span(point16(3, 2)).length == 3u * 3u);
+    CHECK(off.span(point16(3, 2)).length == 3u);
     CHECK(!off.span(point16(0, 0)));
     // copying from a surface that hangs off: only the part on the target copies,
     // and it lands where it would have
@@ -175,7 +175,7 @@ TEST(surfaces) {
     CHECK(inner.fill(color<p888>::green) == gfx_result::success);
     CHECK(b.point(point16(3, 4)) == color<p888>::green);
     CHECK(b.point(point16(4, 5)) == color<p888>::green);
-    CHECK(inner.span(point16(0, 0)).length == 2u * 3u);
+    CHECK(inner.span(point16(0, 0)).length == 2u);
 
     // sub-byte target: surfaces just translate, so any depth works
     uint8_t buf[32] = {0};

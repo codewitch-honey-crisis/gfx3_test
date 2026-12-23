@@ -19,23 +19,17 @@
 
 namespace gfx {
 namespace helpers {
-// a RAM bitmap of one alpha channel at 1, 2, 4 or 8 bits: its rows are read
-// as packed coverage, through cbuffer() and bit_offset()
-template <typename T, typename = void>
-struct icon_has_bits {
-    static constexpr bool value = false;
-};
-template <typename T>
-struct icon_has_bits<T, void_t<decltype(declval_helper<const T&>().cbuffer()), decltype(declval_helper<const T&>().bit_offset(point16()))>> {
-    static constexpr bool value = true;
-};
+// a source with one alpha channel of 1, 2, 4 or 8 bits in RAM: its rows are read as
+// packed coverage, through cspan()
 template <typename Source>
 struct icon_packed {
     using P = typename Source::pixel_type;
     static constexpr unsigned bits = unsigned(P::bit_depth);
-    static constexpr bool value = icon_has_bits<Source>::value && P::channels == 1 && P::has_alpha && !P::is_indexed &&
+    static constexpr bool value = has_cspan_v<Source> && P::channels == 1 && P::has_alpha && !P::is_indexed &&
                                   (bits == 1 || bits == 2 || bits == 4 || bits == 8);
 };
+template <typename Source>
+inline constexpr bool icon_packed_v = icon_packed<Source>::value;
 
 // where the icon pixel (u, v) of the turned icon comes from in a w by h
 // source, and how far the source moves for each step right (u + 1)
@@ -59,24 +53,13 @@ GFX_FORCE_INLINE icon_walk icon_locate(rotation rot, int32_t w, int32_t h, int32
 
 // one source pixel's alpha, 0..255 (x, y inside the source)
 template <typename Source>
-GFX_FORCE_INLINE uint8_t icon_alpha8(const Source& src, const uint8_t* bits, int32_t x, int32_t y) {
-    if constexpr (icon_packed<Source>::value) {
+GFX_FORCE_INLINE uint8_t icon_alpha8(const Source& src, int32_t x, int32_t y) {
+    if constexpr (icon_packed_v<Source>) {
         using rd = coverage_reader<icon_packed<Source>::bits>;
-        const index_t bp = src.bit_offset(point16(uint16_t(x), uint16_t(y)));
-        return rd::expand(rd(bits + (bp >> 3), unsigned(bp & 7u)).get());
-    } else {
-        (void)bits;
-        return paint_read(src, x, y).opacity8();
+        const gfx_cspan s = src.cspan(point16(uint16_t(x), uint16_t(y)));
+        if (s.cdata != nullptr) return rd::expand(rd(s.cdata, s.bit_offset).get());
     }
-}
-template <typename Source>
-GFX_FORCE_INLINE const uint8_t* icon_bits(const Source& src) {
-    if constexpr (icon_packed<Source>::value) {
-        return src.cbuffer().cdata;
-    } else {
-        (void)src;
-        return nullptr;
-    }
+    return paint_read(src, x, y).opacity8();
 }
 
 // Calls emit(x, y, n, cov) with 8-bit coverage (inverted already) for the
@@ -86,25 +69,26 @@ GFX_FORCE_INLINE const uint8_t* icon_bits(const Source& src) {
 template <typename Source, typename Emit>
 gfx_result icon_rows(const Source& src, const rect16& sr, spoint16 loc, rotation rot, bool invert, int x1, int y1, int x2, int y2, Emit emit) {
     const int32_t w = int32_t(sr.width()), h = int32_t(sr.height());
-    const uint8_t* const bits = icon_bits(src);
     const uint8_t flip = invert ? 255u : 0u;
     uint8_t cov[GFX_COVERAGE_CHUNK];
     for (int y = y1; y <= y2; ++y) {
         icon_walk wk = icon_locate(rot, w, h, int32_t(x1) - loc.x, int32_t(y) - loc.y);
         wk.sx += sr.x1;
         wk.sy += sr.y1;
-        if constexpr (icon_packed<Source>::value && icon_packed<Source>::bits == 8) {
-            if (!invert && wk.dx == 1 && bits != nullptr) {
-                const index_t bp = src.bit_offset(point16(uint16_t(wk.sx), uint16_t(wk.sy)));
-                const gfx_result r = emit(x1, y, x2 - x1 + 1, bits + (bp >> 3));
-                if (r != gfx_result::success) return r;
-                continue;
+        if constexpr (icon_packed_v<Source> && icon_packed<Source>::bits == 8) {
+            if (!invert && wk.dx == 1) {
+                const gfx_cspan s = src.cspan(point16(uint16_t(wk.sx), uint16_t(wk.sy)));
+                if (s.cdata != nullptr && s.length >= uint32_t(x2 - x1 + 1)) {
+                    const gfx_result r = emit(x1, y, x2 - x1 + 1, s.cdata);
+                    if (r != gfx_result::success) return r;
+                    continue;
+                }
             }
         }
         int x = x1;
         while (x <= x2) {
             const int n = x2 - x + 1 < GFX_COVERAGE_CHUNK ? x2 - x + 1 : GFX_COVERAGE_CHUNK;
-            for (int i = 0; i < n; ++i, wk.sx += wk.dx, wk.sy += wk.dy) cov[i] = uint8_t(icon_alpha8(src, bits, wk.sx, wk.sy) ^ flip);
+            for (int i = 0; i < n; ++i, wk.sx += wk.dx, wk.sy += wk.dy) cov[i] = uint8_t(icon_alpha8(src, wk.sx, wk.sy) ^ flip);
             const gfx_result r = emit(x, y, n, cov);
             if (r != gfx_result::success) return r;
             x += n;
@@ -145,40 +129,40 @@ gfx_result fast_icon_impl(Destination& dst, spoint16 loc, const Source& src, con
     const auto px = wr.color();
     const uint8_t alpha = wr.alpha();
     if constexpr (is_draw_source_v<Destination>) {
-        if constexpr (icon_packed<Source>::value && has_cov_rect<Destination>::value) {
+        if constexpr (icon_packed_v<Source> && has_cov_rect_v<Destination>) {
             // straight from the packed bits to the destination's memory, the whole
             // picture at once
-            const uint8_t* const bits = icon_bits(src);
-            if (bits != nullptr && !invert) {
+            if (!invert) {
                 const int32_t w = int32_t(sr.width()), h = int32_t(sr.height());
                 const icon_walk a = icon_locate(rot, w, h, int32_t(x1) - loc.x, int32_t(y1) - loc.y);
                 if (a.dx == 1) {
-                    const index_t p0 = src.bit_offset(point16(uint16_t(a.sx + sr.x1), uint16_t(a.sy + sr.y1)));
-                    index_t p1 = p0;
-                    if (y2 > y1) {
-                        const icon_walk b = icon_locate(rot, w, h, int32_t(x1) - loc.x, int32_t(y1) + 1 - loc.y);
-                        p1 = src.bit_offset(point16(uint16_t(b.sx + sr.x1), uint16_t(b.sy + sr.y1)));
-                    }
-                    if ((p0 & 7u) == (p1 & 7u) && blend_cov_rect<icon_packed<Source>::bits>(dst, x1, y1, x2 - x1 + 1, y2 - y1 + 1, px, bits + (p0 >> 3), unsigned(p0 & 7u),
-                                                                                           ptrdiff_t(p1 >> 3) - ptrdiff_t(p0 >> 3), alpha))
+                    const icon_walk b = icon_locate(rot, w, h, int32_t(x1) - loc.x, int32_t(y2 > y1 ? y1 + 1 : y1) - loc.y);
+                    const icon_walk c = icon_locate(rot, w, h, int32_t(x1) - loc.x, int32_t(y2) - loc.y);
+                    const gfx_cspan s0 = src.cspan(point16(uint16_t(a.sx + sr.x1), uint16_t(a.sy + sr.y1)));
+                    const gfx_cspan s1 = src.cspan(point16(uint16_t(b.sx + sr.x1), uint16_t(b.sy + sr.y1)));
+                    const gfx_cspan s2 = src.cspan(point16(uint16_t(c.sx + sr.x1), uint16_t(c.sy + sr.y1)));
+                    // (a surface can hang off its target, so every corner has to have memory)
+                    if (s0.cdata != nullptr && s1.cdata != nullptr && s2.cdata != nullptr && s0.length >= uint32_t(x2 - x1 + 1) && s0.bit_offset == s1.bit_offset &&
+                        blend_cov_rect<icon_packed<Source>::bits>(dst, x1, y1, x2 - x1 + 1, y2 - y1 + 1, px, s0.cdata, s0.bit_offset, s1.cdata - s0.cdata, alpha))
                         return gfx_result::success;
                 }
             }
         }
-        if constexpr (icon_packed<Source>::value && icon_packed<Source>::bits < 8) {
+        if constexpr (icon_packed_v<Source> && icon_packed<Source>::bits < 8) {
             // rows read forward (none, mirror_rotate180) blend straight from the
             // packed bits: runs of clear and solid pixels never expand
             const icon_walk w0 = icon_locate(rot, int32_t(sr.width()), int32_t(sr.height()), 0, 0);
-            const uint8_t* const bits = icon_bits(src);
-            if (w0.dx == 1 && bits != nullptr) {
-                for (int y = y1; y <= y2; ++y) {
-                    icon_walk wk = icon_locate(rot, int32_t(sr.width()), int32_t(sr.height()), int32_t(x1) - loc.x, int32_t(y) - loc.y);
-                    const index_t bp = src.bit_offset(point16(uint16_t(wk.sx + sr.x1), uint16_t(wk.sy + sr.y1)));
-                    const gfx_result r =
-                        blend_row_cov<icon_packed<Source>::bits>(dst, x1, y, x2 - x1 + 1, px, bits + (bp >> 3), unsigned(bp & 7u), invert, alpha);
+            if (w0.dx == 1) {
+                int y = y1;
+                for (; y <= y2; ++y) {
+                    const icon_walk wk = icon_locate(rot, int32_t(sr.width()), int32_t(sr.height()), int32_t(x1) - loc.x, int32_t(y) - loc.y);
+                    const gfx_cspan s = src.cspan(point16(uint16_t(wk.sx + sr.x1), uint16_t(wk.sy + sr.y1)));
+                    if (s.cdata == nullptr || s.length < uint32_t(x2 - x1 + 1)) break;
+                    const gfx_result r = blend_row_cov<icon_packed<Source>::bits>(dst, x1, y, x2 - x1 + 1, px, s.cdata, s.bit_offset, invert, alpha);
                     if (r != gfx_result::success) return r;
                 }
-                return gfx_result::success;
+                if (y > y2) return gfx_result::success;
+                y1 = y;  // the rest has no memory to read
             }
         }
         return icon_rows(src, sr, loc, rot, invert, x1, y1, x2, y2,
@@ -215,7 +199,7 @@ struct icon_mask final {
     const Source& source;
     rect16 source_rect;
     coord_point location;
-    const Transform& m;
+    const Transform& xform;
     resample_mode interpolation;
     bool invert;
 };
@@ -230,7 +214,6 @@ class icon_mask_renderer final {
     using inner_t = span_renderer_t<Destination, Paint>;
     inner_t m_inner;
     const Source& m_src;
-    const uint8_t* m_bits;
     paint_mapper m_map;
     int32_t m_x0, m_y0, m_w, m_h;  // the source rectangle
     int32_t m_dx, m_dy;            // a whole-pixel move: read directly
@@ -240,26 +223,26 @@ class icon_mask_renderer final {
     GFX_FORCE_INLINE uint8_t at(int32_t x, int32_t y) const {
         x = x < 0 ? 0 : (x >= m_w ? m_w - 1 : x);
         y = y < 0 ? 0 : (y >= m_h ? m_h - 1 : y);
-        return icon_alpha8(m_src, m_bits, m_x0 + x, m_y0 + y);
+        return icon_alpha8(m_src, m_x0 + x, m_y0 + y);
     }
     // the icon's alpha (inverted already) for n pixels from (x, y)
-    void mask(int x, int y, int n, uint8_t* out) const {
+    void mask(int x, int y, int n, uint8_t* out_coverage) const {
         if (m_shift) {
             const int32_t sy = int32_t(y) + m_dy;
             if (sy < 0 || sy >= m_h) {
-                for (int i = 0; i < n; ++i) out[i] = m_flip;
+                for (int i = 0; i < n; ++i) out_coverage[i] = m_flip;
                 return;
             }
             for (int i = 0; i < n; ++i) {
                 const int32_t sx = int32_t(x + i) + m_dx;
-                out[i] = uint8_t((sx < 0 || sx >= m_w ? 0u : icon_alpha8(m_src, m_bits, m_x0 + sx, m_y0 + sy)) ^ m_flip);
+                out_coverage[i] = uint8_t((sx < 0 || sx >= m_w ? 0u : icon_alpha8(m_src, m_x0 + sx, m_y0 + sy)) ^ m_flip);
             }
             return;
         }
         int32_t u, v;
         m_map.at(x, y, &u, &v);
         if (!m_bilinear) {
-            for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) out[i] = uint8_t(at(u >> 16, v >> 16) ^ m_flip);
+            for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) out_coverage[i] = uint8_t(at(u >> 16, v >> 16) ^ m_flip);
             return;
         }
         for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) {
@@ -269,16 +252,15 @@ class icon_mask_renderer final {
             const uint32_t a00 = at(x0, y0), a10 = fx ? at(x0 + 1, y0) : 0u;
             const uint32_t a01 = fy ? at(x0, y0 + 1) : 0u, a11 = (fx && fy) ? at(x0 + 1, y0 + 1) : 0u;
             const uint32_t top = a00 * (256u - fx) + a10 * fx, bot = a01 * (256u - fx) + a11 * fx;
-            out[i] = uint8_t(((top * (256u - fy) + bot * fy + 32768u) >> 16) ^ m_flip);
+            out_coverage[i] = uint8_t(((top * (256u - fy) + bot * fy + 32768u) >> 16) ^ m_flip);
         }
     }
 
    public:
     template <typename Xf>
     icon_mask_renderer(Destination& dst, const icon_mask<Paint, Source, Transform>& im, const srect16* clip, const Xf&, draw_cache* cache)
-        : m_inner(dst, im.paint, clip, im.m, cache),
+        : m_inner(dst, im.paint, clip, im.xform, cache),
           m_src(im.source),
-          m_bits(icon_bits(im.source)),
           m_map(),
           m_x0(im.source_rect.x1),
           m_y0(im.source_rect.y1),
@@ -291,7 +273,7 @@ class icon_mask_renderer final {
           m_bilinear(false),
           m_valid(false) {
         matrix inv;
-        m_valid = m_w > 0 && m_h > 0 && paint_inverse(matrix::create_translate(im.location.x, im.location.y), im.m, &inv);
+        m_valid = m_w > 0 && m_h > 0 && paint_inverse(matrix::create_translate(im.location.x, im.location.y), im.xform, &inv);
         if (!m_valid) return;
         m_map.set(inv);
         m_shift = m_map.is_translation() && (m_map.e & 0xFFFF) == 0 && (m_map.f & 0xFFFF) == 0;
@@ -342,7 +324,7 @@ struct span_renderer_select<Destination, icon_mask<Paint, Source, Transform>, vo
 
 // The body of draw::icon, with a source rectangle: the internal form text
 // uses to draw one glyph (a window of a glyph cache or atlas) at a time. The
-// paint is in the shape's coordinates, under m, and doesn't move with
+// paint is in the shape's coordinates, under xform, and doesn't move with
 // location, so a gradient or texture spans a whole string drawn glyph by
 // glyph, with no image of the string built first.
 //
@@ -350,19 +332,19 @@ struct span_renderer_select<Destination, icon_mask<Paint, Source, Transform>, vo
 // rasterizes: a color is
 // fast_icon (packed rows straight to the blenders), and a paint renders each
 // row of the icon's alpha as coverage. Anything else draws the icon's
-// rectangle through m (a scale and move whose corners land on whole pixels
+// rectangle through xform (a scale and move whose corners land on whole pixels
 // is drawn untransformed at those bounds, so its edges are exact), with the
 // alpha sampled per pixel.
 template <typename Destination, typename Location, typename Source, typename Paint, typename Transform, typename Clip>
-gfx_result icon_draw(Destination& destination, const Location& location, const Source& source, const rect16& source_rect, const Paint& paint, const Transform& m,
+gfx_result icon_draw(Destination& destination, const Location& location, const Source& source, const rect16& source_rect, const Paint& paint, const Transform& xform,
                      resample_mode interpolation, bool invert, draw_cache* cache, const Clip& clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     static_assert(is_draw_source_v<Source>, "an icon's source must be a draw source (see gfx_target.hpp)");
     static_assert(Source::pixel_type::has_alpha, "an icon's source must have an alpha channel (an alpha map such as alpha_pixel<4>)");
     const rect16 sr = source_rect.normalize().crop(source.bounds());
     if (!sr.intersects(source.bounds())) return gfx_result::success;
-    if constexpr (is_same<Transform, identity_matrix>::value && is_rect_clip_v<Clip> && is_whole_point_v<Location>) {
-        (void)m;
+    if constexpr (is_same_v<Transform, identity_matrix> && is_rect_clip_v<Clip> && is_whole_point_v<Location>) {
+        (void)xform;
         (void)interpolation;
         if constexpr (is_pixel_v<Paint>) {
             (void)cache;
@@ -378,20 +360,22 @@ gfx_result icon_draw(Destination& destination, const Location& location, const S
     } else {
         coord_rect dr;
         if (!copy_landing(location, int32_t(sr.width()), int32_t(sr.height()), &dr)) return gfx_result::success;
-        const icon_mask<Paint, Source, Transform> im{paint, source, sr, location, m, interpolation, invert};
-        if constexpr (!is_same<Transform, identity_matrix>::value) {
+        const icon_mask<Paint, Source, Transform> im{paint, source, sr, location, xform, interpolation, invert};
+        if constexpr (!is_same_v<Transform, identity_matrix>) {
             srect16 snapped;
-            if (copy_snap_bounds(make_raster_xform(m), dr, &snapped)) {
+            if (copy_snap_bounds(make_raster_xform(xform), dr, &snapped)) {
                 return raster_draw(destination, rounded_rectangle_edges(snapped, corner_radii()), im, fill_rule::non_zero, identity_matrix(), cache, clip);
             }
         }
-        return raster_draw(destination, rounded_rectangle_edges(dr, corner_radii()), im, fill_rule::non_zero, m, cache, clip);
+        return raster_draw(destination, rounded_rectangle_edges(dr, corner_radii()), im, fill_rule::non_zero, xform, cache, clip);
     }
 }
 template <typename T>
 struct icon_cache_misplaced {
     static constexpr bool value = false;
 };
+template <typename T>
+inline constexpr bool icon_cache_misplaced_v = icon_cache_misplaced<T>::value;
 }  // namespace helpers
 
 namespace draw {
@@ -411,7 +395,7 @@ namespace draw {
 /// @param clip an optional clipping rectangle
 /// @return the result of the draw
 template <typename Destination, typename Source, typename PixelType, typename Clip = no_clip>
-helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip>>::value, gfx_result> fast_icon(Destination& destination, spoint16 location,
+helpers::enable_if_t<helpers::fast_clip_check_v<Clip, helpers::is_draw_clip_v<Clip>>, gfx_result> fast_icon(Destination& destination, spoint16 location,
                                                                                                              const Source& source, PixelType color,
                                                                                                              rotation rot = rotation::none, bool invert = false,
                                                                                                              const Clip& clip = Clip()) {
@@ -419,18 +403,18 @@ helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip
 }
 
 /// @brief Draws an icon in any paint, anti-aliased: an alpha map whose alpha is
-/// the coverage. The icon's rectangle sits at location and goes through m,
+/// the coverage. The icon's rectangle sits at location and goes through xform,
 /// with its alpha resampled; the paint lies in the shape's coordinates under
-/// m and doesn't move with location, so icons drawn one after another share
+/// xform and doesn't move with location, so icons drawn one after another share
 /// one gradient or texture. matrix::identity with a clip rectangle draws
 /// pixel for pixel with no rasterizing (a color is draw::fast_icon).
 /// @param destination the draw destination
-/// @param location the icon's top left, before m, in any coordinate type (a
+/// @param location the icon's top left, before xform, in any coordinate type (a
 ///   fraction places it between pixels, resampled)
 /// @param source the alpha map: any draw source with an alpha channel
 /// @param paint a color in any pixel type, or a paint
-/// @param m matrix::identity (no cost), a matrix or a matrixr
-/// @param interpolation how the alpha is resampled under m: nearest, or bilinear
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how the alpha is resampled under xform: nearest, or bilinear
 /// (bicubic is bilinear here; automatic is nearest for whole-pixel moves)
 /// @param invert draw where the icon is clear instead (inside its rectangle)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
@@ -438,20 +422,20 @@ helpers::enable_if_t<helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip
 /// @return the result of the draw
 template <typename Location = spoint16, typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_point_v<Location> && is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, const Location& location,
-                                                                                                   const Source& source, const Paint& paint, const Transform& m,
+                                                                                                   const Source& source, const Paint& paint, const Transform& xform,
                                                                                                    resample_mode interpolation = resample_mode::automatic,
                                                                                                    bool invert = false,
                                                                                                    const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
-    return helpers::icon_draw(destination, location, source, source.bounds(), paint, m, interpolation, invert, helpers::draw_scratch(scratch), clip);
+    return helpers::icon_draw(destination, location, source, source.bounds(), paint, xform, interpolation, invert, helpers::draw_scratch(scratch), clip);
 }
 /// @brief icon() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
-/// @param location the icon's top left, before m, in any coordinate type (a
+/// @param location the icon's top left, before xform, in any coordinate type (a
 ///   fraction places it between pixels, resampled)
 /// @param source the alpha map: any draw source with an alpha channel
 /// @param paint a color in any pixel type, or a paint
-/// @param m matrix::identity (no cost), a matrix or a matrixr
-/// @param interpolation how the alpha is resampled under m: nearest, or bilinear
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how the alpha is resampled under xform: nearest, or bilinear
 /// (bicubic is bilinear here; automatic is nearest for whole-pixel moves)
 /// @param invert draw where the icon is clear instead (inside its rectangle)
 /// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
@@ -459,11 +443,11 @@ helpers::enable_if_t<helpers::is_point_v<Location> && is_transform_v<Transform> 
 /// @return the result of the draw
 template <typename Location = spoint16, typename Destination, typename Source, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<helpers::is_point_v<Location> && is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> icon(Destination& destination, const Location& location,
-                                                                                                   const Source& source, const Paint& paint, const Transform& m,
+                                                                                                   const Source& source, const Paint& paint, const Transform& xform,
                                                                                                    resample_mode interpolation,
                                                                                                    bool invert, draw_cache& cache,
                                                                                                    const Clip& clip = Clip()) {
-    return helpers::icon_draw(destination, location, source, source.bounds(), paint, m, interpolation, invert, &cache, clip);
+    return helpers::icon_draw(destination, location, source, source.bounds(), paint, xform, interpolation, invert, &cache, clip);
 }
 /// @brief Draws an icon in any paint, untransformed: draw::icon with matrix::identity.
 /// @param destination the draw destination
@@ -500,13 +484,13 @@ helpers::enable_if_t<helpers::is_point_v<Location> && helpers::is_draw_clip_v<Cl
 // silently where invert goes, so catch it.
 template <typename Destination, typename Source, typename Paint>
 gfx_result icon(Destination&, spoint16, const Source&, const Paint&, draw_cache*) {
-    static_assert(helpers::icon_cache_misplaced<Destination>::value,
+    static_assert(helpers::icon_cache_misplaced_v<Destination>,
                   "draw::icon(destination, location, source, paint, invert, cache, clip): the cache is a reference, and comes after invert");
     return gfx_result::invalid_argument;
 }
 template <typename Destination, typename Source, typename Paint, typename Transform>
 helpers::enable_if_t<is_transform_v<Transform>, gfx_result> icon(Destination&, spoint16, const Source&, const Paint&, const Transform&, resample_mode, draw_cache*) {
-    static_assert(helpers::icon_cache_misplaced<Destination>::value,
+    static_assert(helpers::icon_cache_misplaced_v<Destination>,
                   "draw::icon(destination, location, source, paint, m, interpolation, invert, cache, clip): the cache is a reference, and comes after invert");
     return gfx_result::invalid_argument;
 }

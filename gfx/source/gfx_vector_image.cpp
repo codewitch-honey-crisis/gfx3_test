@@ -184,10 +184,10 @@ class shape_renderer final : public vector_image_sink, private raster_image_sink
     gfx_result block_row(int x, int y, int len, const uint8_t* cov, uint32_t uniform) {
         const image_block& b = *m_block;
         const helpers::icon_walk w = helpers::icon_locate(m_turned, m_size.width, m_size.height, int32_t(x) - m_location.x, int32_t(y) - m_location.y);
-        const uint8_t* s = b.data + ptrdiff_t(w.sy - b.bounds.y1) * ptrdiff_t(b.stride) + ptrdiff_t(w.sx - b.bounds.x1) * ptrdiff_t(b.pixels);
-        const ptrdiff_t step = ptrdiff_t(w.dx) * ptrdiff_t(b.pixels) + ptrdiff_t(w.dy) * ptrdiff_t(b.stride);
-        const unsigned g = b.pixels == image_pixels::gray8 ? 0 : 1;
-        const bool alpha = b.pixels == image_pixels::rgba8888;
+        const uint8_t* s = b.data + ptrdiff_t(w.sy - b.bounds.y1) * ptrdiff_t(b.stride) + ptrdiff_t(w.sx - b.bounds.x1) * ptrdiff_t(b.format);
+        const ptrdiff_t step = ptrdiff_t(w.dx) * ptrdiff_t(b.format) + ptrdiff_t(w.dy) * ptrdiff_t(b.stride);
+        const unsigned g = b.format == pixel_format::gray8 ? 0 : 1;
+        const bool alpha = b.format == pixel_format::rgba8888;
         const uint32_t all = helpers::div255(uint32_t(m_opacity) * uniform);
         while (len > 0) {
             const int n = len < GFX_PAINT_CHUNK ? len : GFX_PAINT_CHUNK;

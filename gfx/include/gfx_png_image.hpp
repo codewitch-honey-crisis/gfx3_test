@@ -34,11 +34,25 @@ class png_image_decoder final : public raster_image_decoder {
     /// @brief Not copyable.
     /// @return nothing
     png_image_decoder& operator=(const png_image_decoder&) = delete;
+    /// @brief Reads the file's headers. Call it before use: until it succeeds, the rest gives nothing.
+    /// @return the result: not_supported for a kind of file it can't read
     [[nodiscard]] gfx_result initialize() override;
+    /// @brief True once initialize() has succeeded.
+    /// @return true once initialize() has succeeded
     bool initialized() const override { return m_size.width != 0; }
+    /// @brief Forgets the file, and frees what was kept of it.
     void deinitialize() override { m_size = size16(0, 0); }
+    /// @brief Its size in pixels.
+    /// @return the size
     size16 dimensions() const override { return m_size; }
-    image_pixels pixels() const override;
+    /// @brief What its pixels are.
+    /// @return what its pixels are
+    pixel_format format() const override;
+    /// @brief Decodes the picture, or a window of it.
+    /// @param reduction how many times to halve it (at most reductions())
+    /// @param window the part that's wanted, in the halved picture
+    /// @param sink receives it
+    /// @return the result
     [[nodiscard]] gfx_result decode(unsigned reduction, const rect16& window, raster_image_sink& sink) const override;
 };
 }  // namespace gfx

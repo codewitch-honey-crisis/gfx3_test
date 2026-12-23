@@ -34,7 +34,7 @@ long total(const uint8_t* a) {
 }
 // The kernel by definition, in integers: three filters 4 * blur samples wide over
 // the shape sampled 4 x 4 to a pixel. The same as a pixel's center sees.
-void reference(uint8_t* out, const rounded_rectangle_edges& shape, int blur) {
+void reference(uint8_t* out_coverage, const rounded_rectangle_edges& shape, int blur) {
     constexpr int S = 4, SW = W * S, SH = H * S;
     static uint32_t a[SW * SH], line[SW + SH];
     static uint8_t mask[SW * SH];
@@ -64,7 +64,7 @@ void reference(uint8_t* out, const rounded_rectangle_edges& shape, int blur) {
     }
     for (int y = 0; y < H; ++y) {
         // the third filter's window [i - n/2 + 1, i + n/2] is centered between samples i and i + 1
-        for (int x = 0; x < W; ++x) out[y * W + x] = uint8_t((a[(y * S + 1) * SW + x * S + 1] + 128u) / 256u);
+        for (int x = 0; x < W; ++x) out_coverage[y * W + x] = uint8_t((a[(y * S + 1) * SW + x * S + 1] + 128u) / 256u);
     }
 }
 // draws shape's shadow alone: cast from far off to the left, so the shape doesn't cover any
@@ -325,6 +325,38 @@ TEST(shadow_paints_and_destinations) {
     CHECK(draw::shadow(e, srect16(-300, -300, 400, 400), k_white, 50, s, cache) == gfx_result::success);
     CHECK(draw::shadow(e, srect16(-32768, -32768, 32767, 32767), k_white, 50, s, cache) == gfx_result::success);
     CHECK(draw::shadow(e, srect16(30000, 30000, 32767, 32767), k_white, 50, shadow_style({0, 0}, 1000, 100)) == gfx_result::success);
+}
+
+// drawn whole, a shadow is what one with nothing on top of it is: the parts that stop at
+// the shape are the same outside it, and there's more inside
+TEST(shadow_whole_and_like_lvgl) {
+    const rounded_rectangle_edges box(srect16(40, 30, 110, 80), 9);
+    const shadow_style style({0, 4}, 8);
+    shadow_style whole = style;
+    whole.edge = shadow_edge::whole;
+    static_draw_cache<4096> cache;
+    clear(g_1);
+    clear(g_2);
+    gray_bmp a(k_dim, g_1), b(k_dim, g_2);
+    CHECK(draw::shadow(a, box, k_white, whole, cache) == gfx_result::success);
+    CHECK(draw::shadow(b, box, k_white, style, cache) == gfx_result::success);
+    bool same = true;
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) same = same && ((x >= 40 && x <= 110 && y >= 30 && y <= 80) || g_1[y * W + x] == g_2[y * W + x]);
+    }
+    CHECK(same);
+    CHECK_EQ(int(g_1[55 * W + 75]), 255);
+    CHECK_EQ(int(g_2[55 * W + 75]), 0);
+    // by way of the mask too, and in a clip shape
+    clear(g_2);
+    CHECK(draw::shadow(b, transform(box, k_plain), k_white, whole, cache) == gfx_result::success);
+    CHECK(most_apart(g_1, g_2) <= 6);
+    const ellipse_edges hole(srect16(50, 35, 100, 75));
+    clear(g_2);
+    CHECK(draw::shadow(b, box, k_white, whole, cache, clip_to(hole)) == gfx_result::success);
+    CHECK(g_2[55 * W + 75] == 255 && g_2[32 * W + 42] == 0);
+    constexpr shadow_style lv = shadow_style::like_lvgl(16, {1, 2}, 3), clear_box = shadow_style::like_lvgl(16, {1, 2}, 3, false);
+    static_assert(lv.blur.raw == 5 * 256 && lv.spread.raw == 3 * 256 && lv.edge == shadow_edge::under && clear_box.edge == shadow_edge::cutout);
 }
 
 TEST(shadow_output_images) {

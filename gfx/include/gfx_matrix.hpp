@@ -204,6 +204,10 @@ struct matrix final {
     /// @param y the y coordinate
     /// @return a translation, in pixels
     static matrix create_translate(scalar x, scalar y) { return matrix(fixed16_16::from_raw(65536), {}, {}, fixed16_16::from_raw(65536), x, y); }
+    /// @brief A translation, in pixels.
+    /// @param offset how far, each way
+    /// @return a translation, in pixels
+    static matrix create_translate(scalar_point offset) { return create_translate(offset.x, offset.y); }
     /// @brief A scale about the origin.
     /// @param xs the horizontal scale
     /// @param ys the vertical scale
@@ -268,6 +272,10 @@ struct matrix final {
     /// @param y the y coordinate
     /// @return this with a translation applied first
     matrix translate(scalar x, scalar y) const { return create_translate(x, y) * *this; }
+    /// @brief This with a translation applied first.
+    /// @param offset how far, each way
+    /// @return this with a translation applied first
+    matrix translate(scalar_point offset) const { return translate(offset.x, offset.y); }
     /// @brief This with a scale applied first.
     /// @param xs the horizontal scale
     /// @param ys the vertical scale
@@ -300,6 +308,9 @@ struct matrix final {
     /// @param x the x coordinate
     /// @param y the y coordinate
     matrix& translate_in_place(scalar x, scalar y) { return *this = translate(x, y); }
+    /// @brief Applies a translation first. @return *this
+    /// @param offset how far, each way
+    matrix& translate_in_place(scalar_point offset) { return translate_in_place(offset.x, offset.y); }
     /// @brief Applies a scale first. @return *this
     /// @param xs the horizontal scale
     /// @param ys the vertical scale
@@ -437,18 +448,18 @@ struct matrixr final {
     /// @brief Maps a point.
     /// @param src the source
     /// @param out_dst receives the mapped point
-    void map_point(const pointf& src, pointf* out_dst) const { map(src.x, src.y, &out_dst->x, &out_dst->y); }
+    void map_point(const pointr& src, pointr* out_dst) const { map(src.x, src.y, &out_dst->x, &out_dst->y); }
     /// @brief Maps size points from src to out_dst (which may be src).
     /// @param src the source
     /// @param out_dst receives the mapped points
     /// @param size the number of points
-    void map_points(const pointf* src, pointf* out_dst, size_t size) const {
+    void map_points(const pointr* src, pointr* out_dst, size_t size) const {
         for (size_t i = 0; i < size; ++i) map_point(src[i], out_dst + i);
     }
     /// @brief The bounding box of the transformed rectangle's four corners.
     /// @param src the source
     /// @param out_dst receives the bounding box of the mapped corners
-    void map_rect(const rectf& src, rectf* out_dst) const {
+    void map_rect(const rectr& src, rectr* out_dst) const {
         const float xs[2] = {src.x1, src.x2}, ys[2] = {src.y1, src.y2};
         float x1 = 0, y1 = 0, x2 = 0, y2 = 0;
         for (int i = 0; i < 4; ++i) {
@@ -459,7 +470,7 @@ struct matrixr final {
             if (i == 0 || y < y1) y1 = y;
             if (i == 0 || y > y2) y2 = y;
         }
-        *out_dst = rectf(x1, y1, x2, y2);
+        *out_dst = rectr(x1, y1, x2, y2);
     }
 
     /// @brief A translation, in pixels.
@@ -467,6 +478,10 @@ struct matrixr final {
     /// @param y the y coordinate
     /// @return a translation, in pixels
     static matrixr create_translate(float x, float y) { return matrixr(1, 0, 0, 1, x, y); }
+    /// @brief A translation, in pixels.
+    /// @param offset how far, each way
+    /// @return a translation, in pixels
+    static matrixr create_translate(pointr offset) { return create_translate(offset.x, offset.y); }
     /// @brief A scale about the origin.
     /// @param xs the horizontal scale
     /// @param ys the vertical scale
@@ -496,14 +511,14 @@ struct matrixr final {
     /// @param angle the angle in radians, clockwise on screen
     /// @param center the point to rotate about
     /// @return a rotation about center, in radians, clockwise on screen
-    static matrixr create_rotate(float angle, pointf center) {
+    static matrixr create_rotate(float angle, pointr center) {
         return create_translate(-center.x, -center.y) * create_rotate(angle) * create_translate(center.x, center.y);
     }
     /// @brief Scales and moves content of the given size to fill bounds (stretching).
     /// @param dimensions the width and height
     /// @param bounds the bounding rectangle
     /// @return the matrix
-    static matrixr create_fit_to(sizef dimensions, const rectf& bounds) {
+    static matrixr create_fit_to(sizer dimensions, const rectr& bounds) {
         const float sx = bounds.width() / dimensions.width, sy = bounds.height() / dimensions.height;
         return create_scale(sx, sy) * create_translate(bounds.x1, bounds.y1);
     }
@@ -512,7 +527,7 @@ struct matrixr final {
     /// @param dimensions the width and height
     /// @param bounds the bounding rectangle
     /// @return the matrix
-    static matrixr create_fit_preserve(sizef dimensions, const rectf& bounds) {
+    static matrixr create_fit_preserve(sizer dimensions, const rectr& bounds) {
         const float dw = bounds.width(), dh = bounds.height();
         const float sx = dw / dimensions.width, sy = dh / dimensions.height;
         const float s = sx < sy ? sx : sy;
@@ -524,6 +539,10 @@ struct matrixr final {
     /// @param y the y coordinate
     /// @return this with a translation applied first
     matrixr translate(float x, float y) const { return create_translate(x, y) * *this; }
+    /// @brief This with a translation applied first.
+    /// @param offset how far, each way
+    /// @return this with a translation applied first
+    matrixr translate(pointr offset) const { return translate(offset.x, offset.y); }
     /// @brief This with a scale applied first.
     /// @param xs the horizontal scale
     /// @param ys the vertical scale
@@ -550,12 +569,15 @@ struct matrixr final {
     /// @param angle the angle in radians, clockwise on screen
     /// @param center the point to rotate about
     /// @return this with a rotation about center applied first
-    matrixr rotate(float angle, pointf center) const { return create_rotate(angle, center) * *this; }
+    matrixr rotate(float angle, pointr center) const { return create_rotate(angle, center) * *this; }
 
     /// @brief Applies a translation first. @return *this
     /// @param x the x coordinate
     /// @param y the y coordinate
     matrixr& translate_in_place(float x, float y) { return *this = translate(x, y); }
+    /// @brief Applies a translation first. @return *this
+    /// @param offset how far, each way
+    matrixr& translate_in_place(pointr offset) { return translate_in_place(offset.x, offset.y); }
     /// @brief Applies a scale first. @return *this
     /// @param xs the horizontal scale
     /// @param ys the vertical scale
@@ -576,7 +598,7 @@ struct matrixr final {
     /// @brief Applies a rotation about center first. @return *this
     /// @param angle the angle in radians, clockwise on screen
     /// @param center the point to rotate about
-    matrixr& rotate_in_place(float angle, pointf center) { return *this = rotate(angle, center); }
+    matrixr& rotate_in_place(float angle, pointr center) { return *this = rotate(angle, center); }
 };
 #endif
 
@@ -584,23 +606,30 @@ struct matrixr final {
 /// and (with floating point) matrixr.
 template <typename T>
 struct is_transform {
+    /// @brief The result.
     static constexpr bool value = false;
 };
+/// @brief identity_matrix is a transform.
 template <>
 struct is_transform<identity_matrix> {
+    /// @brief True.
     static constexpr bool value = true;
 };
+/// @brief matrix is a transform.
 template <>
 struct is_transform<matrix> {
+    /// @brief True.
     static constexpr bool value = true;
 };
 #ifndef GFX_NO_FLOATING_POINT
+/// @brief matrixr is a transform.
 template <>
 struct is_transform<matrixr> {
+    /// @brief True.
     static constexpr bool value = true;
 };
 #endif
-/// @brief is_transform<T>::value.
+/// @brief True for the types draws accept as a transform (see is_transform).
 template <typename T>
 inline constexpr bool is_transform_v = is_transform<helpers::remove_const_t<helpers::remove_reference_t<T>>>::value;
 }  // namespace gfx

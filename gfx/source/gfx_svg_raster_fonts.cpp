@@ -33,11 +33,11 @@ class glyph_mask final : public vector_mask {
     glyph_mask(const glyph_mask&) = delete;
     glyph_mask& operator=(const glyph_mask&) = delete;
     ~glyph_mask() { release(); }
-    gfx_result place(const matrix& m, srect16* out_area) override {
+    gfx_result place(const matrix& xform, srect16* out_area) override {
         const font& f = *m_glyph.from;
         release();
         // how tall it comes out: its size along the way that's down, 24.8
-        const int64_t c = m.c.raw, d = m.d.raw;
+        const int64_t c = xform.c.raw, d = xform.d.raw;
         const int64_t down = int64_t(math::isqrt(uint64_t(c * c + d * d)));
         const int64_t tall = (down * m_glyph.size + 32768) >> 16;
         if (tall < 64) return gfx_result::success;  // (a quarter of a pixel)
@@ -61,21 +61,21 @@ class glyph_mask final : public vector_mask {
         if (m_bits == nullptr) return gfx_result::out_of_memory;
         r = f.render(g, m_size.bounds(), m_bits, m_stride);
         if (r != gfx_result::success) return r;
-        // the picture's pixels to the destination's (in 64 bits: m can be a small scale, and
+        // the picture's pixels to the destination's (in 64 bits: xform can be a small scale, and
         // this a large one)
         const int64_t each = (int64_t(m_glyph.size) << 24) / g.size.raw;  // a pixel of it in the shape's coordinates, 24 fraction bits
         auto term = [&](int32_t t) { return int32_t((int64_t(t) * each + (int64_t(1) << 23)) >> 24); };
         auto pen = [&](int32_t p, int32_t q, int32_t more) { return int32_t((int64_t(p) * m_glyph.x + int64_t(q) * m_glyph.y + 128) >> 8) + more; };
-        const int32_t a = term(m.a.raw), b = term(m.b.raw), cc = term(m.c.raw), dd = term(m.d.raw);
+        const int32_t a = term(xform.a.raw), b = term(xform.b.raw), cc = term(xform.c.raw), dd = term(xform.d.raw);
         const int32_t ox = g.offset.x, oy = g.offset.y, w = m_size.width, h = m_size.height;
-        const int32_t e = int32_t(int64_t(a) * ox + int64_t(cc) * oy) + pen(m.a.raw, m.c.raw, m.e.raw), ff = int32_t(int64_t(b) * ox + int64_t(dd) * oy) + pen(m.b.raw, m.d.raw, m.f.raw);
+        const int32_t e = int32_t(int64_t(a) * ox + int64_t(cc) * oy) + pen(xform.a.raw, xform.c.raw, xform.e.raw), ff = int32_t(int64_t(b) * ox + int64_t(dd) * oy) + pen(xform.b.raw, xform.d.raw, xform.f.raw);
         const int32_t most = w > h ? w : h, slack = 24576 / most;
         const bool upright = math::abs(b) <= slack && math::abs(cc) <= slack;
         m_still = upright && math::abs(a - 65536) <= 2048 && math::abs(dd - 65536) <= 2048;
         if (m_still) {
             // the pen on a whole pixel, as draw::text() has it
-            m_x = ((pen(m.a.raw, m.c.raw, m.e.raw) + 32768) >> 16) + ox;
-            m_y = ((pen(m.b.raw, m.d.raw, m.f.raw) + 32768) >> 16) + oy;
+            m_x = ((pen(xform.a.raw, xform.c.raw, xform.e.raw) + 32768) >> 16) + ox;
+            m_y = ((pen(xform.b.raw, xform.d.raw, xform.f.raw) + 32768) >> 16) + oy;
             *out_area = srect16(helpers::coord_pixel(m_x * 256), helpers::coord_pixel(m_y * 256), helpers::coord_pixel((m_x + w - 1) * 256), helpers::coord_pixel((m_y + h - 1) * 256));
             return gfx_result::success;
         }

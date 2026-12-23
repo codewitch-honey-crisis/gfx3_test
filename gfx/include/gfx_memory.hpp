@@ -124,7 +124,9 @@ class arena_allocator final {
    public:
     /// @brief A saved position, for rewind().
     struct mark final {
+        /// @brief Where the free memory started.
         uint8_t* top;
+        /// @brief The last block given out, which can still grow in place.
         helpers::arena_block last;
     };
     /// @brief Constructs an arena over size bytes at buffer.
@@ -198,7 +200,7 @@ class arena_allocator final {
     /// @return the current position, to return to with rewind()
     mark save() const { return mark{m_top, m_last}; }
     /// @brief Frees everything allocated since m was saved.
-    /// @param m the transform
+    /// @param m the position, from save()
     void rewind(const mark& m) {
         m_top = m.top;
         m_last = m.last;

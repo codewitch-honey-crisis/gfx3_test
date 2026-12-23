@@ -371,7 +371,7 @@ uint32_t ttf_font_decoder::glyph_class(uint32_t at, uint32_t glyph) const {
     return 0;
 }
 // false if the subtable says nothing about the pair, and the next one should be asked
-bool ttf_font_decoder::pair(uint32_t at, uint32_t left, uint32_t right, int32_t* out) const {
+bool ttf_font_decoder::pair(uint32_t at, uint32_t left, uint32_t right, int32_t* out_values) const {
     uint8_t b[16];
     if (!read_at(at, b, 10)) return false;
     const int32_t c = coverage(at + be16(b + 2), left);
@@ -390,7 +390,7 @@ bool ttf_font_decoder::pair(uint32_t at, uint32_t left, uint32_t right, int32_t*
         while (lo < hi) {
             const uint32_t mid = lo + (hi - lo) / 2, p = set + 2 + mid * (record + 2), g = u16(p);
             if (g == right) {
-                *out = int16_t(u16(p + 2 + skip));
+                *out_values = int16_t(u16(p + 2 + skip));
                 return true;
             }
             if (g < right) lo = mid + 1; else hi = mid;
@@ -400,7 +400,7 @@ bool ttf_font_decoder::pair(uint32_t at, uint32_t left, uint32_t right, int32_t*
     if (!read_at(at, b, 16)) return false;
     const uint32_t c1 = glyph_class(at + be16(b + 8), left), c2 = glyph_class(at + be16(b + 10), right);
     if (c1 >= be16(b + 12) || c2 >= be16(b + 14)) return false;
-    *out = int16_t(u16(at + 16 + (c1 * be16(b + 14) + c2) * record + skip));
+    *out_values = int16_t(u16(at + 16 + (c1 * be16(b + 14) + c2) * record + skip));
     return true;
 }
 int32_t ttf_font_decoder::kern(uint32_t left, uint32_t right) const {
@@ -673,20 +673,20 @@ GFX_NOINLINE bool ttf_font_decoder::glyf_simple(uint32_t position, uint32_t end,
 
 // ---- CFF outlines ----
 
-bool ttf_font_decoder::read_index(uint32_t at, cff_index* out, uint32_t* out_end) const {
+bool ttf_font_decoder::read_index(uint32_t at, cff_index* out_index, uint32_t* out_end) const {
     uint8_t b[3];
     if (!read_at(at, b, 2)) return false;
-    *out = cff_index{0, 0, be16(b), 1};
-    if (out->count == 0) {
+    *out_index = cff_index{0, 0, be16(b), 1};
+    if (out_index->count == 0) {
         *out_end = at + 2;
         return true;
     }
     if (!read_at(at, b, 3) || b[2] < 1 || b[2] > 4) return false;
-    out->offset_size = b[2];
-    out->offsets = at + 3;
-    out->data = at + 2 + (uint32_t(out->count) + 1u) * b[2];
+    out_index->offset_size = b[2];
+    out_index->offsets = at + 3;
+    out_index->data = at + 2 + (uint32_t(out_index->count) + 1u) * b[2];
     uint32_t last, size;
-    if (!object(*out, out->count - 1u, &last, &size)) return false;
+    if (!object(*out_index, out_index->count - 1u, &last, &size)) return false;
     *out_end = last + size;
     return true;
 }
@@ -707,7 +707,7 @@ bool ttf_font_decoder::object(const cff_index& index, uint32_t i, uint32_t* out_
 }
 // a DICT entry's operands (whole numbers: reals read as 0). in_out_count takes
 // the most to read, and receives how many there were
-bool ttf_font_decoder::dict(uint32_t offset, uint32_t size, uint16_t key, int32_t* out, int* in_out_count) const {
+bool ttf_font_decoder::dict(uint32_t offset, uint32_t size, uint16_t key, int32_t* out_values, int* in_out_count) const {
     glyf_cursor c(this, offset, offset + size);
     const int most = *in_out_count;
     int32_t values[4] = {};
@@ -718,7 +718,7 @@ bool ttf_font_decoder::dict(uint32_t offset, uint32_t size, uint16_t key, int32_
             const uint16_t op = b == 12 ? uint16_t(0x0C00u | c.u8()) : b;
             if (op == key) {
                 *in_out_count = n < most ? n : most;
-                for (int i = 0; i < *in_out_count; ++i) out[i] = values[i];
+                for (int i = 0; i < *in_out_count; ++i) out_values[i] = values[i];
                 return !c.failed;
             }
             n = 0;
@@ -744,8 +744,8 @@ bool ttf_font_decoder::dict(uint32_t offset, uint32_t size, uint16_t key, int32_
     return false;
 }
 // the local subroutines of a DICT's Private DICT
-void ttf_font_decoder::private_subrs(uint32_t offset, uint32_t size, cff_index* out) const {
-    *out = cff_index();
+void ttf_font_decoder::private_subrs(uint32_t offset, uint32_t size, cff_index* out_index) const {
+    *out_index = cff_index();
     int32_t v[2] = {};
     int n = 2;
     if (!dict(offset, size, 18, v, &n) || n != 2 || v[0] <= 0 || v[1] <= 0) return;
@@ -754,7 +754,7 @@ void ttf_font_decoder::private_subrs(uint32_t offset, uint32_t size, cff_index* 
     n = 1;
     uint32_t end;
     if (!dict(at, uint32_t(v[0]), 19, &subrs, &n) || n != 1 || subrs <= 0) return;
-    if (!read_index(at + uint32_t(subrs), out, &end)) *out = cff_index();
+    if (!read_index(at + uint32_t(subrs), out_index, &end)) *out_index = cff_index();
 }
 gfx_result ttf_font_decoder::open_cff(const table& t) {
     m_cff_base = t.offset;

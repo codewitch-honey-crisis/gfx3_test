@@ -66,28 +66,28 @@ struct palette final {
     constexpr palette() : m_colors() {}
     /// @brief Gets the color for an index.
     /// @param pixel the index
-    /// @param mapped_pixel receives the color
+    /// @param out_mapped_pixel receives the color
     /// @return gfx_result::success, or an error
-    gfx_result map(pixel_type pixel, mapped_pixel_type* mapped_pixel) const {
-        if (mapped_pixel == nullptr) return gfx_result::invalid_argument;
-        *mapped_pixel = m_colors[size_t(pixel.template channel<channel_name::index>())];
+    constexpr gfx_result map(pixel_type pixel, mapped_pixel_type* out_mapped_pixel) const {
+        if (out_mapped_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_mapped_pixel = m_colors[size_t(pixel.template channel<channel_name::index>())];
         return gfx_result::success;
     }
     /// @brief Sets the color for an index.
     /// @param pixel the index
     /// @param mapped_pixel the new color
     /// @return gfx_result::success, or an error
-    gfx_result map(pixel_type pixel, mapped_pixel_type mapped_pixel) {
+    constexpr gfx_result map(pixel_type pixel, mapped_pixel_type mapped_pixel) {
         m_colors[size_t(pixel.template channel<channel_name::index>())] = mapped_pixel;
         return gfx_result::success;
     }
     /// @brief Finds the index whose color is closest to a color.
     /// @param mapped_pixel the color to match
-    /// @param pixel receives the index
+    /// @param out_pixel receives the index
     /// @return gfx_result::success, or an error
-    gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* pixel) const {
-        if (pixel == nullptr) return gfx_result::invalid_argument;
-        *pixel = helpers::index_pixel<pixel_type>(helpers::nearest_index(size, mapped_pixel, [this](size_t i) { return m_colors[i]; }));
+    constexpr gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* out_pixel) const {
+        if (out_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_pixel = helpers::index_pixel<pixel_type>(helpers::nearest_index(size, mapped_pixel, [this](size_t i) { return m_colors[i]; }));
         return gfx_result::success;
     }
 };
@@ -134,20 +134,20 @@ struct const_palette final {
     const_palette(progmem_address colors) : m_colors(helpers::memory_pointer_from<Space, mapped_pixel_type>(colors)) {}
     /// @brief Gets the color for an index.
     /// @param pixel the index
-    /// @param mapped_pixel receives the mapped pixel
+    /// @param out_mapped_pixel receives the color
     /// @return gfx_result::success, or an error
-    gfx_result map(pixel_type pixel, mapped_pixel_type* mapped_pixel) const {
-        if (mapped_pixel == nullptr) return gfx_result::invalid_argument;
-        *mapped_pixel = helpers::memory_at<mapped_pixel_type>(m_colors, index_t(pixel.template channel<channel_name::index>()));
+    GFX_TABLE_CONSTEXPR gfx_result map(pixel_type pixel, mapped_pixel_type* out_mapped_pixel) const {
+        if (out_mapped_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_mapped_pixel = helpers::memory_at<mapped_pixel_type>(m_colors, index_t(pixel.template channel<channel_name::index>()));
         return gfx_result::success;
     }
     /// @brief Finds the index whose color is closest to a color.
-    /// @param mapped_pixel receives the mapped pixel
-    /// @param pixel receives the index of the nearest entry
+    /// @param mapped_pixel the color to match
+    /// @param out_pixel receives the index of the nearest entry
     /// @return gfx_result::success, or an error
-    gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* pixel) const {
-        if (pixel == nullptr) return gfx_result::invalid_argument;
-        *pixel = helpers::index_pixel<pixel_type>(
+    GFX_TABLE_CONSTEXPR gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* out_pixel) const {
+        if (out_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_pixel = helpers::index_pixel<pixel_type>(
             helpers::nearest_index(size, mapped_pixel, [this](size_t i) { return helpers::memory_at<mapped_pixel_type>(m_colors, index_t(i)); }));
         return gfx_result::success;
     }
@@ -204,20 +204,20 @@ struct cga_palette final {
 
     /// @brief Gets the color for an index.
     /// @param pixel the index
-    /// @param mapped_pixel receives the mapped pixel
+    /// @param out_mapped_pixel receives the color
     /// @return gfx_result::success, or an error
-    gfx_result map(pixel_type pixel, mapped_pixel_type* mapped_pixel) const {
-        if (mapped_pixel == nullptr) return gfx_result::invalid_argument;
-        *mapped_pixel = entry(pixel.template channel<channel_name::index>());
+    GFX_TABLE_CONSTEXPR gfx_result map(pixel_type pixel, mapped_pixel_type* out_mapped_pixel) const {
+        if (out_mapped_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_mapped_pixel = entry(pixel.template channel<channel_name::index>());
         return gfx_result::success;
     }
     /// @brief Finds the index whose color is closest to a color.
-    /// @param mapped_pixel receives the mapped pixel
-    /// @param pixel receives the index of the nearest entry
+    /// @param mapped_pixel the color to match
+    /// @param out_pixel receives the index of the nearest entry
     /// @return gfx_result::success, or an error
-    gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* pixel) const {
-        if (pixel == nullptr) return gfx_result::invalid_argument;
-        *pixel = helpers::index_pixel<pixel_type>(helpers::nearest_index(size, mapped_pixel, [](size_t i) { return entry(int(i)); }));
+    GFX_TABLE_CONSTEXPR gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* out_pixel) const {
+        if (out_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_pixel = helpers::index_pixel<pixel_type>(helpers::nearest_index(size, mapped_pixel, [](size_t i) { return entry(int(i)); }));
         return gfx_result::success;
     }
 
@@ -256,20 +256,20 @@ struct ega_palette final {
 
     /// @brief Gets the color for an index.
     /// @param pixel the index
-    /// @param mapped_pixel receives the mapped pixel
+    /// @param out_mapped_pixel receives the color
     /// @return gfx_result::success, or an error
-    gfx_result map(pixel_type pixel, mapped_pixel_type* mapped_pixel) const {
-        if (mapped_pixel == nullptr) return gfx_result::invalid_argument;
-        *mapped_pixel = entry(pixel.template channel<channel_name::index>());
+    GFX_TABLE_CONSTEXPR gfx_result map(pixel_type pixel, mapped_pixel_type* out_mapped_pixel) const {
+        if (out_mapped_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_mapped_pixel = entry(pixel.template channel<channel_name::index>());
         return gfx_result::success;
     }
     /// @brief Finds the index whose color is closest to a color.
-    /// @param mapped_pixel receives the mapped pixel
-    /// @param pixel receives the index of the nearest entry
+    /// @param mapped_pixel the color to match
+    /// @param out_pixel receives the index of the nearest entry
     /// @return gfx_result::success, or an error
-    gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* pixel) const {
-        if (pixel == nullptr) return gfx_result::invalid_argument;
-        *pixel = helpers::index_pixel<pixel_type>(helpers::nearest_index(size, mapped_pixel, [](size_t i) { return entry(int(i)); }));
+    GFX_TABLE_CONSTEXPR gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* out_pixel) const {
+        if (out_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_pixel = helpers::index_pixel<pixel_type>(helpers::nearest_index(size, mapped_pixel, [](size_t i) { return entry(int(i)); }));
         return gfx_result::success;
     }
     /// @brief Black.
@@ -338,20 +338,20 @@ struct gsc_palette final {
     static constexpr pixel_type white = pixel_type(typename pixel_type::int_type(size - 1));
     /// @brief Gets the gray level for an index (the same value).
     /// @param pixel the index
-    /// @param mapped_pixel receives the mapped pixel
+    /// @param out_mapped_pixel receives the color
     /// @return gfx_result::success, or an error
-    gfx_result map(pixel_type pixel, mapped_pixel_type* mapped_pixel) const {
-        if (mapped_pixel == nullptr) return gfx_result::invalid_argument;
-        *mapped_pixel = mapped_pixel_type::from_logical(pixel.logical_value());
+    constexpr gfx_result map(pixel_type pixel, mapped_pixel_type* out_mapped_pixel) const {
+        if (out_mapped_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_mapped_pixel = mapped_pixel_type::from_logical(pixel.logical_value());
         return gfx_result::success;
     }
     /// @brief Gets the index for a gray level (the same value).
-    /// @param mapped_pixel receives the mapped pixel
-    /// @param pixel receives the index of the nearest entry
+    /// @param mapped_pixel the color to match
+    /// @param out_pixel receives the index of the nearest entry
     /// @return gfx_result::success, or an error
-    gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* pixel) const {
-        if (pixel == nullptr) return gfx_result::invalid_argument;
-        *pixel = pixel_type::from_logical(mapped_pixel.logical_value());
+    constexpr gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* out_pixel) const {
+        if (out_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_pixel = pixel_type::from_logical(mapped_pixel.logical_value());
         return gfx_result::success;
     }
 };
@@ -371,25 +371,36 @@ struct palette_none final {
     static constexpr size_t size = 0;
     /// @brief Returns the pixel unchanged.
     /// @param pixel the index
-    /// @param mapped_pixel receives the mapped pixel
+    /// @param out_mapped_pixel receives the color
     /// @return the pixel unchanged
-    gfx_result map(pixel_type pixel, mapped_pixel_type* mapped_pixel) const {
-        if (mapped_pixel == nullptr) return gfx_result::invalid_argument;
-        *mapped_pixel = pixel;
+    constexpr gfx_result map(pixel_type pixel, mapped_pixel_type* out_mapped_pixel) const {
+        if (out_mapped_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_mapped_pixel = pixel;
         return gfx_result::success;
     }
     /// @brief Returns the pixel unchanged.
-    /// @param mapped_pixel receives the mapped pixel
-    /// @param pixel receives the index of the nearest entry
+    /// @param mapped_pixel the color to match
+    /// @param out_pixel receives the index of the nearest entry
     /// @return the pixel unchanged
-    gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* pixel) const {
-        if (pixel == nullptr) return gfx_result::invalid_argument;
-        *pixel = mapped_pixel;
+    constexpr gfx_result nearest(mapped_pixel_type mapped_pixel, pixel_type* out_pixel) const {
+        if (out_pixel == nullptr) return gfx_result::invalid_argument;
+        *out_pixel = mapped_pixel;
         return gfx_result::success;
     }
 };
 
 namespace helpers {
+// true for a palette: what has the colors an index maps to
+template <typename T, typename = void>
+struct is_palette {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct is_palette<T, enable_if_t<(sizeof(typename T::mapped_pixel_type) != 0)>> {
+    static constexpr bool value = true;
+};
+template <typename T>
+inline constexpr bool is_palette_v = is_palette<T>::value;
 // a palette's color at an index, for index_iterator
 template <typename Palette>
 struct palette_entry_fn final {
@@ -422,23 +433,23 @@ range<index_iterator<helpers::palette_entry_fn<Palette>>> palette_entries(const 
 /// target's palette when the target is indexed.
 /// @param target the source of the pixel (for its palette)
 /// @param pixel the pixel, in target's pixel type
-/// @param result receives the converted pixel
+/// @param out_pixel receives the converted pixel
 /// @param background optional: composite over this using the pixel's alpha
 /// @return no_palette if the target is indexed but has no palette
 template <typename Target, typename PixelType>
-gfx_result convert_palette_to(const Target& target, typename Target::pixel_type pixel, PixelType* result, const PixelType* background = nullptr) {
+constexpr gfx_result convert_palette_to(const Target& target, typename Target::pixel_type pixel, PixelType* out_pixel, const PixelType* background = nullptr) {
     static_assert(!PixelType::is_indexed, "The result type must not be indexed");
-    if (result == nullptr) return gfx_result::invalid_argument;
+    if (out_pixel == nullptr) return gfx_result::invalid_argument;
     if constexpr (Target::pixel_type::is_indexed) {
         const auto* pal = target.palette();
         if (pal == nullptr) return gfx_result::no_palette;
         typename Target::palette_type::mapped_pixel_type mapped;
         const gfx_result r = pal->map(pixel, &mapped);
         if (r != gfx_result::success) return r;
-        return convert(mapped, result, background);
+        return convert(mapped, out_pixel, background);
     } else {
         (void)target;
-        return convert(pixel, result, background);
+        return convert(pixel, out_pixel, background);
     }
 }
 
@@ -446,22 +457,22 @@ gfx_result convert_palette_to(const Target& target, typename Target::pixel_type 
 /// palette entry when the target is indexed.
 /// @param target the destination of the pixel (for its palette)
 /// @param pixel the pixel to convert
-/// @param result receives the pixel in target's type
+/// @param out_pixel receives the pixel in target's type
 /// @param background optional: composite over this (in target's type) using the pixel's alpha
 /// @return no_palette if the target is indexed but has no palette
 template <typename Target, typename PixelType>
-gfx_result convert_palette_from(const Target& target, PixelType pixel, typename Target::pixel_type* result, const typename Target::pixel_type* background = nullptr) {
-    if (result == nullptr) return gfx_result::invalid_argument;
+constexpr gfx_result convert_palette_from(const Target& target, PixelType pixel, typename Target::pixel_type* out_pixel, const typename Target::pixel_type* background = nullptr) {
+    if (out_pixel == nullptr) return gfx_result::invalid_argument;
     if constexpr (Target::pixel_type::is_indexed) {
         const auto* pal = target.palette();
         if (pal == nullptr) return gfx_result::no_palette;
         using mapped_t = typename Target::palette_type::mapped_pixel_type;
         mapped_t mapped;
-        gfx_result r;
+        gfx_result r = gfx_result::success;
         if constexpr (PixelType::is_indexed) {
             static_assert(helpers::is_same_v<PixelType, typename Target::pixel_type>, "An indexed source must use the target's index type");
             if (background == nullptr) {
-                *result = pixel;
+                *out_pixel = pixel;
                 return gfx_result::success;
             }
             r = pal->map(pixel, &mapped);
@@ -476,11 +487,11 @@ gfx_result convert_palette_from(const Target& target, PixelType pixel, typename 
             if (r != gfx_result::success) return r;
             if constexpr (!PixelType::is_indexed) mapped = convert<mapped_t>(pixel, bg);
         }
-        return pal->nearest(mapped, result);
+        return pal->nearest(mapped, out_pixel);
     } else {
         static_assert(!PixelType::is_indexed, "Use convert_palette when the source is indexed");
         (void)target;
-        return convert(pixel, result, background);
+        return convert(pixel, out_pixel, background);
     }
 }
 
@@ -489,32 +500,55 @@ gfx_result convert_palette_from(const Target& target, PixelType pixel, typename 
 /// @param destination the target the pixel is going to
 /// @param source the target the pixel came from
 /// @param pixel the pixel, in source's pixel type
-/// @param result receives the pixel in destination's pixel type
+/// @param out_pixel receives the pixel in destination's pixel type
 /// @param background optional: composite over this (in destination's type)
 /// @return gfx_result::success, or an error
 template <typename Destination, typename Source>
-gfx_result convert_palette(const Destination& destination, const Source& source, typename Source::pixel_type pixel, typename Destination::pixel_type* result,
+constexpr gfx_result convert_palette(const Destination& destination, const Source& source, typename Source::pixel_type pixel, typename Destination::pixel_type* out_pixel,
                            const typename Destination::pixel_type* background = nullptr) {
     using spx = typename Source::pixel_type;
     using dpx = typename Destination::pixel_type;
     if constexpr (!spx::is_indexed && !dpx::is_indexed) {
         (void)destination;
         (void)source;
-        if (result == nullptr) return gfx_result::invalid_argument;
-        return convert(pixel, result, background);
+        if (out_pixel == nullptr) return gfx_result::invalid_argument;
+        return convert(pixel, out_pixel, background);
     } else if constexpr (spx::is_indexed && !dpx::is_indexed) {
         (void)destination;
-        return convert_palette_to(source, pixel, result, background);
+        return convert_palette_to(source, pixel, out_pixel, background);
     } else if constexpr (!spx::is_indexed && dpx::is_indexed) {
         (void)source;
-        return convert_palette_from(destination, pixel, result, background);
+        return convert_palette_from(destination, pixel, out_pixel, background);
     } else {
         // both indexed: go through the source's mapped color
         typename Source::palette_type::mapped_pixel_type mapped;
         const gfx_result r = convert_palette_to(source, pixel, &mapped);
         if (r != gfx_result::success) return r;
-        return convert_palette_from(destination, mapped, result, background);
+        return convert_palette_from(destination, mapped, out_pixel, background);
     }
+}
+
+/// @brief A color as a draw target or a palette holds it: converted to its pixel
+/// type, or the nearest entry's index where it's indexed. It's constexpr
+/// when the palette is.
+///
+///     draw::fast_line(epd, r, color_for(epd, color<rgb_pixel<24>>::red));
+///
+/// For a palette whose colors are part of its type (cga_palette, ega_palette,
+/// gsc_palette), color<Target>::red is the same thing with no target at hand.
+/// @param target the target (a bitmap, a surface, a display) or the palette
+/// @param pixel the color, in any pixel type that isn't indexed
+/// @return the pixel (a default one if the target is indexed and has no palette)
+template <typename Target, typename PixelType>
+constexpr typename Target::pixel_type color_for(const Target& target, PixelType pixel) {
+    static_assert(!PixelType::is_indexed, "give color_for() the color itself: an index means nothing without its own palette");
+    typename Target::pixel_type result;
+    if constexpr (helpers::is_palette_v<Target>) {
+        (void)target.nearest(convert<typename Target::mapped_pixel_type>(pixel), &result);
+    } else {
+        (void)convert_palette_from(target, pixel, &result);
+    }
+    return result;
 }
 }  // namespace gfx
 #endif

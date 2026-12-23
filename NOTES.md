@@ -1,4 +1,4 @@
-# gfx 3.0 handoff (2026-12-22, sessions 2-26)
+# gfx 3.0 handoff (2026-12-23, sessions 2-29)
 
 
 ## New user notes (remove as necessary in successive handoffs)
@@ -30,7 +30,7 @@ Standing rules from the notes and from session 18:
 
 - **gfx3 (this harness, with the library under `gfx/`):** https://github.com/codewitch-honey-crisis/gfx3_test
 - **gfx 2.x (the reference, htcw_gfx 2.11.9):** https://github.com/codewitch-honey-crisis/gfx, and since session 17 a patched copy in `gfx2/` that the bench builds
-- Dependencies, fetched by CMake: https://github.com/codewitch-honey-crisis/htcw_io (2.0.1 for gfx3, 1.4.9 for gfx2; both bring htcw_bits 1.4.7), and since session 25 https://github.com/codewitch-honey-crisis/htcw_ml (0.3.1), for svg. 2.x also needs htcw_data and htcw_ml from the same account.
+- Dependencies, fetched by CMake: https://github.com/codewitch-honey-crisis/htcw_io (2.1.0 for gfx3, 1.4.9 for gfx2; both bring htcw_bits 1.4.7), and since session 25 https://github.com/codewitch-honey-crisis/htcw_ml (0.3.1), for svg. 2.x also needs htcw_data and htcw_ml from the same account.
 
 The user checks everything in before each clean session, so clone fresh. The plan doc (`gfx 3.0 plan.md`) is in gfx3_test: read it first, then this file. Comparisons and timings live in `bench/` (gfx_bench), never in the test program; see `bench/README.md`.
 
@@ -46,7 +46,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # (Windows: powershell -ExecutionPolicy Bypass -File test_avr\run.ps1) after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits/htcw_ml)
 ```
 
-Expect 264 tests, 274,995 checks, 0 failures in the normal build (265 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 262 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 281 tests, 647,348 checks, 0 failures in the normal build (282 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 279 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -1216,6 +1216,33 @@ What LVGL was well ahead at, and what was done about it. All by QEMU's instructi
 - **MSVC:** the user's build gave C2131 in `bilinear_rows()` (an array sized by a constexpr local in a lambda: see Gotchas). Fixed, along with a C4702 it would have given next. To be confirmed.
 - **Not tried:** hardware and PlatformIO, for any of session 28.
 
+## Session 29: REVIEW.md
+
+Everything on the list was done or answered. **gfx needs htcw_io 2.1.0** now (pinned in `gfx/CMakeLists.txt` and `library.json`), for the code pages: the user publishes it. To build before that: `-DFETCHCONTENT_SOURCE_DIR_HTCW_IO=<patched htcw_io>`. Older sections of this file use the old names.
+
+**Renamed:** `pixel_format` (was `image_pixels`) and `format()` (was `pixels()`); the file's kind from an auto decoder is `file_format()`. `surface::target_bounds()` (was `rect()`). Float types end in r: `pointr`, `sizer`, `rectr`, `pathr` and the rest (was `pointf`...), `raster_xformr`, `geometry_arcr`. A transform parameter is `xform`. Out arguments start with `out_`, and `in_out_` is only for a value that goes in and comes back changed. `measure()`'s `out_size` is `out_font_size`. `font::render_with()` is an overload of `render()`.
+
+**Changed:**
+- **Spans are in pixels.** `gfx_span`, `gfx_cspan` and `gfx_pspan` have a `length` in pixels and a `bit_offset`, so every bitmap has them, whatever its pixels' size. Check `pixel_type::byte_aligned` before treating one as bytes. `buffer()` and `cbuffer()` give all of a bitmap's memory in bytes, as `gfx_buffer` and `gfx_cbuffer`. The length is 16 bits, which keeps a span at 8 bytes on a 32-bit chip. The sub-byte paths go through spans, so surfaces have them too: a fill or copy over a 1 or 4-bit surface is 3x to 110x as fast on the PC. Everything else: within 4% (faster) and 2% (slower) of what it was in QEMU, median 1.00, but 1-bit text at 5% slower.
+- **`clear(bool release = false)`** on `basic_geometry`, `edge_list`, `font_glyph_cache` and `text_layout_cache`; their `release()` is gone. `draw_cache` and the arenas keep theirs: they have nothing to clear.
+- **Gradients take points**, not x and y. Geometries and matrices take either.
+- **`stream_decoder` is gone.** `image_decoder` and `font_decoder` each declare `initialize()`, `initialized()` and `deinitialize()`.
+- **`auto_image_decoder` reads all four kinds,** so it's an `image_decoder` and links them all. The old one, png and jpg only, is `auto_raster_image_decoder`. `image_decoder` has `raster()` and `vector()`.
+- **`image::open(stream, &img)`** fills in an `any_image`, which owns the decoder it made. `image::open(decoder, &img)` uses yours.
+- **`svg_image_decoder::skip_unreadable(true)`** leaves out attributes that can't be read. (Elements it doesn't know were always passed over.)
+- **`color<>` takes a draw target**, constexpr where the palette's type says its colors. `color_for(target, color)` is for the rest.
+- **Dithering onto hsv, hsl, cmyk, yuv, ycbcr and rgbw** mixes whole pixels, as it does for palettes. It had dithered hsl's L as if it were a gray, and the others not at all or a channel at a time.
+- **Shadows:** `shadow_style::like_lvgl()` and `shadow_edge::whole`. Measured against LVGL 9.6.1: a blur of 5/16 of its `shadow_width` (the best is from 0.23 to 0.37, by width), and it never draws a shadow under the box.
+- **`filled_path()` takes any edge source.** `path()` can't: a stroke needs contours, which are gone once they're edges.
+- **The code pages** are `text_encoding::cp437` and `cp1252`, in htcw_io.
+- Also: `_v` for every trait, `rgb_pixel_be<16>` and the like, a `raster_font` over a pointer and a count.
+
+**Answered, nothing to change:** `copy()` calls `copy_raster()` by itself. `transform()` takes any edge source and gives one. C++17 can't have a `size16` as a template argument. One `draw_cache` does for a whole application. `inflate_reader` with `zlib = false` reads a zip's entries (tested): a zip reader still needs the directory and a CRC-32. `glyf` is the TrueType table's tag.
+
+**`tests/doc_lint.py`** (needs doxygen) lists what's public and undocumented: nothing, now. An override has its own copy of the comment, as editors don't show the base's.
+
+**Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `GFX_NO_DIRECT_ROWS`, `-m32`, ASan/UBSan, `-Wconversion -Wsign-conversion -Wpedantic` with `GFX_STRICT` on gcc and clang, Arduino's macros, a Cortex-M0 build with a long `int32_t`, the eleven AVR programs, and that every bench compiles. The library is 0.4 KB bigger at -Os on a Cortex-M4 (of 209). Not checked: MSVC, xtensa, PlatformIO, hardware, `run.ps1`.
+
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 
 For SVG's `@font-face`, where fonts arrive as base64 in the file. Order: images, then WOFF with them (it shares PNG's zlib), then WOFF2 when the SVG renderer needs it.
@@ -1271,7 +1298,7 @@ When convenient, not blocking:
 - **Perf leftovers:** the ellipse outline and the 100x75 quarter arc (0.85x on desktop: `solid_writer`'s per-run overhead and the row loop; a midpoint-style outline would be the next step), and the Core2's `aa+cache` being slower than `aa` for the star (5.18 vs 4.09 ms in session 7: the heap cache is probably in PSRAM there).
 - **AVR flash (session 17):** the first AVR program has 7.1 KB left (its shape-clip checks moved to the matrix program), the paint program 2.8 KB. New features go in new AVR programs, as sessions 7c-9 did.
 - **gfx 2.x:** the fixes in `gfx2/` (the EGA PROGMEM read, running out of memory) aren't in the published library; `gfx2/CHANGES.md` lists them if a 2.11.10 is wanted.
-- **htcw_io:** consider making `gfx::progmem_stream` an alias of 2.0.1's `io::progmem_stream`. `gfx_encoding.hpp` (the code pages) could move there too.
+- **htcw_io:** consider making `gfx::progmem_stream` an alias of 2.0.1's `io::progmem_stream`.
 - **MSVC:** session 4's C4702 fixes and everything since haven't been built with MSVC. (htcw_io: see Session 18.) htcw_ml has been updated as well.
 
 ## draw::copy (session 3, round 5)

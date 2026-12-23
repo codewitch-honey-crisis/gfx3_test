@@ -118,8 +118,8 @@ TEST(matrix_basics) {
     const matrixr back(m);
     const matrix again(back);
     CHECK(again == m);
-    pointf pf;
-    matrixr::create_rotate(1.5707963f, pointf(50, 50)).map_point(pointf(60, 50), &pf);
+    pointr pf;
+    matrixr::create_rotate(1.5707963f, pointr(50, 50)).map_point(pointr(60, 50), &pf);
     CHECK(near(pf.x, 50, 1e-4f) && near(pf.y, 60, 1e-4f));
     matrixr ri;
     CHECK(matrixr::invert(matrixr::create_rotate(0.21816616f).scale(2, 3), &ri));
@@ -131,7 +131,7 @@ TEST(matrix_basics) {
     constexpr spoint16 z = spoint16::zero;
     static_assert(spoint16::zero.x == 0 && point16::max_.x == 65535 && ssize32::min_.width < 0 && size16::zero.height == 0, "constexpr constants");
 #ifndef GFX_NO_FLOATING_POINT
-    static_assert(pointf::zero.x == 0.f && sizef::zero.width == 0.f, "float constants");
+    static_assert(pointr::zero.x == 0.f && sizer::zero.width == 0.f, "float constants");
 #endif
     CHECK(z == spoint16(0, 0));
 }
@@ -228,7 +228,7 @@ TEST(matrix_rotation_and_scale_quality) {
         clear(a);
 #ifndef GFX_NO_FLOATING_POINT
         const float ang = 7.3f + 31.7f * float(k);
-        const matrixr rm = matrixr::create_rotate(ang * k_rad, pointf(64, 48));
+        const matrixr rm = matrixr::create_rotate(ang * k_rad, pointr(64, 48));
 #else
         const int ang = 7 + 32 * k;
         const matrix rm = matrix::create_rotate(int16_t(ang), spoint16(64, 48));
@@ -330,7 +330,7 @@ TEST(matrix_identical_with_any_cache) {
     static uint8_t big[64 * 1024];
     const size_t sizes[] = {16, 40, 64, 200, 512, 2048, sizeof(big)};
 #ifndef GFX_NO_FLOATING_POINT
-    const matrixr m = matrixr::create_rotate(23.5f * k_rad, pointf(64, 48)).scale(1.1f, 0.9f);
+    const matrixr m = matrixr::create_rotate(23.5f * k_rad, pointr(64, 48)).scale(1.1f, 0.9f);
 #else
     const matrix m = matrix::create_rotate(int16_t(23), spoint16(64, 48)).scale(fixed16_16::from_raw(72090), fixed16_16::from_raw(58982));  // 1.1, 0.9
 #endif
@@ -420,7 +420,7 @@ TEST(matrixr_maps_in_float) {
     gbmp r;
     clear(r);
     (void)draw::filled_polygon(r, const_spath16(4, box), white, fill_rule::non_zero,
-                               matrixr::create_scale(0.0032f, 0.0032f).translate(3125.f, 3125.f).rotate(0.0123f, pointf(58, 42)), c);
+                               matrixr::create_scale(0.0032f, 0.0032f).translate(3125.f, 3125.f).rotate(0.0123f, pointr(58, 42)), c);
     const long gr = total(r);
     if (gr < area - 255 * 2 || gr > area + 255 * 2) printf("    rotated matrixr: coverage %ld, area %ld\n", gr, area);
     CHECK(gr >= area - 255 * 2 && gr <= area + 255 * 2);

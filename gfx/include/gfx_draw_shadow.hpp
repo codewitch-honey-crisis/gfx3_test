@@ -8,7 +8,7 @@
 ///   draw::shadow(dst, bounds, rgba_pixel<32>(0, 0, 0, 96), 8, soft, cache);
 ///   draw::filled_rounded_rectangle(dst, bounds, face, 8, cache);
 ///
-/// The look is CSS's box-shadow: a Gaussian whose standard deviation is half
+/// The look is CSS's box-shadow (for LVGL's, see shadow_style::like_lvgl()): a Gaussian whose standard deviation is half
 /// the blur, as the three box filters browsers use for it, so it reaches 1.5
 /// times the blur past the shape. The paint is any paint; its alpha is how
 /// strong the shadow is.
@@ -53,7 +53,11 @@ enum struct shadow_edge : uint8_t {
     /// @brief The shadow is cut out along the shape's edge, as CSS does: it takes the
     /// coverage the shape leaves. For translucent shapes. Under an opaque one,
     /// the background shows a little in the edge pixels.
-    cutout
+    cutout,
+    /// @brief It doesn't: the shadow is drawn whole, under the shape as well, as an HTML canvas
+    /// draws one. A translucent shape is darker for it. Beneath an opaque one it looks
+    /// the same as under, and takes longer.
+    whole
 };
 
 /// @brief How a shadow looks. The names are those of CSS's box-shadow.
@@ -83,6 +87,19 @@ struct shadow_style {
     /// @param edge where it stops at the shape
     constexpr explicit shadow_style(coord_point offset, coord blur, coord spread = coord(), shadow_edge edge = shadow_edge::under)
         : offset(offset), blur(blur), spread(spread), edge(edge), inset(false), rule(fill_rule::non_zero) {}
+    /// @brief A shadow that looks like one of LVGL's. They're the same thing as CSS's, but
+    /// for the blur: LVGL's shadow_width is about how far the shadow takes to fade from one side
+    /// to the other, and spreads half inside the shape and half outside, so the same number
+    /// is a much softer shadow in CSS. A blur of 5/16 of it is the closest, over the usual widths.
+    /// @param shadow_width LVGL's shadow_width
+    /// @param offset LVGL's shadow_offset_x and shadow_offset_y
+    /// @param spread LVGL's shadow_spread
+    /// @param opaque whether the shape is opaque. LVGL cuts the shadow out if it isn't (a pixel inside
+    ///   the edge, where this cuts along it)
+    /// @return the style
+    static constexpr shadow_style like_lvgl(coord shadow_width, coord_point offset = coord_point(), coord spread = coord(), bool opaque = true) {
+        return shadow_style(offset, coord(fixed24_8::from_raw(shadow_width.raw * 5 / 16)), spread, opaque ? shadow_edge::under : shadow_edge::cutout);
+    }
     /// @brief A copy of this cast into the shape rather than out of it.
     /// @return the inset style
     constexpr shadow_style as_inset() const {
@@ -93,20 +110,13 @@ struct shadow_style {
 };
 
 namespace helpers {
-// true for an edge source (see gfx_draw_raster.hpp)
-template <typename T, typename = void>
-struct is_edge_source {
-    static constexpr bool value = false;
-};
-template <typename T>
-struct is_edge_source<T, void_t<decltype(declval_helper<const T&>().bounds((srect16*)nullptr)), decltype(declval_helper<const T&>().edges(declval_helper<raster_sink_ref&>()))>> {
-    static constexpr bool value = true;
-};
 // true for one that is a box with round corners
 template <typename T, typename = void>
 struct has_round_box {
     static constexpr bool value = false;
 };
+template <typename T>
+inline constexpr bool has_round_box_v = has_round_box<T>::value;
 template <typename T>
 struct has_round_box<T, void_t<decltype(declval_helper<const T&>().round_box())>> {
     static constexpr bool value = true;
@@ -178,7 +188,7 @@ class shadow_box_field final {
     void add_slice(int32_t* acc, int n, int32_t in, int32_t mass) const;
     void nodes(int j);
     void hold(int node);
-    void line(bool left, int x, int n, uint8_t* out);
+    void line(bool left, int x, int n, uint8_t* out_coverage);
 
    public:
     // inset: the alpha of what's outside the box
@@ -186,7 +196,7 @@ class shadow_box_field final {
     void memory(const shadow_memory* mem);
     size_t want() const;  // bytes to keep everything worth keeping
     // the pixels with any shadow (not inset); false when there are none
-    bool bounds(srect16* out) const;
+    bool bounds(srect16* out_bounds) const;
     void row(int y);
     int run(int x, int xe, uint8_t* a, const uint8_t** cov);
 };
@@ -280,8 +290,8 @@ class round_box_edges final {
 
    public:
     explicit round_box_edges(const raster_round_box& box) : m_b(box) {}
-    bool bounds(srect16* out) const {
-        *out = srect16(coord_pixel(m_b.x1), coord_pixel(m_b.y1), coord_pixel(m_b.x2 - 1), coord_pixel(m_b.y2 - 1));
+    bool bounds(srect16* out_bounds) const {
+        *out_bounds = srect16(coord_pixel(m_b.x1), coord_pixel(m_b.y1), coord_pixel(m_b.x2 - 1), coord_pixel(m_b.y2 - 1));
         return m_b.x2 > m_b.x1 && m_b.y2 > m_b.y1;
     }
     template <typename Sink>
@@ -307,6 +317,11 @@ gfx_result shadow_compose(Field& field, const raster_source_ref& shape, const sh
         if (clip != nullptr) return raster_rasterize_clipped_core(shape, style.rule, *clip, clip_rule, area, cache, rr, raster_clip_side::inside);
         return raster_rasterize_core(shape, area, style.rule, cache, rr);
     }
+    if (style.edge == shadow_edge::whole) {
+        if (clip != nullptr) return raster_rasterize_core(*clip, area, clip_rule, cache, rr);
+        const rounded_rectangle_edges all(area, corner_radii());
+        return raster_rasterize_core(make_raster_source(all), area, fill_rule::non_zero, cache, rr);
+    }
     const raster_clip_side side = style.edge == shadow_edge::cutout ? raster_clip_side::outside : raster_clip_side::not_covered;
     if (clip != nullptr) return raster_rasterize_clipped_core(*clip, clip_rule, shape, style.rule, area, cache, rr, side);
     const rounded_rectangle_edges all(area, corner_radii());
@@ -315,27 +330,27 @@ gfx_result shadow_compose(Field& field, const raster_source_ref& shape, const sh
 
 // the pixels a box's shadow can touch; false for none (not a template, so the
 // field isn't in the frame of the draw)
-bool shadow_box_bounds(const raster_round_box& box, const shadow_style& style, srect16* out);
+bool shadow_box_bounds(const raster_round_box& box, const shadow_style& style, srect16* out_bounds);
 template <typename Source>
-gfx_result shadow_area(const Source& source, const shadow_style& style, srect16* out, bool* any) {
+gfx_result shadow_area(const Source& source, const shadow_style& style, srect16* out_bounds, bool* any) {
     *any = false;
-    if constexpr (has_round_box<Source>::value) {
+    if constexpr (has_round_box_v<Source>) {
         if (!style.inset) {
-            *any = shadow_box_bounds(source.round_box(), style, out);
+            *any = shadow_box_bounds(source.round_box(), style, out_bounds);
             return gfx_result::success;
         }
     } else if (style.spread.raw != 0) {
         return gfx_result::not_supported;
     }
-    if (!source.bounds(out)) return gfx_result::success;
-    *out = out->normalize();
+    if (!source.bounds(out_bounds)) return gfx_result::success;
+    *out_bounds = out_bounds->normalize();
     *any = true;
     if (style.inset) return gfx_result::success;
     const int32_t n = shadow_mask_field(style).reach();
     const int32_t dx = style.offset.x.raw, dy = style.offset.y.raw;
     // in pixels, saturated
-    *out = srect16(coord_pixel((out->x1 - n) * raster_one + dx), coord_pixel((out->y1 - n) * raster_one + dy),
-                   coord_pixel((out->x2 + n) * raster_one + dx + 255), coord_pixel((out->y2 + n) * raster_one + dy + 255));
+    *out_bounds = srect16(coord_pixel((out_bounds->x1 - n) * raster_one + dx), coord_pixel((out_bounds->y1 - n) * raster_one + dy),
+                   coord_pixel((out_bounds->x2 + n) * raster_one + dx + 255), coord_pixel((out_bounds->y2 + n) * raster_one + dy + 255));
     return gfx_result::success;
 }
 
@@ -390,7 +405,7 @@ gfx_result shadow_boxed(const raster_round_box& box, shadow_job& job);
 // any shape's shadow, in the job's memory
 template <typename Source>
 gfx_result shadow_run(const Source& source, shadow_job& job) {
-    if constexpr (has_round_box<Source>::value) {
+    if constexpr (has_round_box_v<Source>) {
         return shadow_boxed(source.round_box(), job);
     } else {
         return shadow_masked(source, job.style, job);
@@ -416,7 +431,7 @@ gfx_result shadow_draw(Destination& destination, const Source& source, Paint pai
     raster_source_ref clip_ref{};
     const raster_source_ref* clip_src = nullptr;
     fill_rule clip_rule = fill_rule::non_zero;
-    if constexpr (is_shape_clip<Clip>::value) {
+    if constexpr (is_shape_clip_v<Clip>) {
         srect16 cb;
         if (!clip.shape.bounds(&cb)) return gfx_result::success;
         cb = cb.normalize();
@@ -460,7 +475,7 @@ namespace draw {
 /// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw (not_supported for a spread on a shape that isn't a box or an ellipse)
 template <typename Destination, typename Source, typename Paint, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_edge_source<Source>::value && helpers::is_draw_clip_v<Clip>, gfx_result> shadow(Destination& destination, const Source& shape,
+helpers::enable_if_t<helpers::is_edge_source_v<Source> && helpers::is_draw_clip_v<Clip>, gfx_result> shadow(Destination& destination, const Source& shape,
                                                                                                                 Paint paint, const shadow_style& style,
                                                                                                                 const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
     return helpers::shadow_draw(destination, shape, paint, style, helpers::draw_scratch(scratch), clip);
@@ -474,7 +489,7 @@ helpers::enable_if_t<helpers::is_edge_source<Source>::value && helpers::is_draw_
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw (not_supported for a spread on a shape that isn't a box or an ellipse)
 template <typename Destination, typename Source, typename Paint, typename Clip = no_clip>
-helpers::enable_if_t<helpers::is_edge_source<Source>::value && helpers::is_draw_clip_v<Clip>, gfx_result> shadow(Destination& destination, const Source& shape,
+helpers::enable_if_t<helpers::is_edge_source_v<Source> && helpers::is_draw_clip_v<Clip>, gfx_result> shadow(Destination& destination, const Source& shape,
                                                                                                                 Paint paint, const shadow_style& style,
                                                                                                                 draw_cache& cache, const Clip& clip = Clip()) {
     return helpers::shadow_draw(destination, shape, paint, style, &cache, clip);
@@ -544,20 +559,20 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> shadow(Destinati
 /// well, for where it was and where it is now. (An inset shadow stays inside its shape.)
 /// @param shape the edge source that casts it
 /// @param style the offset, blur and so on
-/// @param out receives the rectangle
+/// @param out_rect receives the rectangle
 /// @return false when there is nothing to draw
 template <typename Source>
-helpers::enable_if_t<helpers::is_edge_source<Source>::value, bool> shadow_dirty_rect(const Source& shape, const shadow_style& style, srect16* out) {
+helpers::enable_if_t<helpers::is_edge_source_v<Source>, bool> shadow_dirty_rect(const Source& shape, const shadow_style& style, srect16* out_rect) {
     bool any;
-    return helpers::shadow_area(shape, style, out, &any) == gfx_result::success && any;
+    return helpers::shadow_area(shape, style, out_rect, &any) == gfx_result::success && any;
 }
 /// @brief What to redraw when a rectangle's shadow changes. Round corners make no difference.
 /// @param bounds the shape's rectangle (inclusive; corners in any order)
 /// @param style the offset, blur and so on
-/// @param out receives the rectangle
+/// @param out_rect receives the rectangle
 /// @return false when there is nothing to draw
-inline bool shadow_dirty_rect(const coord_rect& bounds, const shadow_style& style, srect16* out) {
-    return shadow_dirty_rect(rounded_rectangle_edges(bounds, corner_radii()), style, out);
+inline bool shadow_dirty_rect(const coord_rect& bounds, const shadow_style& style, srect16* out_rect) {
+    return shadow_dirty_rect(rounded_rectangle_edges(bounds, corner_radii()), style, out_rect);
 }
 }  // namespace gfx
 #endif  // GFX_DRAW_SHADOW_HPP

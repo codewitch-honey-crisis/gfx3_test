@@ -95,9 +95,9 @@ struct native_reader final {
     const raster_font_decoder* decoder;
     size_t strike;
     const raster_glyph* glyph;
-    static gfx_result load(const void* c, const rect16& window, uint8_t* out, size_t stride) {
+    static gfx_result load(const void* c, const rect16& window, uint8_t* out_rows, size_t stride) {
         const native_reader& r = *static_cast<const native_reader*>(c);
-        return r.decoder->decode(r.strike, *r.glyph, window, out, stride);
+        return r.decoder->decode(r.strike, *r.glyph, window, out_rows, stride);
     }
 };
 // The glyph's coverage averaged over a box, whose edges are in 24.8. A box a
@@ -210,17 +210,17 @@ gfx_result raster_font::glyph(fixed24_8 size, int32_t codepoint, int32_t next_co
     out_glyph->depth = uint8_t(m_scaled_depth);
     return gfx_result::success;
 }
-gfx_result raster_font::render(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const {
+gfx_result raster_font::render(const font_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride) const {
     size_t strike;
     const raster_font_decoder* const d = decoder(glyph.table, &strike);
-    if (d == nullptr || out == nullptr || window.x2 >= glyph.dimensions.width || window.y2 >= glyph.dimensions.height) return gfx_result::invalid_argument;
+    if (d == nullptr || out_rows == nullptr || window.x2 >= glyph.dimensions.width || window.y2 >= glyph.dimensions.height) return gfx_result::invalid_argument;
     const raster_strike k = d->strike(strike);
     const raster_glyph& g = glyph.source;
-    if (glyph.size.raw == int32_t(k.height) * 256) return d->decode(strike, g, window, out, stride);
-    return resized(*d, strike, glyph, window, out, stride);
+    if (glyph.size.raw == int32_t(k.height) * 256) return d->decode(strike, g, window, out_rows, stride);
+    return resized(*d, strike, glyph, window, out_rows, stride);
 }
 // (not inlined: a glyph read as it is doesn't need the buffer)
-GFX_NOINLINE gfx_result raster_font::resized(const raster_font_decoder& d, size_t strike, const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const {
+GFX_NOINLINE gfx_result raster_font::resized(const raster_font_decoder& d, size_t strike, const font_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride) const {
     const raster_strike k = d.strike(strike);
     const raster_glyph& g = glyph.source;
     uint8_t buffer[GFX_GLYPH_STACK_SIZE / 2];
@@ -229,13 +229,13 @@ GFX_NOINLINE gfx_result raster_font::resized(const raster_font_decoder& d, size_
     // strike pixels per rendered pixel, 16.16
     const int32_t step = int32_t(math::div_shift(k.height, uint32_t(glyph.size.raw), 24, 0x7FFFFFFFu));
     const int32_t half = (step > 65536 ? step : 65536) >> 9;  // of the box averaged, 24.8
-    for (int32_t y = window.y1; y <= int32_t(window.y2); ++y, out += stride) {
+    for (int32_t y = window.y1; y <= int32_t(window.y2); ++y, out_rows += stride) {
         // the pixel's center in the glyph's own pixels, 24.8
         const int32_t cy = (((2 * (y + glyph.offset.y) + 1) * (step >> 1)) >> 8) - int32_t(g.offset.y) * 256;
         for (int32_t x = window.x1; x <= int32_t(window.x2); ++x) {
             const int32_t cx = (((2 * (x + glyph.offset.x) + 1) * (step >> 1)) >> 8) - int32_t(g.offset.x) * 256;
             const uint8_t a = m_interpolation == resample_mode::nearest ? w.at(cx >> 8, cy >> 8) : box(w, cx - half, cy - half, cx + half, cy + half);
-            helpers::coverage_put(out, int(x - window.x1), glyph.depth, a);
+            helpers::coverage_put(out_rows, int(x - window.x1), glyph.depth, a);
         }
     }
     return w.status;
@@ -247,9 +247,9 @@ namespace {
 struct glyph_reader final {
     const font* f;
     const font_glyph* glyph;
-    static gfx_result load(const void* c, const rect16& window, uint8_t* out, size_t stride) {
+    static gfx_result load(const void* c, const rect16& window, uint8_t* out_rows, size_t stride) {
         const glyph_reader& r = *static_cast<const glyph_reader*>(c);
-        return r.f->render(*r.glyph, window, out, stride);
+        return r.f->render(*r.glyph, window, out_rows, stride);
     }
 };
 // the most a font gets to render a glyph in
@@ -318,7 +318,7 @@ GFX_NOINLINE gfx_result font_glyph_cache::fill(const font& f, const font_glyph& 
     // an allocator that can't take it back)
     if (!m_alloc->caps.deallocate && !m_alloc->caps.deallocate_recent) return f.render(glyph, glyph.dimensions.bounds(), bits, stride);
     draw_cache scratch(*m_alloc, 0, k_scratch_limit);
-    return f.render_with(glyph, glyph.dimensions.bounds(), bits, stride, scratch);
+    return f.render(glyph, glyph.dimensions.bounds(), bits, stride, scratch);
 }
 GFX_NOINLINE gfx_result font_glyph_cache::fill_turned(const font& f, const font_glyph& glyph, rotation rot, uint8_t* bits, size_t stride) const {
     const size16 d = rotate_size(glyph.dimensions, rot);
@@ -396,7 +396,7 @@ void font_glyph_cache::max_memory_size(size_t value) {
     if (value == 0) return;
     while (m_bytes > value && drop_oldest()) {
     }
-    if (m_bytes > value) release();
+    if (m_bytes > value) clear(true);
 }
 void font_glyph_cache::max_entries(size_t value) {
     m_max_entries = value;
@@ -418,12 +418,10 @@ void font_glyph_cache::remove(const font& f) {
         e = older;
     }
 }
-void font_glyph_cache::clear() {
+void font_glyph_cache::clear(bool release) {
     while (drop_oldest()) {
     }
-}
-void font_glyph_cache::release() {
-    clear();
+    if (!release) return;
     if (m_buckets != nullptr) deallocate_array(*m_alloc, m_buckets, m_bucket_count);
     m_buckets = nullptr;
     m_bytes = 0;

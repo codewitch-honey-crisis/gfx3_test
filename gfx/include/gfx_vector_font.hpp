@@ -53,12 +53,30 @@ class vector_outline_sink {
 
    public:
     /// @brief Starts a contour.
+    /// @param x where it starts, across
+    /// @param y where it starts, up
+    /// @return false if no more is wanted
     virtual bool move(int32_t x, int32_t y) = 0;
-    /// @brief A line.
+    /// @brief A line from where the last one ended.
+    /// @param x its end, across
+    /// @param y its end, up
+    /// @return false if no more is wanted
     virtual bool line(int32_t x, int32_t y) = 0;
     /// @brief A quadratic Bézier with one control point.
+    /// @param x1 the control point, across
+    /// @param y1 the control point, up
+    /// @param x its end, across
+    /// @param y its end, up
+    /// @return false if no more is wanted
     virtual bool quad(int32_t x1, int32_t y1, int32_t x, int32_t y) = 0;
     /// @brief A cubic Bézier with two control points.
+    /// @param x1 the first control point, across
+    /// @param y1 the first control point, up
+    /// @param x2 the second control point, across
+    /// @param y2 the second control point, up
+    /// @param x its end, across
+    /// @param y its end, up
+    /// @return false if no more is wanted
     virtual bool cubic(int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t x, int32_t y) = 0;
 };
 /// @brief A decoder for fonts whose glyphs are outlines.
@@ -108,7 +126,7 @@ class vector_font final : public font {
     draw_cache* m_scratch;
     font_bit_depth m_depth;
 
-    gfx_result render_in(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride, draw_cache* scratch) const;
+    gfx_result render_in(const font_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride, draw_cache* scratch) const;
 
    public:
     /// @brief A font over a decoder.
@@ -134,13 +152,47 @@ class vector_font final : public font {
     /// @return the size to ask for
     fixed24_8 em_size(coord pixels) const;
 
+    /// @brief The font's measurements at a size.
+    /// @param size the size in pixels
+    /// @param out_metrics receives the measurements
+    /// @return the result
     gfx_result metrics(fixed24_8 size, font_metrics* out_metrics) const override;
+    /// @brief Finds a glyph (or what the font draws for ones it doesn't have).
+    /// @param size the size in pixels
+    /// @param codepoint the Unicode codepoint
+    /// @param next_codepoint the one after it, for kerning (0: none)
+    /// @param out_glyph receives the glyph
+    /// @return the result
     gfx_result glyph(fixed24_8 size, int32_t codepoint, int32_t next_codepoint, font_glyph* out_glyph) const override;
-    gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const override;
+    /// @brief Renders part of a glyph: packed coverage at the glyph's depth, most
+    /// significant bit first, each row starting on a byte.
+    /// @param glyph the glyph, from glyph()
+    /// @param window the part to render; its left edge must fall on a byte
+    /// @param out_rows receives the rows
+    /// @param stride the bytes from one row to the next in out_rows
+    /// @return the result
+    gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride) const override;
     // (its own scratch() memory comes first, if it has some)
-    gfx_result render_with(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride, draw_cache& scratch) const override;
+    /// @brief render() with memory to work in, for fonts that need some: it takes
+    /// less stack, and reads an outline fewer times. font_glyph_cache uses it.
+    /// @param glyph the glyph, from glyph()
+    /// @param window the part to render; its left edge must fall on a byte
+    /// @param out_rows receives the rows
+    /// @param stride the bytes from one row to the next in out_rows
+    /// @param scratch the memory
+    /// @return the result
+    gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride, draw_cache& scratch) const override;
+    /// @brief How much a glyph's advance changes for the one after it: what glyph()
+    /// adds when it's given both.
+    /// @param glyph the glyph, from glyph()
+    /// @param next_codepoint the codepoint after it
+    /// @return the change in pixels, usually negative
     fixed24_8 kern(const font_glyph& glyph, int32_t next_codepoint) const override;
+    /// @brief True if a glyph's advance depends on the one after it.
+    /// @return true if a glyph's advance depends on the one after it
     bool kerning() const override { return m_decoder->metrics().kerning; }
+    /// @brief The font as a vector font, for its outlines.
+    /// @return the font, or null if its glyphs are pictures
     const vector_font* outlines() const override { return this; }
 };
 
@@ -164,10 +216,10 @@ class glyph_edges final {
     /// @param turned how it's turned about the pen
     glyph_edges(const vector_font& f, const font_glyph& glyph, const coord_point& pen, rotation turned = rotation::none);
     /// @brief The pixels the shape can touch.
-    /// @param out receives the result
+    /// @param out_bounds receives the result
     /// @return false when there is nothing to draw
-    bool bounds(srect16* out) const {
-        *out = m_bounds;
+    bool bounds(srect16* out_bounds) const {
+        *out_bounds = m_bounds;
         return m_bounds.x2 >= m_bounds.x1;
     }
     /// @brief Cuts curves finer, for a transform that stretches the shape.
@@ -182,13 +234,13 @@ class glyph_edges final {
     }
     /// @cond
     // the contours, for strokes (see stroke())
-    bool raw_bounds(int32_t* x1, int32_t* y1, int32_t* x2, int32_t* y2) const {
+    bool raw_bounds(int32_t* out_x1, int32_t* out_y1, int32_t* out_x2, int32_t* out_y2) const {
         srect16 b;
         if (!bounds(&b)) return false;
-        *x1 = int32_t(b.x1) * 256;
-        *y1 = int32_t(b.y1) * 256;
-        *x2 = (int32_t(b.x2) + 1) * 256;
-        *y2 = (int32_t(b.y2) + 1) * 256;
+        *out_x1 = int32_t(b.x1) * 256;
+        *out_y1 = int32_t(b.y1) * 256;
+        *out_x2 = (int32_t(b.x2) + 1) * 256;
+        *out_y2 = (int32_t(b.y2) + 1) * 256;
         return true;
     }
     void contours(const helpers::stroke_pen_ref& pen, int32_t top, int32_t bottom) const { walk(nullptr, &pen, top, bottom); }
@@ -230,10 +282,10 @@ class text_edges final {
     /// @return not_supported if the font has no outlines, or the layout's result; the shape is empty unless it's success
     gfx_result status() const { return m_status; }
     /// @brief The pixels the shape can touch.
-    /// @param out receives the result
+    /// @param out_bounds receives the result
     /// @return false when there is nothing to draw
-    bool bounds(srect16* out) const {
-        *out = m_bounds;
+    bool bounds(srect16* out_bounds) const {
+        *out_bounds = m_bounds;
         return m_any;
     }
     /// @brief Cuts curves finer, for a transform that stretches the shape.
@@ -248,13 +300,13 @@ class text_edges final {
     }
     /// @cond
     // the contours, for strokes (see stroke())
-    bool raw_bounds(int32_t* x1, int32_t* y1, int32_t* x2, int32_t* y2) const {
+    bool raw_bounds(int32_t* out_x1, int32_t* out_y1, int32_t* out_x2, int32_t* out_y2) const {
         srect16 b;
         if (!bounds(&b)) return false;
-        *x1 = int32_t(b.x1) * 256;
-        *y1 = int32_t(b.y1) * 256;
-        *x2 = (int32_t(b.x2) + 1) * 256;
-        *y2 = (int32_t(b.y2) + 1) * 256;
+        *out_x1 = int32_t(b.x1) * 256;
+        *out_y1 = int32_t(b.y1) * 256;
+        *out_x2 = (int32_t(b.x2) + 1) * 256;
+        *out_y2 = (int32_t(b.y2) + 1) * 256;
         return true;
     }
     void contours(const helpers::stroke_pen_ref& pen, int32_t top, int32_t bottom) const { walk(nullptr, &pen, top, bottom); }

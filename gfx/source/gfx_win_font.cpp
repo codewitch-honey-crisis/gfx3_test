@@ -104,7 +104,7 @@ gfx_result win_font_decoder::character(const table& t, uint8_t ch, raster_glyph*
 gfx_result win_font_decoder::glyph(size_t strike, int32_t codepoint, raster_glyph* out_glyph) const {
     if (strike >= m_count) return gfx_result::invalid_state;
     const table& t = m_tables[strike];
-    const text_encoder& e = m_encoding != nullptr ? *m_encoding : t.charset == 255 ? code_page::cp437 : code_page::cp1252;
+    const text_encoder& e = m_encoding != nullptr ? *m_encoding : t.charset == 255 ? text_encoding::cp437 : text_encoding::cp1252;
     uint8_t ch = 0;
     size_t n = 1;
     if (e.from_utf32(codepoint, &ch, &n) != text_result::success || ch < t.first || ch > t.last) return gfx_result::invalid_argument;
@@ -114,14 +114,14 @@ gfx_result win_font_decoder::default_glyph(size_t strike, raster_glyph* out_glyp
     if (strike >= m_count) return gfx_result::invalid_state;
     return character(m_tables[strike], m_tables[strike].fallback, out_glyph);
 }
-gfx_result win_font_decoder::decode(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const {
+gfx_result win_font_decoder::decode(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride) const {
     if (strike >= m_count || (window.x1 & 7) != 0) return gfx_result::invalid_argument;
     // the picture is stored in columns a byte wide, each from top to bottom
     const uint32_t height = m_tables[strike].info.height;
     const size_t rows = size_t(window.y2) - window.y1 + 1;
     for (uint16_t c = window.x1 >> 3; c <= window.x2 >> 3; ++c) {
         uint32_t at = glyph.data + c * height + window.y1;
-        uint8_t* p = out + (c - (window.x1 >> 3));
+        uint8_t* p = out_rows + (c - (window.x1 >> 3));
         uint8_t b[16];
         for (size_t left = rows; left != 0;) {
             const size_t n = left < sizeof(b) ? left : sizeof(b);

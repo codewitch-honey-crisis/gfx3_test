@@ -134,9 +134,9 @@ class text_layout {
     /// @param info the text (with a font)
     /// @param bounds the rectangle to write in
     /// @param out_area receives the area
-    /// @param out_size receives the font size used, if not null (what 0 came to)
+    /// @param out_font_size receives the font size the text would be drawn at, in pixels, if not null: the size that text_info asks for, or the one the layout chose when it asks for 0 (the largest that fits). It's not how much room the text takes: that's out_area
     /// @return the result; canceled if there's nothing to write
-    virtual gfx_result measure(const text_info& info, const srect16& bounds, srect16* out_area, fixed24_8* out_size = nullptr) const = 0;
+    virtual gfx_result measure(const text_info& info, const srect16& bounds, srect16* out_area, fixed24_8* out_font_size = nullptr) const = 0;
 };
 
 /// @brief Remembers what a font said about glyphs, so a layout that goes over
@@ -174,7 +174,7 @@ class text_layout_cache final {
     /// @return nothing
     text_layout_cache& operator=(const text_layout_cache&) = delete;
     /// @brief Gives back its memory.
-    ~text_layout_cache() { release(); }
+    ~text_layout_cache() { clear(true); }
     /// @brief A font's glyph, from memory or from the font.
     /// @param f the font
     /// @param size the size in pixels
@@ -183,8 +183,9 @@ class text_layout_cache final {
     /// @param out_glyph receives the glyph
     /// @return the font's result
     gfx_result glyph(const font& f, fixed24_8 size, int32_t codepoint, int32_t next_codepoint, font_glyph* out_glyph);
-    /// @brief Forgets everything and gives back its memory.
-    void release();
+    /// @brief Forgets everything. Its memory is kept, for what's next, unless you say.
+    /// @param release true to give back the memory taken from the allocator too
+    void clear(bool release = false);
 };
 
 /// @brief Left to right lines from the top down, broken, justified and turned
@@ -200,8 +201,8 @@ class default_text_layout final : public text_layout {
     struct frame;
     struct line;
     frame make_frame(const text_info& info, const srect16& bounds) const;
-    gfx_result get(const frame& f, int32_t codepoint, int32_t next, font_glyph* out) const;
-    gfx_result next_line(const frame& f, size_t start, line* out) const;
+    gfx_result get(const frame& f, int32_t codepoint, int32_t next, font_glyph* out_glyph) const;
+    gfx_result next_line(const frame& f, size_t start, line* out_line) const;
     gfx_result extent(const frame& f, int32_t* out_width, uint32_t* out_lines, bool* out_split) const;
     gfx_result prepare(frame* f) const;
     gfx_result place(const text_info& info, const srect16& bounds, const srect16* visible, text_glyph_callback callback, void* state) const;
@@ -220,6 +221,7 @@ class default_text_layout final : public text_layout {
     /// @brief Optional: remembers measurements. Worth it for text that's wrapped or centered, which is gone over more than once.
     text_layout_cache* cache;
 
+    /// @brief A layout: words wrapped, from the top left, unless you say otherwise.
     /// @param justify_ where the text sits
     /// @param wrap_ how long lines are broken
     /// @param turned_ which way the text is turned
@@ -227,9 +229,30 @@ class default_text_layout final : public text_layout {
     explicit default_text_layout(text_justify justify_ = text_justify::top_left, text_wrap wrap_ = text_wrap::word, rotation turned_ = rotation::none,
                                  const smargins16& margins_ = smargins16())
         : justify(justify_), wrap(wrap_), turned(turned_), tab_width(4), margins(margins_), cache(nullptr) {}
+    /// @brief Places text, a glyph at a time.
+    /// @param info the text (with a font)
+    /// @param bounds the rectangle to write in
+    /// @param callback receives each glyph
+    /// @param state passed to callback
+    /// @return the result
     gfx_result layout(const text_info& info, const srect16& bounds, text_glyph_callback callback, void* state) const override;
+    /// @brief layout() for a draw that only shows part of the destination, as each strip of
+    /// a back buffer does. Glyphs wholly outside visible may be left out, so a layout can
+    /// skip the lines there. By default nothing is.
+    /// @param info the text (with a font)
+    /// @param bounds the rectangle to write in
+    /// @param visible the part of the destination that shows
+    /// @param callback receives each glyph
+    /// @param state passed to callback
+    /// @return the result
     gfx_result layout_visible(const text_info& info, const srect16& bounds, const srect16& visible, text_glyph_callback callback, void* state) const override;
-    gfx_result measure(const text_info& info, const srect16& bounds, srect16* out_area, fixed24_8* out_size = nullptr) const override;
+    /// @brief Measures text: the smallest rectangle around its lines, where they'd be written.
+    /// @param info the text (with a font)
+    /// @param bounds the rectangle to write in
+    /// @param out_area receives the area
+    /// @param out_font_size receives the font size the text would be drawn at, in pixels, if not null: the size that text_info asks for, or the one the layout chose when it asks for 0 (the largest that fits). It's not how much room the text takes: that's out_area
+    /// @return the result; canceled if there's nothing to write
+    gfx_result measure(const text_info& info, const srect16& bounds, srect16* out_area, fixed24_8* out_font_size = nullptr) const override;
 };
 }  // namespace gfx
 #endif  // GFX_TEXT_HPP

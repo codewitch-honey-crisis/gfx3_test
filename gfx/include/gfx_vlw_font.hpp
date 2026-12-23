@@ -35,17 +35,44 @@ class vlw_font_decoder final : public raster_font_decoder {
     vlw_font_decoder& operator=(const vlw_font_decoder&) = delete;
     /// @brief Frees its table.
     ~vlw_font_decoder() { deinitialize(); }
+    /// @brief Reads the file's headers. Call it before use: until it succeeds, the rest gives nothing.
+    /// @return the result: not_supported for a kind of file it can't read
     [[nodiscard]] gfx_result initialize() override;
+    /// @brief True once initialize() has succeeded.
+    /// @return true once initialize() has succeeded
     bool initialized() const override { return m_marks != nullptr; }
+    /// @brief Forgets the file, and frees what was kept of it.
     void deinitialize() override;
+    /// @brief How many strikes (sizes) the file holds.
+    /// @return the number of strikes
     size_t strikes() const override { return initialized() ? 1 : 0; }
+    /// @brief Describes a strike.
+    /// @param index which strike (below strikes())
+    /// @return the strike
     raster_strike strike(size_t index) const override {
         (void)index;
         return m_info;
     }
+    /// @brief Finds a glyph.
+    /// @param strike which strike
+    /// @param codepoint the Unicode codepoint
+    /// @param out_glyph receives the glyph
+    /// @return invalid_argument if the strike doesn't have it
     gfx_result glyph(size_t strike, int32_t codepoint, raster_glyph* out_glyph) const override;
+    /// @brief The glyph drawn for codepoints a strike doesn't have.
+    /// @param strike which strike
+    /// @param out_glyph receives the glyph
+    /// @return the result
     gfx_result default_glyph(size_t strike, raster_glyph* out_glyph) const override;
-    gfx_result decode(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const override;
+    /// @brief Decodes a glyph's picture, or part of it, into a buffer: packed coverage at the strike's
+    /// depth, most significant bit first, each row starting on a byte.
+    /// @param strike which strike
+    /// @param glyph the glyph, from glyph() or default_glyph()
+    /// @param window the part to read; its left edge must fall on a byte
+    /// @param out_rows receives the rows
+    /// @param stride the bytes from one row to the next in out_rows
+    /// @return the result
+    gfx_result decode(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride) const override;
 };
 }  // namespace gfx
 #endif  // GFX_VLW_FONT_HPP

@@ -412,33 +412,48 @@ struct pixel {
         /// @brief The index, or -1.
         static constexpr int value = helpers::index_of<Name, typename ChannelTraits::name_type...>();
     };
+    /// @brief The index of the channel named Name (-1 if absent).
+    template <typename Name>
+    static constexpr int channel_index_by_name_v = channel_index_by_name<Name>::value;
     /// @brief The channel named Name. A compile error if absent.
     template <typename Name>
-    using channel_by_name = channel_by_index<size_t(channel_index_by_name<Name>::value)>;
+    using channel_by_name = channel_by_index<size_t(channel_index_by_name_v<Name>)>;
     /// @brief True (`::value`) if every name in Names is a channel of this pixel.
     template <typename... Names>
     struct has_channel_names {
         /// @brief The result.
         static constexpr bool value = ((channel_index_by_name<Names>::value >= 0) && ...);
     };
+    /// @brief True if every name in Names is a channel of this pixel.
+    template <typename... Names>
+    static constexpr bool has_channel_names_v = has_channel_names<Names...>::value;
     /// @brief True (`::value`) if the color channels are exactly Names, in any order.
     template <typename... Names>
     struct is_color_model {
         /// @brief The result.
         static constexpr bool value = sizeof...(Names) == color_channels && (helpers::is_color_name_in<Names, ChannelTraits...>() && ...);
     };
+    /// @brief True if the color channels are exactly Names, in any order.
+    template <typename... Names>
+    static constexpr bool is_color_model_v = is_color_model<Names...>::value;
     /// @brief True (`::value`) if PixelRhs has the same channels as this pixel, in the same order.
     template <typename PixelRhs>
     struct equals {
         /// @brief The result.
         static constexpr bool value = helpers::is_same_v<typename PixelRhs::template rebind_endian<Endian>, pixel>;
     };
+    /// @brief True if PixelRhs has the same channels as this pixel, in the same order.
+    template <typename PixelRhs>
+    static constexpr bool equals_v = equals<PixelRhs>::value;
     /// @brief True (`::value`) if PixelRhs is exactly this type.
     template <typename PixelRhs>
     struct equals_exact {
         /// @brief The result.
         static constexpr bool value = helpers::is_same_v<PixelRhs, pixel>;
     };
+    /// @brief True if PixelRhs is exactly this type.
+    template <typename PixelRhs>
+    static constexpr bool equals_exact_v = equals_exact<PixelRhs>::value;
     /// @brief This pixel's channels with another byte order.
     template <endian E>
     using rebind_endian = pixel<E, ChannelTraits...>;
@@ -597,14 +612,14 @@ struct pixel {
     /// @return the channel's value
     template <typename Name>
     constexpr auto channel() const {
-        return channel<size_t(channel_index_by_name<Name>::value)>();
+        return channel<size_t(channel_index_by_name_v<Name>)>();
     }
     /// @brief Sets the channels named Names to values, in order.
     /// @param values the values
     /// @return *this
     template <typename... Names>
     constexpr pixel& channel_in_place(typename channel_by_name<Names>::int_type... values) {
-        (channel_in_place<size_t(channel_index_by_name<Names>::value)>(values), ...);
+        (channel_in_place<size_t(channel_index_by_name_v<Names>)>(values), ...);
         return *this;
     }
     /// @brief Returns a copy with the channels named Names set to values, in order.
@@ -618,14 +633,14 @@ struct pixel {
     /// @return the channel's value, 0-255
     template <typename Name>
     constexpr uint8_t channel8() const {
-        return channel8<size_t(channel_index_by_name<Name>::value)>();
+        return channel8<size_t(channel_index_by_name_v<Name>)>();
     }
     /// @brief Sets the channel named Name from a 0-255 value.
     /// @param v the value
     /// @return *this
     template <typename Name>
     constexpr pixel& channel8_in_place(uint8_t v) {
-        return channel8_in_place<size_t(channel_index_by_name<Name>::value)>(v);
+        return channel8_in_place<size_t(channel_index_by_name_v<Name>)>(v);
     }
     /// @brief Returns a copy with the channel named Name set from a 0-255 value.
     /// @param v the value
@@ -639,14 +654,14 @@ struct pixel {
     /// @return the channel's value, 0 to 1
     template <typename Name>
     constexpr auto channelr() const {
-        return channelr<size_t(channel_index_by_name<Name>::value)>();
+        return channelr<size_t(channel_index_by_name_v<Name>)>();
     }
     /// @brief Sets the channel named Name from a real value (0 to 1).
     /// @param v the value
     /// @return *this
     template <typename Name>
     constexpr pixel& channelr_in_place(typename channel_by_name<Name>::real_type v) {
-        return channelr_in_place<size_t(channel_index_by_name<Name>::value)>(v);
+        return channelr_in_place<size_t(channel_index_by_name_v<Name>)>(v);
     }
     /// @brief Returns a copy with the channel named Name set from a real value.
     /// @param v the value
@@ -968,9 +983,16 @@ struct pixel {
 
 /// @brief True (`::value`) if T is a pixel type.
 template <typename T>
-struct is_pixel { static constexpr bool value = false; };
+struct is_pixel {
+    /// @brief The result.
+    static constexpr bool value = false;
+};
+/// @brief A pixel is one.
 template <endian E, typename... Cs>
-struct is_pixel<pixel<E, Cs...>> { static constexpr bool value = true; };
+struct is_pixel<pixel<E, Cs...>> {
+    /// @brief True.
+    static constexpr bool value = true;
+};
 /// @brief True if T is a pixel type.
 template <typename T>
 inline constexpr bool is_pixel_v = is_pixel<T>::value;
@@ -1107,6 +1129,116 @@ using rgbwa_pixel = pixel<E,
 template <size_t BitDepth, endian E = endian::native>
 using alpha_pixel = pixel<E, helpers::alpha_traits<BitDepth>>;
 
+// the same with the byte order spelled out: rgb_pixel_be<16> is what most displays take.
+// (Pixels under a byte have no byte order, and exist only as native.)
+
+/// @brief rgb_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using rgb_pixel_be = rgb_pixel<BitDepth, endian::big>;
+/// @brief rgb_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using rgb_pixel_le = rgb_pixel<BitDepth, endian::little>;
+/// @brief rgba_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using rgba_pixel_be = rgba_pixel<BitDepth, endian::big>;
+/// @brief rgba_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using rgba_pixel_le = rgba_pixel<BitDepth, endian::little>;
+/// @brief argb_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using argb_pixel_be = argb_pixel<BitDepth, endian::big>;
+/// @brief argb_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using argb_pixel_le = argb_pixel<BitDepth, endian::little>;
+/// @brief rgb666_pixel, stored big endian whatever the machine is.
+using rgb666_pixel_be = rgb666_pixel<endian::big>;
+/// @brief rgb666_pixel, stored little endian whatever the machine is.
+using rgb666_pixel_le = rgb666_pixel<endian::little>;
+/// @brief gsc_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using gsc_pixel_be = gsc_pixel<BitDepth, endian::big>;
+/// @brief gsc_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using gsc_pixel_le = gsc_pixel<BitDepth, endian::little>;
+/// @brief yuv_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using yuv_pixel_be = yuv_pixel<BitDepth, endian::big>;
+/// @brief yuv_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using yuv_pixel_le = yuv_pixel<BitDepth, endian::little>;
+/// @brief yuva_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using yuva_pixel_be = yuva_pixel<BitDepth, endian::big>;
+/// @brief yuva_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using yuva_pixel_le = yuva_pixel<BitDepth, endian::little>;
+/// @brief ycbcr_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using ycbcr_pixel_be = ycbcr_pixel<BitDepth, endian::big>;
+/// @brief ycbcr_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using ycbcr_pixel_le = ycbcr_pixel<BitDepth, endian::little>;
+/// @brief ycbcra_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using ycbcra_pixel_be = ycbcra_pixel<BitDepth, endian::big>;
+/// @brief ycbcra_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using ycbcra_pixel_le = ycbcra_pixel<BitDepth, endian::little>;
+/// @brief indexed_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using indexed_pixel_be = indexed_pixel<BitDepth, endian::big>;
+/// @brief indexed_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using indexed_pixel_le = indexed_pixel<BitDepth, endian::little>;
+/// @brief hsv_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using hsv_pixel_be = hsv_pixel<BitDepth, endian::big>;
+/// @brief hsv_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using hsv_pixel_le = hsv_pixel<BitDepth, endian::little>;
+/// @brief hsva_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using hsva_pixel_be = hsva_pixel<BitDepth, endian::big>;
+/// @brief hsva_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using hsva_pixel_le = hsva_pixel<BitDepth, endian::little>;
+/// @brief hsl_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using hsl_pixel_be = hsl_pixel<BitDepth, endian::big>;
+/// @brief hsl_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using hsl_pixel_le = hsl_pixel<BitDepth, endian::little>;
+/// @brief hsla_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using hsla_pixel_be = hsla_pixel<BitDepth, endian::big>;
+/// @brief hsla_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using hsla_pixel_le = hsla_pixel<BitDepth, endian::little>;
+/// @brief cmyk_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using cmyk_pixel_be = cmyk_pixel<BitDepth, endian::big>;
+/// @brief cmyk_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using cmyk_pixel_le = cmyk_pixel<BitDepth, endian::little>;
+/// @brief cmyka_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using cmyka_pixel_be = cmyka_pixel<BitDepth, endian::big>;
+/// @brief cmyka_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using cmyka_pixel_le = cmyka_pixel<BitDepth, endian::little>;
+/// @brief rgbw_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using rgbw_pixel_be = rgbw_pixel<BitDepth, endian::big>;
+/// @brief rgbw_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using rgbw_pixel_le = rgbw_pixel<BitDepth, endian::little>;
+/// @brief rgbwa_pixel, stored big endian whatever the machine is.
+template <size_t BitDepth>
+using rgbwa_pixel_be = rgbwa_pixel<BitDepth, endian::big>;
+/// @brief rgbwa_pixel, stored little endian whatever the machine is.
+template <size_t BitDepth>
+using rgbwa_pixel_le = rgbwa_pixel<BitDepth, endian::little>;
+
 // ---------------------------------------------------------------------------
 // conversion
 
@@ -1130,19 +1262,19 @@ constexpr rgba_q16 to_rgba_q16(const P& px) {
     using n = channel_name;
     rgba_q16 o{0, 0, 0, fp16_one};
     if constexpr (P::has_alpha) o.a = ch_q16<P, n::A>(px);
-    if constexpr (P::template is_color_model<n::R, n::G, n::B>::value) {
+    if constexpr (P::template is_color_model_v<n::R, n::G, n::B>) {
         o.r = ch_q16<P, n::R>(px);
         o.g = ch_q16<P, n::G>(px);
         o.b = ch_q16<P, n::B>(px);
-    } else if constexpr (P::template is_color_model<n::R, n::G, n::B, n::W>::value) {
+    } else if constexpr (P::template is_color_model_v<n::R, n::G, n::B, n::W>) {
         // white contributes a third to each of R, G and B (21845 = 1/3 in Q16)
         const uint32_t w = math::fx_mul_narrow<16, uint32_t>(ch_q16<P, n::W>(px), 21845);
         o.r = fp16_clampu(int32_t(ch_q16<P, n::R>(px) + w));
         o.g = fp16_clampu(int32_t(ch_q16<P, n::G>(px) + w));
         o.b = fp16_clampu(int32_t(ch_q16<P, n::B>(px) + w));
-    } else if constexpr (P::template is_color_model<n::L>::value) {
+    } else if constexpr (P::template is_color_model_v<n::L>) {
         o.r = o.g = o.b = ch_q16<P, n::L>(px);
-    } else if constexpr (P::template is_color_model<n::Y, n::U, n::V>::value) {
+    } else if constexpr (P::template is_color_model_v<n::Y, n::U, n::V>) {
         // BT.601 studio swing: coefficients x65536
         // 1.164=76284 1.596=104595 0.392=25690 0.813=53281 2.017=132187
         const int64_t y = (int64_t)ch_q16<P, n::Y>(px) * 255 - 16 * (int64_t)fp16_one;
@@ -1151,7 +1283,7 @@ constexpr rgba_q16 to_rgba_q16(const P& px) {
         o.r = fp16_clampu(math::trunc_div<int64_t>(math::fx_mul<16, int64_t>(y, 76284) + math::fx_mul<16, int64_t>(v, 104595), 255));
         o.g = fp16_clampu(math::trunc_div<int64_t>(math::fx_mul<16, int64_t>(y, 76284) - math::fx_mul<16, int64_t>(u, 25690) - math::fx_mul<16, int64_t>(v, 53281), 255));
         o.b = fp16_clampu(math::trunc_div<int64_t>(math::fx_mul<16, int64_t>(y, 76284) + math::fx_mul<16, int64_t>(u, 132187), 255));
-    } else if constexpr (P::template is_color_model<n::Y, n::Cb, n::Cr>::value) {
+    } else if constexpr (P::template is_color_model_v<n::Y, n::Cb, n::Cr>) {
         // BT.601 full range (JFIF): 1.402=91881 0.344136=22554 0.714136=46802 1.772=116130
         const int64_t y = ch_q16<P, n::Y>(px);
         const int64_t cb = (int64_t)ch_q16<P, n::Cb>(px) - fp16_half;
@@ -1159,7 +1291,7 @@ constexpr rgba_q16 to_rgba_q16(const P& px) {
         o.r = fp16_clampu(y + math::fx_mul<16, int64_t>(cr, 91881));
         o.g = fp16_clampu(y - math::fx_mul<16, int64_t>(cb, 22554) - math::fx_mul<16, int64_t>(cr, 46802));
         o.b = fp16_clampu(y + math::fx_mul<16, int64_t>(cb, 116130));
-    } else if constexpr (P::template is_color_model<n::H, n::S, n::V>::value) {
+    } else if constexpr (P::template is_color_model_v<n::H, n::S, n::V>) {
         const uint32_t h = ch_q16<P, n::H>(px), s = ch_q16<P, n::S>(px), v = ch_q16<P, n::V>(px);
         const uint64_t h6 = (uint64_t)h * 6;
         const int i = (int)(h6 >> 16);
@@ -1175,7 +1307,7 @@ constexpr rgba_q16 to_rgba_q16(const P& px) {
             case 4: o.r = t; o.g = p; o.b = v; break;
             default: o.r = v; o.g = p; o.b = q; break;
         }
-    } else if constexpr (P::template is_color_model<n::H, n::S, n::L>::value) {
+    } else if constexpr (P::template is_color_model_v<n::H, n::S, n::L>) {
         const uint32_t h = ch_q16<P, n::H>(px), s = ch_q16<P, n::S>(px), l = ch_q16<P, n::L>(px);
         if (s == 0) {
             o.r = o.g = o.b = l;
@@ -1187,7 +1319,7 @@ constexpr rgba_q16 to_rgba_q16(const P& px) {
             o.g = fp16_hue2rgb(p, q, (int64_t)h);
             o.b = fp16_hue2rgb(p, q, (int64_t)h - third);
         }
-    } else if constexpr (P::template is_color_model<n::C, n::M, n::Y, n::K>::value) {
+    } else if constexpr (P::template is_color_model_v<n::C, n::M, n::Y, n::K>) {
         const uint32_t ik = fp16_one - ch_q16<P, n::K>(px);
         o.r = math::fx_mul<16, uint32_t>(fp16_one - ch_q16<P, n::C>(px), ik);
         o.g = math::fx_mul<16, uint32_t>(fp16_one - ch_q16<P, n::M>(px), ik);
@@ -1224,11 +1356,11 @@ constexpr P from_rgba_q16(const rgba_q16& c) {
     if constexpr (P::has_alpha) set_q16<P, n::A>(px, c.a);
     const uint32_t mx = c.r > c.g ? (c.r > c.b ? c.r : c.b) : (c.g > c.b ? c.g : c.b);
     const uint32_t mn = c.r < c.g ? (c.r < c.b ? c.r : c.b) : (c.g < c.b ? c.g : c.b);
-    if constexpr (P::template is_color_model<n::R, n::G, n::B>::value) {
+    if constexpr (P::template is_color_model_v<n::R, n::G, n::B>) {
         set_q16<P, n::R>(px, c.r);
         set_q16<P, n::G>(px, c.g);
         set_q16<P, n::B>(px, c.b);
-    } else if constexpr (P::template is_color_model<n::R, n::G, n::B, n::W>::value) {
+    } else if constexpr (P::template is_color_model_v<n::R, n::G, n::B, n::W>) {
         // inverse of the RGBW source rule: W carries 3x the common component
         const uint32_t w = mn * 3 > fp16_one ? fp16_one : mn * 3;
         const uint32_t w3 = math::fx_mul_narrow<16, uint32_t>(w, 21845);
@@ -1236,25 +1368,25 @@ constexpr P from_rgba_q16(const rgba_q16& c) {
         set_q16<P, n::G>(px, fp16_clampu(int32_t(c.g) - int32_t(w3)));
         set_q16<P, n::B>(px, fp16_clampu(int32_t(c.b) - int32_t(w3)));
         set_q16<P, n::W>(px, w);
-    } else if constexpr (P::template is_color_model<n::L>::value) {
+    } else if constexpr (P::template is_color_model_v<n::L>) {
         // luma: .299/.587/.114 at Q15 (9798 + 19235 + 3735 = 32768), so the
         // sum is at most 2^31 and the math stays 32-bit
         set_q16<P, n::L>(px, (c.r * 9798u + c.g * 19235u + c.b * 3735u + 16384u) >> 15);
-    } else if constexpr (P::template is_color_model<n::Y, n::U, n::V>::value) {
+    } else if constexpr (P::template is_color_model_v<n::Y, n::U, n::V>) {
         const int64_t r = c.r, g = c.g, b = c.b;
         set_q16<P, n::Y>(px, fp16_clampu(math::fx_mul<16, int64_t>(r, 16843) + math::fx_mul<16, int64_t>(g, 33030) + math::fx_mul<16, int64_t>(b, 6423) + 4112));
         set_q16<P, n::U>(px, fp16_clampu(math::fx_mul<16, int64_t>(r, -9699) + math::fx_mul<16, int64_t>(g, -19070) + math::fx_mul<16, int64_t>(b, 28770) + 32896));
         set_q16<P, n::V>(px, fp16_clampu(math::fx_mul<16, int64_t>(r, 28770) + math::fx_mul<16, int64_t>(g, -24117) + math::fx_mul<16, int64_t>(b, -4653) + 32896));
-    } else if constexpr (P::template is_color_model<n::Y, n::Cb, n::Cr>::value) {
+    } else if constexpr (P::template is_color_model_v<n::Y, n::Cb, n::Cr>) {
         const int64_t y = math::fx_mul<16, int64_t>(c.r, 19595) + math::fx_mul<16, int64_t>(c.g, 38470) + math::fx_mul<16, int64_t>(c.b, 7471);
         set_q16<P, n::Y>(px, fp16_clampu(y));
         set_q16<P, n::Cb>(px, fp16_clampu(math::fx_mul<16, int64_t>((int64_t)c.b - y, 36981) + (int64_t)fp16_half));
         set_q16<P, n::Cr>(px, fp16_clampu(math::fx_mul<16, int64_t>((int64_t)c.r - y, 46741) + (int64_t)fp16_half));
-    } else if constexpr (P::template is_color_model<n::H, n::S, n::V>::value) {
+    } else if constexpr (P::template is_color_model_v<n::H, n::S, n::V>) {
         set_q16<P, n::H>(px, q16_hue(c.r, c.g, c.b, mx, mn));
         set_q16<P, n::S>(px, mx == 0 ? 0 : (uint32_t)math::mul_div<uint64_t>(mx - mn, fp16_one, mx));
         set_q16<P, n::V>(px, mx);
-    } else if constexpr (P::template is_color_model<n::H, n::S, n::L>::value) {
+    } else if constexpr (P::template is_color_model_v<n::H, n::S, n::L>) {
         const uint32_t l = (mx + mn) >> 1;
         uint32_t s = 0;
         if (mx != mn) {
@@ -1264,7 +1396,7 @@ constexpr P from_rgba_q16(const rgba_q16& c) {
         set_q16<P, n::H>(px, q16_hue(c.r, c.g, c.b, mx, mn));
         set_q16<P, n::S>(px, s);
         set_q16<P, n::L>(px, l);
-    } else if constexpr (P::template is_color_model<n::C, n::M, n::Y, n::K>::value) {
+    } else if constexpr (P::template is_color_model_v<n::C, n::M, n::Y, n::K>) {
         set_q16<P, n::K>(px, fp16_one - mx);
         if (mx) {
             set_q16<P, n::C>(px, (uint32_t)math::mul_div<uint64_t>(mx - c.r, fp16_one, mx));
@@ -1286,7 +1418,7 @@ struct same_color_model {
         if constexpr (!Ch::color_channel) {
             return true;
         } else {
-            constexpr int idx = Dst::template channel_index_by_name<typename Ch::name_type>::value;
+            constexpr int idx = Dst::template channel_index_by_name_v<typename Ch::name_type>;
             if constexpr (idx < 0) {
                 return false;
             } else {
@@ -1305,6 +1437,8 @@ struct same_color_model {
     }
     static constexpr bool value = compute();
 };
+template <typename Src, typename Dst>
+inline constexpr bool same_color_model_v = same_color_model<Src, Dst>::value;
 }  // namespace helpers
 
 /// @brief Converts a pixel to another pixel type.
@@ -1323,7 +1457,7 @@ constexpr Dst convert(Src source) {
         return source;
     } else {
         static_assert(!Src::is_indexed && !Dst::is_indexed, "Indexed pixels convert through a palette");
-        if constexpr (helpers::same_color_model<Src, Dst>::value && helpers::plain_channels<Src>() && helpers::plain_channels<Dst>()) {
+        if constexpr (helpers::same_color_model_v<Src, Dst> && helpers::plain_channels<Src>() && helpers::plain_channels<Dst>()) {
             // every channel runs 0..max with scale == max: a rescaled value
             // can't be out of range, so build the logical value with shifts
             // and ORs, no per-channel clamping
@@ -1344,7 +1478,7 @@ constexpr Dst convert(Src source) {
                 }
             });
             return Dst::from_logical(l);
-        } else if constexpr (helpers::same_color_model<Src, Dst>::value) {
+        } else if constexpr (helpers::same_color_model_v<Src, Dst>) {
             Dst result = Dst::from_logical(0);
             Dst::for_each_channel([&](auto dch) {
                 using dc = decltype(dch);
@@ -1374,7 +1508,7 @@ namespace helpers {
 // the channel Name exists with this bit depth and shift (in the logical value)
 template <typename P, typename Name>
 constexpr bool pixel_channel_at(size_t depth, size_t shift) {
-    if constexpr (P::template channel_index_by_name<Name>::value < 0) {
+    if constexpr (P::template channel_index_by_name_v<Name> < 0) {
         (void)depth;
         (void)shift;
         return false;
@@ -1408,7 +1542,7 @@ constexpr Dst convert(Src source, Dst background) {
         (void)background;  // gcc 7 (AVR) warns it's set but unused here
         return convert<Dst>(source);
     } else if constexpr (!Dst::has_alpha && !Dst::is_indexed &&
-                         (Dst::template is_color_model<n::R, n::G, n::B>::value || Dst::template is_color_model<n::L>::value)) {
+                         (Dst::template is_color_model_v<n::R, n::G, n::B> || Dst::template is_color_model_v<n::L>)) {
         // an opaque RGB or gray destination: convert the color once and blend
         // in the destination's own channels (8-bit weights, 32-bit math)
         // instead of compositing at Q16. Within a step of the exact result.
@@ -1465,13 +1599,13 @@ constexpr Dst convert(Src source, Dst background) {
 
 /// @brief Converts a pixel, writing the result through a pointer (2.x style).
 /// @param source the pixel to convert
-/// @param result receives the converted pixel
+/// @param out_pixel receives the converted pixel
 /// @param background optional: composite over this pixel using the source's alpha
-/// @return invalid_argument if result is null, otherwise success
+/// @return invalid_argument if out_pixel is null, otherwise success
 template <typename Src, typename Dst, typename = helpers::enable_if_t<is_pixel_v<Dst> && is_pixel_v<Src>>>
-constexpr gfx_result convert(Src source, Dst* result, const Dst* background = nullptr) {
-    if (result == nullptr) return gfx_result::invalid_argument;
-    *result = (background == nullptr) ? convert<Dst>(source) : convert<Dst>(source, *background);
+constexpr gfx_result convert(Src source, Dst* out_pixel, const Dst* background = nullptr) {
+    if (out_pixel == nullptr) return gfx_result::invalid_argument;
+    *out_pixel = (background == nullptr) ? convert<Dst>(source) : convert<Dst>(source, *background);
     return gfx_result::success;
 }
 

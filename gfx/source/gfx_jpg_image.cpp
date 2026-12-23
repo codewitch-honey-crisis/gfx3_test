@@ -67,7 +67,7 @@ struct idct<2> {
     }
 };
 template <int N>
-void to_pixels(const int16_t* c, uint32_t* mid, uint8_t* out, size_t stride) {
+void to_pixels(const int16_t* c, uint32_t* mid, uint8_t* out_rows, size_t stride) {
     uint32_t s[size_t(N)], d[size_t(N)];
     for (int x = 0; x < N; ++x) {
         int32_t any = 0;
@@ -82,7 +82,7 @@ void to_pixels(const int16_t* c, uint32_t* mid, uint8_t* out, size_t stride) {
         idct<N>::line(s, d);
         for (int y = 0; y < N; ++y) mid[y * N + x] = uint32_t(int32_t(d[y] + 1024u) >> 11);
     }
-    for (int y = 0; y < N; ++y, out += stride) {
+    for (int y = 0; y < N; ++y, out_rows += stride) {
         idct<N>::line(mid + y * N, d);
         int32_t all = 0;
         for (int x = 0; x < N; ++x) {
@@ -93,7 +93,7 @@ void to_pixels(const int16_t* c, uint32_t* mid, uint8_t* out, size_t stride) {
         if (uint32_t(all) > 255u) {
             for (int x = 0; x < N; ++x) d[x] = clamp8(int32_t(d[x]));
         }
-        for (int x = 0; x < N; ++x) out[x] = uint8_t(d[x]);
+        for (int x = 0; x < N; ++x) out_rows[x] = uint8_t(d[x]);
     }
 }
 // how a component is made: its blocks' side, and what's left to repeat
@@ -290,16 +290,16 @@ struct jpg_image_decoder::run final {
         return true;
     }
     // (not inlined: its rows of sums shouldn't be there while a piece is drawn)
-    GFX_NOINLINE void pixels(int side, int last, uint8_t* out, size_t stride) {
+    GFX_NOINLINE void pixels(int side, int last, uint8_t* out_rows, size_t stride) {
         if (last == 0) {
             // one color
             const uint8_t v = clamp8(((int32_t(block[0]) + 4) >> 3) + 128);
-            for (int y = 0; y < side; ++y, out += stride) memset(out, v, size_t(side));
+            for (int y = 0; y < side; ++y, out_rows += stride) memset(out_rows, v, size_t(side));
             return;
         }
-        if (side == 8) to_pixels<8>(block, mid, out, stride);
-        else if (side == 4) to_pixels<4>(block, mid, out, stride);
-        else to_pixels<2>(block, mid, out, stride);
+        if (side == 8) to_pixels<8>(block, mid, out_rows, stride);
+        else if (side == 4) to_pixels<4>(block, mid, out_rows, stride);
+        else to_pixels<2>(block, mid, out_rows, stride);
         memset(block, 0, sizeof(block));
     }
     // a restart marker: what came before doesn't matter to what's next
@@ -445,10 +445,10 @@ gfx_result jpg_image_decoder::picture(run& r, unsigned reduction, const rect16& 
             const rect16 bounds(uint16_t(x), uint16_t(y), uint16_t(x + cw - 1), uint16_t(y + ch - 1));
             gfx_result result;
             if (m_count == 1) {
-                result = sink.block(image_block{bounds, planes[0].at, planes[0].stride, image_pixels::gray8});
+                result = sink.block(image_block{bounds, planes[0].at, planes[0].stride, pixel_format::gray8});
             } else {
                 colors(planes, r.rgb, made, w, cw, ch);
-                result = sink.block(image_block{bounds, made, size_t(w) * 3, image_pixels::rgb888});
+                result = sink.block(image_block{bounds, made, size_t(w) * 3, pixel_format::rgb888});
             }
             if (result != gfx_result::success) return result;
         }

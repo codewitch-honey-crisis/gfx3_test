@@ -53,7 +53,7 @@ struct failing final {
 struct opened final {
     const_buffer_stream in;
     stats_allocator heap;
-    auto_image_decoder decoder;
+    auto_raster_image_decoder decoder;
     raster_image img;
     template <size_t N>
     explicit opened(const uint8_t (&file)[N]) : in(file, N), heap(default_allocator()), decoder(in, heap), img(decoder, heap) {
@@ -98,28 +98,28 @@ TEST(image_detect_and_headers) {
     const struct {
         const uint8_t* data;
         size_t size;
-        image_format format;
+        image_format file;
         int w, h;
-        image_pixels pixels;
+        pixel_format format;
         gfx_result result;
     } files[] = {
-        {photo_jpg, sizeof(photo_jpg), image_format::jpg, 320, 240, image_pixels::rgb888, gfx_result::success},
-        {photo_png, sizeof(photo_png), image_format::png, 320, 240, image_pixels::rgb888, gfx_result::success},
-        {sprite_png, sizeof(sprite_png), image_format::png, 64, 64, image_pixels::rgba8888, gfx_result::success},
-        {small_444_jpg, sizeof(small_444_jpg), image_format::jpg, 48, 36, image_pixels::rgb888, gfx_result::success},
-        {small_gray_jpg, sizeof(small_gray_jpg), image_format::jpg, 48, 36, image_pixels::gray8, gfx_result::success},
-        {small_palette_png, sizeof(small_palette_png), image_format::png, 48, 36, image_pixels::rgb888, gfx_result::success},
-        {small_interlaced_png, sizeof(small_interlaced_png), image_format::png, 48, 36, image_pixels::rgb888, gfx_result::success},
-        {small_progressive_jpg, sizeof(small_progressive_jpg), image_format::jpg, 0, 0, image_pixels::gray8, gfx_result::not_supported},
+        {photo_jpg, sizeof(photo_jpg), image_format::jpg, 320, 240, pixel_format::rgb888, gfx_result::success},
+        {photo_png, sizeof(photo_png), image_format::png, 320, 240, pixel_format::rgb888, gfx_result::success},
+        {sprite_png, sizeof(sprite_png), image_format::png, 64, 64, pixel_format::rgba8888, gfx_result::success},
+        {small_444_jpg, sizeof(small_444_jpg), image_format::jpg, 48, 36, pixel_format::rgb888, gfx_result::success},
+        {small_gray_jpg, sizeof(small_gray_jpg), image_format::jpg, 48, 36, pixel_format::gray8, gfx_result::success},
+        {small_palette_png, sizeof(small_palette_png), image_format::png, 48, 36, pixel_format::rgb888, gfx_result::success},
+        {small_interlaced_png, sizeof(small_interlaced_png), image_format::png, 48, 36, pixel_format::rgb888, gfx_result::success},
+        {small_progressive_jpg, sizeof(small_progressive_jpg), image_format::jpg, 0, 0, pixel_format::gray8, gfx_result::not_supported},
     };
     for (const auto& f : files) {
         counting_stream in(f.data, f.size);
-        auto_image_decoder d(in);
+        auto_raster_image_decoder d(in);
         CHECK(d.initialize() == f.result);
-        CHECK(d.format() == f.format);
+        CHECK(d.file_format() == f.file);
         const raster_image img(d);
         CHECK(img.dimensions() == size16(uint16_t(f.w), uint16_t(f.h)));
-        CHECK(d.pixels() == f.pixels);
+        CHECK(d.format() == f.format);
         // the headers only
         CHECK(in.total < 1200);
     }
@@ -134,7 +134,7 @@ TEST(image_detect_and_headers) {
     CHECK(format_of(junk, sizeof(junk) - 1) == image_format::unknown);
     CHECK(format_of(nothing, 0) == image_format::unknown);
     const_buffer_stream s(junk, sizeof(junk));
-    auto_image_decoder d(s);
+    auto_raster_image_decoder d(s);
     CHECK(d.initialize() == gfx_result::not_supported);
     // drawing one that isn't ready
     png_image_decoder p(s);
@@ -279,7 +279,7 @@ TEST(image_stops_when_the_clip_does) {
     // how much of each file a clip to its top, or to nothing, reads
     auto read = [](const uint8_t* data, size_t size, const srect16& clip) {
         counting_stream in(data, size);
-        auto_image_decoder d(in);
+        auto_raster_image_decoder d(in);
         CHECK(d.initialize() == gfx_result::success);
         const raster_image img(d);
         bitmap<rgb16> b(k_dim, g_1);
@@ -341,9 +341,9 @@ TEST(image_same_as_a_copy) {
         memset(g_1, back, sizeof(g_1));
         memset(g_2, back, sizeof(g_2));
 #ifndef GFX_NO_FLOATING_POINT
-        const matrixr mr = matrixr::create_rotate(0.3f, pointf(float(w) / 2, float(h) / 2));
-        CHECK(draw::image(a, pointf(2.25f, 1.5f), o.img, 150, mr) == gfx_result::success);
-        CHECK(draw::copy(b, pointf(2.25f, 1.5f), src, copy_mode::blend, 150, mr) == gfx_result::success);
+        const matrixr mr = matrixr::create_rotate(0.3f, pointr(float(w) / 2, float(h) / 2));
+        CHECK(draw::image(a, pointr(2.25f, 1.5f), o.img, 150, mr) == gfx_result::success);
+        CHECK(draw::copy(b, pointr(2.25f, 1.5f), src, copy_mode::blend, 150, mr) == gfx_result::success);
         CHECK(same(a, b));
 #endif
         const coord_point between(part(2025, 100), part(1150, 100));
@@ -558,7 +558,7 @@ TEST(image_memory) {
                 const_buffer_stream in(data, size);
                 failing f(n);
                 stats_allocator heap(f.alloc);
-                auto_image_decoder d(in, heap);
+                auto_raster_image_decoder d(in, heap);
                 CHECK(d.initialize() == gfx_result::success);
                 const raster_image img(d, heap);
                 const gfx_result r = kind == 0 ? draw::fast_image(b, {0, 0}, img) : kind == 1 ? draw::fast_image(b, {0, 0}, img, part(4, 10)) : draw::image(b, spoint16(0, 0), img, matrix::create_rotate(9));
@@ -590,13 +590,13 @@ struct speckled final : raster_image_decoder {
     bool initialized() const override { return true; }
     void deinitialize() override {}
     size16 dimensions() const override { return size16(40, 30); }
-    image_pixels pixels() const override { return image_pixels::rgb888; }
+    pixel_format format() const override { return pixel_format::rgb888; }
     uint16_t block_height(unsigned) const override { return 1; }
     gfx_result decode(unsigned, const rect16& w, raster_image_sink& sink) const override {
         for (int y = w.y1; y <= w.y2; ++y) {
             for (int x = w.x1; x <= w.x2; ++x) {
                 const uint8_t px[3] = {uint8_t(x * 6), uint8_t(y * 8), 50};
-                const gfx_result r = sink.block(image_block{rect16(uint16_t(x), uint16_t(y), uint16_t(x), uint16_t(y)), px, 3, image_pixels::rgb888});
+                const gfx_result r = sink.block(image_block{rect16(uint16_t(x), uint16_t(y), uint16_t(x), uint16_t(y)), px, 3, pixel_format::rgb888});
                 if (r != gfx_result::success) return r;
             }
         }
@@ -671,7 +671,7 @@ TEST(image_damaged_files) {
             else for (int k = 0; k < 4; ++k) g_src[next() % f.size] = uint8_t(next());
             const_buffer_stream in(g_src, size);
             stats_allocator heap(default_allocator());
-            auto_image_decoder d(in, heap);
+            auto_raster_image_decoder d(in, heap);
             if (d.initialize() == gfx_result::success && d.dimensions().width < 2000 && d.dimensions().height < 2000) {
                 const raster_image img(d, heap);
                 const gfx_result r = draw::image(b, spoint16(1, 1), img, matrix::create_scale(part(8, 10), part(8, 10)));

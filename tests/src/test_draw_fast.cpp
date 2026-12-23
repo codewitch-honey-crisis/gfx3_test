@@ -28,9 +28,9 @@ struct counting_target {
     size16 dimensions() const { return size16(W, H); }
     rect16 bounds() const { return rect16(point16(0, 0), dimensions()); }
     const palette_type* palette() const { return nullptr; }
-    gfx_result point(point16 p, pixel_type* out) const {
+    gfx_result point(point16 p, pixel_type* out_pixel) const {
         if (p.x >= W || p.y >= H) return gfx_result::invalid_argument;
-        *out = pixel_type(v[p.y * W + p.x]);
+        *out_pixel = pixel_type(v[p.y * W + p.x]);
         return gfx_result::success;
     }
     gfx_result point(point16 p, pixel_type px) {

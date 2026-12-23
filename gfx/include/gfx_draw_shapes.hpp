@@ -230,6 +230,7 @@ class ellipse_edges final {
     int m_n;  // chords per quarter
 
    public:
+    /// @brief The edges of an ellipse.
     /// @param bounds the rectangle (inclusive; corners in any order)
     explicit ellipse_edges(const coord_rect& bounds) {
         const helpers::raster_box box(bounds);
@@ -242,10 +243,10 @@ class ellipse_edges final {
         m_n = helpers::raster_quarter_steps(r);
     }
     /// @brief The pixels the ellipse can touch.
-    /// @param out receives the result
+    /// @param out_bounds receives the result
     /// @return false when the ellipse is empty
-    bool bounds(srect16* out) const {
-        *out = m_box;
+    bool bounds(srect16* out_bounds) const {
+        *out_bounds = m_box;
         return true;
     }
     /// @brief Adds chords for a transform that stretches the shape by up to scale
@@ -300,6 +301,7 @@ class arc_edges final {
     bool m_full, m_empty;
 
    public:
+    /// @brief The edges of a pie wedge.
     /// @param bounds the ellipse's rectangle (inclusive; corners in any order)
     /// @param start_angle where the arc starts, in degrees
     /// @param end_angle where it ends, in degrees (clockwise from the start)
@@ -319,10 +321,10 @@ class arc_edges final {
         m_bounds = sw.bounds(box);
     }
     /// @brief The pixels the wedge can touch; false when the sweep is empty.
-    /// @param out receives the result
+    /// @param out_bounds receives the result
     /// @return false when the sweep is empty
-    bool bounds(srect16* out) const {
-        *out = m_bounds;
+    bool bounds(srect16* out_bounds) const {
+        *out_bounds = m_bounds;
         return !m_empty;
     }
     /// @brief Adds chords for a transform that stretches the shape by up to scale
@@ -384,6 +386,7 @@ class rounded_rectangle_edges final {
     int m_n;
 
    public:
+    /// @brief The edges of a rounded rectangle.
     /// @param bounds the rectangle (inclusive; corners in any order)
     /// @param radii the corner radii in pixels, horizontal and vertical
     rounded_rectangle_edges(const coord_rect& bounds, corner_radii radii) {
@@ -403,10 +406,10 @@ class rounded_rectangle_edges final {
         m_n = helpers::raster_quarter_steps(r);
     }
     /// @brief The pixels the shape can touch.
-    /// @param out receives the result
+    /// @param out_bounds receives the result
     /// @return false when the shape is empty
-    bool bounds(srect16* out) const {
-        *out = m_box;
+    bool bounds(srect16* out_bounds) const {
+        *out_bounds = m_box;
         return true;
     }
     /// @brief Adds chords for a transform that stretches the shape by up to scale
@@ -469,30 +472,30 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_ellipse(D
 /// @param destination the draw destination
 /// @param bounds the shape's rectangle (inclusive; corners in any order)
 /// @param paint a color in any pixel type, or a paint
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_ellipse(Destination& destination, const coord_rect& bounds,
-                                                                                                            Paint paint, const Transform& m,
+                                                                                                            Paint paint, const Transform& xform,
                                                                                                             const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
-    return helpers::raster_draw(destination, ellipse_edges(bounds), paint, fill_rule::non_zero, m, helpers::draw_scratch(scratch), clip);
+    return helpers::raster_draw(destination, ellipse_edges(bounds), paint, fill_rule::non_zero, xform, helpers::draw_scratch(scratch), clip);
 }
 /// @brief filled_ellipse() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
 /// @param bounds the shape's rectangle (inclusive; corners in any order)
 /// @param paint a color in any pixel type, or a paint
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_ellipse(Destination& destination, const coord_rect& bounds,
-                                                                                                            Paint paint, const Transform& m,
+                                                                                                            Paint paint, const Transform& xform,
                                                                                                             draw_cache& cache,
                                                                                                             const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, ellipse_edges(bounds), paint, fill_rule::non_zero, m, &cache, clip);
+    return helpers::raster_draw(destination, ellipse_edges(bounds), paint, fill_rule::non_zero, xform, &cache, clip);
 }
 /// @brief Fills a pie wedge of an ellipse, anti-aliased. Angles are in degrees,
 /// 0 is east, and the wedge sweeps clockwise from start_angle to end_angle,
@@ -530,16 +533,16 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_arc(Desti
 /// @param paint a color in any pixel type, or a paint
 /// @param start_angle the start, in degrees (an integer, a math::fixed or a float; see angle)
 /// @param end_angle the end, in degrees
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_arc(Destination& destination, const coord_rect& bounds,
                                                                                                         Paint paint, angle start_angle, angle end_angle,
-                                                                                                        const Transform& m,
+                                                                                                        const Transform& xform,
                                                                                                         const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
-    return helpers::raster_draw(destination, arc_edges(bounds, start_angle, end_angle), paint, fill_rule::non_zero, m, helpers::draw_scratch(scratch), clip);
+    return helpers::raster_draw(destination, arc_edges(bounds, start_angle, end_angle), paint, fill_rule::non_zero, xform, helpers::draw_scratch(scratch), clip);
 }
 /// @brief filled_arc() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
@@ -547,16 +550,16 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param paint a color in any pixel type, or a paint
 /// @param start_angle the start, in degrees (an integer, a math::fixed or a float; see angle)
 /// @param end_angle the end, in degrees
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_arc(Destination& destination, const coord_rect& bounds,
                                                                                                         Paint paint, angle start_angle, angle end_angle,
-                                                                                                        const Transform& m, draw_cache& cache,
+                                                                                                        const Transform& xform, draw_cache& cache,
                                                                                                         const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, arc_edges(bounds, start_angle, end_angle), paint, fill_rule::non_zero, m, &cache, clip);
+    return helpers::raster_draw(destination, arc_edges(bounds, start_angle, end_angle), paint, fill_rule::non_zero, xform, &cache, clip);
 }
 /// @brief Fills a rectangle, anti-aliased. Whole numbers cover the pixels
 /// fast_filled_rectangle() does. A fraction moves its edge by that much, so
@@ -589,27 +592,27 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_rectangle
 /// @param destination the draw destination
 /// @param bounds the shape's rectangle (inclusive; corners in any order)
 /// @param paint a color in any pixel type, or a paint
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_rectangle(
-    Destination& destination, const coord_rect& bounds, Paint paint, const Transform& m, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
-    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, corner_radii()), paint, fill_rule::non_zero, m, helpers::draw_scratch(scratch), clip);
+    Destination& destination, const coord_rect& bounds, Paint paint, const Transform& xform, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, corner_radii()), paint, fill_rule::non_zero, xform, helpers::draw_scratch(scratch), clip);
 }
 /// @brief filled_rectangle() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
 /// @param bounds the shape's rectangle (inclusive; corners in any order)
 /// @param paint a color in any pixel type, or a paint
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_rectangle(
-    Destination& destination, const coord_rect& bounds, Paint paint, const Transform& m, draw_cache& cache, const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, corner_radii()), paint, fill_rule::non_zero, m, &cache, clip);
+    Destination& destination, const coord_rect& bounds, Paint paint, const Transform& xform, draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, corner_radii()), paint, fill_rule::non_zero, xform, &cache, clip);
 }
 /// @brief Fills a rectangle with rounded corners, anti-aliased.
 /// @param destination the draw destination
@@ -647,14 +650,14 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> filled_rounded_r
 /// @param paint a color in any pixel type, or a paint
 /// @param radii the corner radii, horizontal and vertical; clamped to half the
 ///   rectangle's size (radii at least that large fill an ellipse)
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_rounded_rectangle(
-    Destination& destination, const coord_rect& bounds, Paint paint, corner_radii radii, const Transform& m, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
-    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, radii), paint, fill_rule::non_zero, m, helpers::draw_scratch(scratch), clip);
+    Destination& destination, const coord_rect& bounds, Paint paint, corner_radii radii, const Transform& xform, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, radii), paint, fill_rule::non_zero, xform, helpers::draw_scratch(scratch), clip);
 }
 /// @brief filled_rounded_rectangle() with a draw cache: scratch memory so big shapes and gradients draw faster.
 /// @param destination the draw destination
@@ -662,14 +665,14 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param paint a color in any pixel type, or a paint
 /// @param radii the corner radii, horizontal and vertical; clamped to half the
 ///   rectangle's size (radii at least that large fill an ellipse)
-/// @param m matrix::identity (no cost), a matrix or a matrixr
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
 /// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> filled_rounded_rectangle(
-    Destination& destination, const coord_rect& bounds, Paint paint, corner_radii radii, const Transform& m, draw_cache& cache, const Clip& clip = Clip()) {
-    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, radii), paint, fill_rule::non_zero, m, &cache, clip);
+    Destination& destination, const coord_rect& bounds, Paint paint, corner_radii radii, const Transform& xform, draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::raster_draw(destination, rounded_rectangle_edges(bounds, radii), paint, fill_rule::non_zero, xform, &cache, clip);
 }
 }  // namespace draw
 }  // namespace gfx

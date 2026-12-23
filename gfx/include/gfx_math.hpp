@@ -295,8 +295,10 @@ inline uint32_t div_shift(uint32_t n, uint32_t d, int shift, uint32_t cap) {
 /// @brief An unsigned 64-bit value as two 32-bit halves, for the rare places that
 /// need one without 64-bit library calls.
 struct u64_parts final {
-    /// @brief The high and low halves.
-    uint32_t hi, lo;
+    /// @brief The high half.
+    uint32_t hi;
+    /// @brief The low half.
+    uint32_t lo;
 };
 /// @brief a * b, full width, from 16-bit products.
 /// @param a the first value

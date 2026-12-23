@@ -21,7 +21,6 @@
 /// threads (both cores of an RP2040, say), define GFX_ATOMIC_INCREMENT(p) in
 /// gfx_conf.h: it adds 1 to the uint32_t at p, atomically, and gives the result.
 #include "gfx_core.hpp"
-#include "gfx_encoding.hpp"
 #include "gfx_math.hpp"
 #include "gfx_memory.hpp"
 #include "gfx_palette.hpp"
@@ -105,10 +104,23 @@ enum struct font_format : uint8_t {
 /// @return the format, or unknown
 font_format detect_font(stream& source);
 
-/// @brief What every font decoder is (see stream_decoder).
-class font_decoder : public stream_decoder {
+/// @brief What every font decoder does. initialize() reads the headers, which say what's in
+/// the font. decode() (each kind of decoder has its own) reads one glyph: a picture goes into
+/// a buffer, as it's small and its size is known, and an outline to a sink. It's const, and
+/// can be called again.
+class font_decoder {
    protected:
     ~font_decoder() = default;
+
+   public:
+    /// @brief Reads the file's headers. Call it before use: until it succeeds, the rest gives nothing.
+    /// @return the result: not_supported for a kind of file it can't read
+    [[nodiscard]] virtual gfx_result initialize() = 0;
+    /// @brief True once initialize() has succeeded.
+    /// @return true once initialize() has succeeded
+    virtual bool initialized() const = 0;
+    /// @brief Forgets the file, and frees what was kept of it.
+    virtual void deinitialize() = 0;
 };
 /// @brief A decoder for fonts whose glyphs are pictures.
 class raster_font_decoder : public font_decoder {
@@ -139,10 +151,10 @@ class raster_font_decoder : public font_decoder {
     /// @param strike which strike
     /// @param glyph the glyph, from glyph() or default_glyph()
     /// @param window the part to read; its left edge must fall on a byte
-    /// @param out receives the rows
-    /// @param stride the bytes from one row to the next in out
+    /// @param out_rows receives the rows
+    /// @param stride the bytes from one row to the next in out_rows
     /// @return the result
-    virtual gfx_result decode(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const = 0;
+    virtual gfx_result decode(size_t strike, const raster_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride) const = 0;
 };
 
 /// @brief A font's glyph at a size, ready to place and render.
@@ -201,21 +213,21 @@ class font {
     /// significant bit first, each row starting on a byte.
     /// @param glyph the glyph, from glyph()
     /// @param window the part to render; its left edge must fall on a byte
-    /// @param out receives the rows
-    /// @param stride the bytes from one row to the next in out
+    /// @param out_rows receives the rows
+    /// @param stride the bytes from one row to the next in out_rows
     /// @return the result
-    virtual gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const = 0;
+    virtual gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride) const = 0;
     /// @brief render() with memory to work in, for fonts that need some: it takes
     /// less stack, and reads an outline fewer times. font_glyph_cache uses it.
     /// @param glyph the glyph, from glyph()
     /// @param window the part to render; its left edge must fall on a byte
-    /// @param out receives the rows
-    /// @param stride the bytes from one row to the next in out
+    /// @param out_rows receives the rows
+    /// @param stride the bytes from one row to the next in out_rows
     /// @param scratch the memory
     /// @return the result
-    virtual gfx_result render_with(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride, draw_cache& scratch) const {
+    virtual gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride, draw_cache& scratch) const {
         (void)scratch;
-        return render(glyph, window, out, stride);
+        return render(glyph, window, out_rows, stride);
     }
     /// @brief How many sizes the font looks best at.
     /// @return the number of sizes (0: any size is as good as another)
@@ -245,10 +257,19 @@ class font {
     virtual const vector_font* outlines() const { return nullptr; }
 };
 
-/// @brief A font whose glyphs are pictures, from one decoder or several (the
-/// sizes of a typeface in separate files, say). Asked for a size it doesn't
-/// have, it shrinks the next larger one, and enlarges its largest only when
-/// there is none.
+/// @brief A font whose glyphs are pictures, from one decoder or several. Asked for a
+/// size it doesn't have, it shrinks the next larger one, and enlarges its largest
+/// only when there is none.
+///
+/// A typeface whose sizes are in separate files, as .vlw ones always are, is one
+/// font over all of them. sizes() has every strike of every file, in the order given, and
+/// each draw takes the best fit. The kinds can be mixed:
+///
+///     vlw_font_decoder small(file12), large(file24);
+///     win_font_decoder tiny(fon);
+///     raster_font_decoder* const files[] = {&tiny, &small, &large};
+///     // (initialize() each first)
+///     raster_font face(files);
 class raster_font final : public font {
     raster_font_decoder* m_one;
     raster_font_decoder* const* m_decoders;
@@ -257,7 +278,7 @@ class raster_font final : public font {
     font_bit_depth m_scaled_depth;
 
     const raster_font_decoder* decoder(size_t table, size_t* out_strike) const;
-    gfx_result resized(const raster_font_decoder& d, size_t strike, const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const;
+    gfx_result resized(const raster_font_decoder& d, size_t strike, const font_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride) const;
     bool choose(fixed24_8 size, size_t* out_table, raster_strike* out_strike, fixed24_8* out_size) const;
 
    public:
@@ -269,7 +290,12 @@ class raster_font final : public font {
     /// @param decoders the decoders, initialized (they and the array must outlive the font)
     template <size_t N>
     explicit raster_font(raster_font_decoder* const (&decoders)[N])
-        : m_one(nullptr), m_decoders(decoders), m_count(N), m_interpolation(resample_mode::automatic), m_scaled_depth(font_bit_depth::alpha8) {}
+        : raster_font(decoders, N) {}
+    /// @brief A font over several decoders, when how many isn't known until it runs.
+    /// @param decoders the decoders, initialized (they and the array must outlive the font)
+    /// @param count how many
+    raster_font(raster_font_decoder* const* decoders, size_t count)
+        : m_one(nullptr), m_decoders(decoders), m_count(count), m_interpolation(resample_mode::automatic), m_scaled_depth(font_bit_depth::alpha8) {}
 
     /// @brief How glyphs are resized.
     /// @return how glyphs are resized
@@ -289,10 +315,33 @@ class raster_font final : public font {
     /// @param value the depth
     void scaled_depth(font_bit_depth value) { m_scaled_depth = value; }
 
+    /// @brief The font's measurements at a size.
+    /// @param size the size in pixels
+    /// @param out_metrics receives the measurements
+    /// @return the result
     gfx_result metrics(fixed24_8 size, font_metrics* out_metrics) const override;
+    /// @brief Finds a glyph (or what the font draws for ones it doesn't have).
+    /// @param size the size in pixels
+    /// @param codepoint the Unicode codepoint
+    /// @param next_codepoint the one after it, for kerning (0: none)
+    /// @param out_glyph receives the glyph
+    /// @return the result
     gfx_result glyph(fixed24_8 size, int32_t codepoint, int32_t next_codepoint, font_glyph* out_glyph) const override;
-    gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const override;
+    using font::render;
+    /// @brief Renders part of a glyph: packed coverage at the glyph's depth, most
+    /// significant bit first, each row starting on a byte.
+    /// @param glyph the glyph, from glyph()
+    /// @param window the part to render; its left edge must fall on a byte
+    /// @param out_rows receives the rows
+    /// @param stride the bytes from one row to the next in out_rows
+    /// @return the result
+    gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride) const override;
+    /// @brief How many sizes the font looks best at.
+    /// @return the number of sizes (0: any size is as good as another)
     size_t sizes() const override;
+    /// @brief One of those sizes.
+    /// @param index which (below sizes())
+    /// @return the size in pixels
     fixed24_8 size_at(size_t index) const override;
 };
 
@@ -319,7 +368,7 @@ constexpr size_t coverage_stride(size_t width, unsigned depth) { return (width *
 // Random access to a glyph too big to hold: a buffer that slides over it,
 // reloading through load() as pixels are asked for.
 struct coverage_window final {
-    using loader = gfx_result (*)(const void* context, const rect16& window, uint8_t* out, size_t stride);
+    using loader = gfx_result (*)(const void* context, const rect16& window, uint8_t* out_rows, size_t stride);
     const void* context;
     loader load;
     uint8_t* buffer;
@@ -428,7 +477,7 @@ class font_glyph_cache final {
     /// @return nothing
     font_glyph_cache& operator=(const font_glyph_cache&) = delete;
     /// @brief Gives back its memory.
-    ~font_glyph_cache() { release(); }
+    ~font_glyph_cache() { clear(true); }
 
     /// @brief A glyph, rendered and kept if it wasn't there.
     /// @param f the font
@@ -466,10 +515,9 @@ class font_glyph_cache final {
     /// (Optional: ids aren't used twice, so they'd only take up room.)
     /// @param f the font
     void remove(const font& f);
-    /// @brief Drops every glyph.
-    void clear();
-    /// @brief Drops every glyph and gives back the hash table too.
-    void release();
+    /// @brief Drops every glyph, and gives back their memory.
+    /// @param release true to give back the hash table too
+    void clear(bool release = false);
 };
 }  // namespace gfx
 #endif  // GFX_FONT_HPP

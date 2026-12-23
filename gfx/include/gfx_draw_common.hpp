@@ -25,7 +25,7 @@ namespace helpers {
 // a clip a draw::fast_ routine takes: none, or a rectangle
 template <typename T>
 struct is_rect_clip {
-    static constexpr bool value = is_same<T, no_clip>::value || is_same<T, srect16>::value;
+    static constexpr bool value = is_same_v<T, no_clip> || is_same_v<T, srect16>;
 };
 template <typename T>
 inline constexpr bool is_rect_clip_v = is_rect_clip<T>::value;
@@ -33,7 +33,7 @@ inline constexpr bool is_rect_clip_v = is_rect_clip<T>::value;
 // (specialized in gfx_draw_raster.hpp)
 template <typename T>
 struct is_draw_clip {
-    static constexpr bool value = is_rect_clip<T>::value;
+    static constexpr bool value = is_rect_clip_v<T>;
 };
 template <typename T>
 inline constexpr bool is_draw_clip_v = is_draw_clip<T>::value;
@@ -46,10 +46,12 @@ GFX_FORCE_INLINE const srect16* clip_rect(const srect16* clip) { return clip; }
 template <typename T, typename = void>
 struct has_visible_bounds_impl { static constexpr bool value = false; };
 template <typename T>
+inline constexpr bool has_visible_bounds_v = has_visible_bounds_impl<T>::value;
+template <typename T>
 struct has_visible_bounds_impl<T, void_t<decltype(declval_helper<const T&>().visible_bounds())>> { static constexpr bool value = true; };
 template <typename T>
 rect16 reachable_bounds(const T& t) {
-    if constexpr (has_visible_bounds_impl<T>::value) {
+    if constexpr (has_visible_bounds_v<T>) {
         return t.visible_bounds();
     } else {
         return t.bounds();
@@ -58,7 +60,7 @@ rect16 reachable_bounds(const T& t) {
 // the area a draw may touch: what can be reached of the destination, cropped by clip if given.
 // returns false when nothing is left.
 template <typename Destination>
-bool draw_clip(const Destination& dst, const srect16* clip, srect16* out) {
+bool draw_clip(const Destination& dst, const srect16* clip, srect16* out_bounds) {
     const rect16 b = reachable_bounds(dst);
     if (b.x1 > b.x2 || b.y1 > b.y2) return false;    // (a surface that's all off its target)
     if (b.x2 > 32767 || b.y2 > 32767) return false;  // coordinates are 16-bit signed in draw::
@@ -68,7 +70,7 @@ bool draw_clip(const Destination& dst, const srect16* clip, srect16* out) {
         if (!k.intersects(c)) return false;
         c = k.crop(c);
     }
-    *out = c;
+    *out_bounds = c;
     return true;
 }
 
@@ -125,21 +127,6 @@ GFX_FORCE_INLINE uint32_t blend_rgb888_px(uint32_t fg, uint32_t bg, uint32_t a) 
 GFX_FORCE_INLINE uint32_t blend_rgba8888_px(uint32_t fg, uint32_t bg, uint32_t a) { return rgba32_over(fg | 0xFFu, bg, a); }
 GFX_FORCE_INLINE uint32_t blend_gray8_px(uint32_t fg, uint32_t bg, uint32_t a) { return div255(fg * a + bg * (255u - a)); }
 
-// a target whose memory can be addressed to the bit: bit_offset() and its
-// buffer (bitmaps; draw::copy's sub-byte row copies)
-template <typename T, typename = void>
-struct has_bits_r_impl { static constexpr bool value = false; };
-template <typename T>
-struct has_bits_r_impl<T, void_t<decltype(declval_helper<const T&>().bit_offset(point16())), decltype(declval_helper<const T&>().cbuffer())>> {
-    static constexpr bool value = is_same_v<decltype(declval_helper<const T&>().cbuffer()), gfx_cspan>;
-};
-template <typename T, typename = void>
-struct has_bits_w_impl { static constexpr bool value = false; };
-template <typename T>
-struct has_bits_w_impl<T, void_t<decltype(declval_helper<const T&>().bit_offset(point16())), decltype(declval_helper<const T&>().buffer())>> {
-    static constexpr bool value = is_same_v<decltype(declval_helper<const T&>().buffer()), gfx_span>;
-};
-
 // pixel layouts the compositor has fast paths for (logical layout, either
 // byte order in memory)
 struct blend_rgb565 {};    // three channels of 5, 6 and 5 bits, whichever end red is at
@@ -153,7 +140,7 @@ struct blend_generic {};
 // the channel Name exists with this bit depth and shift
 template <typename P, typename Name>
 constexpr bool channel_at(size_t depth, size_t shift) {
-    if constexpr (P::template channel_index_by_name<Name>::value < 0) {
+    if constexpr (P::template channel_index_by_name_v<Name> < 0) {
         (void)depth;
         (void)shift;
         return false;
@@ -192,8 +179,8 @@ struct blend_lanes {
     }
 
    public:
-    static constexpr bool rgb = P::template channel_index_by_name<channel_name::R>::value >= 0 && P::template channel_index_by_name<channel_name::G>::value >= 0 &&
-                                P::template channel_index_by_name<channel_name::B>::value >= 0;
+    static constexpr bool rgb = P::template channel_index_by_name_v<channel_name::R> >= 0 && P::template channel_index_by_name_v<channel_name::G> >= 0 &&
+                                P::template channel_index_by_name_v<channel_name::B> >= 0;
     static constexpr bool bytes = rgb && (P::bit_depth == 24 || P::bit_depth == 32) && tops();
     static constexpr size_t count = used();
     static constexpr uint32_t mask = bits();
@@ -213,8 +200,7 @@ struct blend_tag {
     static constexpr bool is888 = mem && lanes::bytes && !P::has_alpha && lanes::count == 3;
     static constexpr bool is8888 = mem && lanes::bytes && P::bit_depth == 32 && lanes::count == 4 && (lanes::alpha_low || lanes::alpha_high);
     static constexpr bool isgray = P::channels == 1 && channel_at<P, channel_name::L>(P::bit_depth, 0);
-    static constexpr bool isbits = isgray && !P::byte_aligned && (P::bit_depth == 1 || P::bit_depth == 2 || P::bit_depth == 4) && has_bits_r_impl<Destination>::value &&
-                                   has_bits_w_impl<Destination>::value;
+    static constexpr bool isbits = isgray && !P::byte_aligned && (P::bit_depth == 1 || P::bit_depth == 2 || P::bit_depth == 4) && has_span_v<Destination>;
 
    public:
     using type = conditional_t<mem && lanes::is565, blend_rgb565,
@@ -252,7 +238,7 @@ GFX_FORCE_INLINE gfx_result for_each_pixel_mem(Destination& dst, int x, int y, i
     int i = 0;
     while (i < width) {
         const gfx_span s = dst.span(point16(uint16_t(x + i), uint16_t(y)));
-        int n = int(s.length / ps);
+        int n = int(s.length);
         if (s.data == nullptr || n == 0) return gfx_result::invalid_argument;  // outside the destination
         if (n > width - i) n = width - i;
         uint8_t* d = s.data;
@@ -278,7 +264,7 @@ GFX_FORCE_INLINE gfx_result for_each_sample(Destination& dst, int x, int y, int 
     int i = 0;
     while (i < width) {
         const gfx_span s = dst.span(point16(uint16_t(x + i), uint16_t(y)));
-        int n = int(s.length / ps);
+        int n = int(s.length);
         if (s.data == nullptr || n == 0) return gfx_result::invalid_argument;  // outside the destination
         if (n > width - i) n = width - i;
         i += n;
@@ -341,7 +327,7 @@ gfx_result blend_run_impl(blend_rgb565, Destination& dst, int x, int y, int widt
     using blender = mem_blender_t<Destination>;
     if constexpr (blender::available) {
         const gfx_span s = dst.span(point16(uint16_t(x), uint16_t(y)));
-        if (s.data != nullptr && s.length >= size_t(width) * 2u && blender::ok(s.data)) {
+        if (s.data != nullptr && s.length >= uint32_t(width) && blender::ok(s.data)) {
             blender b(px);
             b.put_run(s.data, width, alpha);
             return gfx_result::success;
@@ -409,7 +395,7 @@ GFX_FORCE_INLINE gfx_result blend_row_565(Destination& dst, int x, int y, int wi
     int i = 0;
     while (i < width) {
         const gfx_span sp = dst.span(point16(uint16_t(x + i), uint16_t(y)));
-        int n = int(sp.length / 2u);
+        int n = int(sp.length);
         if (sp.data == nullptr || n == 0) return gfx_result::invalid_argument;  // outside the destination
         if (n > width - i) n = width - i;
         const uint8_t* c = cov + i;
@@ -536,11 +522,10 @@ gfx_result blend_row_impl(blend_bits, Destination& dst, int x, int y, int width,
     using P = typename Destination::pixel_type;
     constexpr unsigned bits = unsigned(P::bit_depth);
     constexpr uint32_t top = (1u << bits) - 1u;
-    const gfx_span mem = dst.buffer();
-    if (mem.data == nullptr) return gfx_result::invalid_state;
-    const index_t at = dst.bit_offset(point16(uint16_t(x), uint16_t(y)));
-    uint8_t* p = mem.data + (at >> 3);
-    unsigned shift = 8u - bits - unsigned(at & 7u);
+    const gfx_span mem = dst.span(point16(uint16_t(x), uint16_t(y)));
+    if (mem.data == nullptr || mem.length < uint32_t(width)) return gfx_result::invalid_argument;  // outside the destination
+    uint8_t* p = mem.data;
+    unsigned shift = 8u - bits - unsigned(mem.bit_offset);
     const uint32_t fg = uint32_t(px.logical_value()) & top;
     uint32_t b = *p;
     for (int i = 0; i < width; ++i) {
@@ -684,7 +669,7 @@ struct coverage_reader final {
     }
     // n values (xor flip) as 8-bit coverage into out, or-ing them into any
     // and and-ing them into all; a whole byte at a time once aligned
-    GFX_FORCE_INLINE void decode(int n, uint32_t flip, uint8_t* out, uint32_t* any, uint32_t* all) {
+    GFX_FORCE_INLINE void decode(int n, uint32_t flip, uint8_t* out_coverage, uint32_t* any, uint32_t* all) {
         uint32_t a = *any, l = *all;
         int k = 0;
         if constexpr (Bits < 8) {
@@ -694,7 +679,7 @@ struct coverage_reader final {
                 next();
                 a |= v;
                 l &= v;
-                out[k++] = expand(v);
+                out_coverage[k++] = expand(v);
             }
             const uint32_t fb = flip ? 0xFFu : 0u;
             for (; n - k >= per; k += per) {
@@ -703,7 +688,7 @@ struct coverage_reader final {
                     const uint32_t v = (b >> (8u - Bits * unsigned(j + 1))) & max;
                     a |= v;
                     l &= v;
-                    out[k + j] = expand(v);
+                    out_coverage[k + j] = expand(v);
                 }
             }
         }
@@ -714,7 +699,7 @@ struct coverage_reader final {
                     const uint32_t v = uint32_t(*p++) ^ flip;
                     a |= v;
                     l &= v;
-                    out[k] = uint8_t(v);
+                    out_coverage[k] = uint8_t(v);
                 }
             } else {
                 const uint32_t b = uint32_t(*p) ^ (flip ? 0xFFu : 0u);
@@ -723,7 +708,7 @@ struct coverage_reader final {
                     shift = uint8_t(shift - Bits);
                     a |= v;
                     l &= v;
-                    out[k] = expand(v);
+                    out_coverage[k] = expand(v);
                 }
             }
         }
@@ -774,7 +759,7 @@ gfx_result blend_row_cov(Destination& dst, int x, int y, int width, typename Des
     if constexpr (Bits == 1 && P::byte_aligned && has_span_v<Destination>) {
         if (alpha == 255 && width <= GFX_COVERAGE_CHUNK) {
             const gfx_span s = dst.span(point16(uint16_t(x), uint16_t(y)));
-            if (s.data != nullptr && s.length >= size_t(width) * P::packed_size) {
+            if (s.data != nullptr && s.length >= uint32_t(width)) {
                 const uint8_t* p = cov + (bit_offset >> 3);
                 const uint32_t fb = invert ? 0xFFu : 0u;
                 uint8_t* d = s.data;
@@ -933,8 +918,8 @@ struct mem_blender8 : mem_blender_base<P, Tag> {
         if (s != bg || a != level) {
             const uint32_t b = base::logical(s);
             uint32_t v;
-            if constexpr (is_same<Tag, blend_rgb888>::value) v = blend_rgb888_px(fg, b, a);
-            else if constexpr (is_same<Tag, blend_rgba8888>::value) v = blend_rgba8888_px(fg, b, a);
+            if constexpr (is_same_v<Tag, blend_rgb888>) v = blend_rgb888_px(fg, b, a);
+            else if constexpr (is_same_v<Tag, blend_rgba8888>) v = blend_rgba8888_px(fg, b, a);
             else v = blend_gray8_px(fg, b, a);
             out = base::stored(v);
             bg = s;
@@ -970,7 +955,7 @@ bool blend_cov_rect(Destination& dst, int x, int y, int w, int h, typename Desti
     if constexpr (blender::available) {
         constexpr size_t ps = Destination::pixel_type::packed_size;
         const gfx_span s0 = dst.span(point16(uint16_t(x), uint16_t(y)));
-        if (s0.data == nullptr || s0.length < size_t(w) * ps || !blender::ok(s0.data)) return false;
+        if (s0.data == nullptr || s0.length < uint32_t(w) || !blender::ok(s0.data)) return false;
         ptrdiff_t step = 0;
         if (h > 1) {
             const gfx_span s1 = dst.span(point16(uint16_t(x), uint16_t(y + 1)));
@@ -1024,18 +1009,23 @@ bool blend_cov_rect(Destination& dst, int x, int y, int w, int h, typename Desti
         // gray or monochrome of under a byte
         constexpr unsigned depth = unsigned(Destination::pixel_type::bit_depth);
         constexpr uint32_t top = (1u << depth) - 1u;
-        const gfx_span mem = dst.buffer();
-        if (mem.data == nullptr) return false;
+        gfx_span mem = dst.span(point16(uint16_t(x), uint16_t(y)));
+        // (every row is as long as the first)
+        if (mem.data == nullptr || mem.length < uint32_t(w)) return false;
+        // rows that all start at the same bit are stepped to, and others looked up
+        const gfx_span below = h > 1 ? dst.span(point16(uint16_t(x), uint16_t(y + 1))) : mem;
+        if (below.data == nullptr) return false;
+        const ptrdiff_t step = below.data - mem.data;
+        const bool level = below.bit_offset == mem.bit_offset;
         const uint32_t fg = uint32_t(px.logical_value()) & top;
         cov += bit_offset >> 3;
         bit_offset &= 7u;
         if constexpr (Bits == 1 && depth == 1) {
             // bits onto bits, a byte of them at a time
             if (alpha < 128) return true;
-            for (; h > 0; --h, ++y, cov += stride) {
-                const index_t at = dst.bit_offset(point16(uint16_t(x), uint16_t(y)));
-                uint8_t* d = mem.data + (at >> 3);
-                const unsigned o = unsigned(at & 7u);
+            for (;;) {
+                uint8_t* d = mem.data;
+                const unsigned o = mem.bit_offset;
                 const uint8_t* c = cov;
                 for (int left = w; left > 0; left -= 8, ++c, ++d) {
                     uint32_t v = uint32_t(c[0]) << 8;
@@ -1053,12 +1043,15 @@ bool blend_cov_rect(Destination& dst, int x, int y, int w, int h, typename Desti
                         if (lo != 0) d[1] = uint8_t(d[1] & ~lo);
                     }
                 }
+                if (--h <= 0) break;
+                if (level) mem.data += step;
+                else mem = dst.span(point16(uint16_t(x), uint16_t(++y)));
+                cov += stride;
             }
         } else {
-            for (; h > 0; --h, ++y, cov += stride) {
-                const index_t at = dst.bit_offset(point16(uint16_t(x), uint16_t(y)));
-                uint8_t* d = mem.data + (at >> 3);
-                int shift = 8 - int(depth) - int(at & 7u);
+            for (;;) {
+                uint8_t* d = mem.data;
+                int shift = 8 - int(depth) - int(mem.bit_offset);
                 coverage_reader<Bits> rd(cov, bit_offset);
                 for (int i = 0; i < w; ++i) {
                     uint32_t v = rd.get();
@@ -1076,6 +1069,10 @@ bool blend_cov_rect(Destination& dst, int x, int y, int w, int h, typename Desti
                         ++d;
                     }
                 }
+                if (--h <= 0) break;
+                if (level) mem.data += step;
+                else mem = dst.span(point16(uint16_t(x), uint16_t(++y)));
+                cov += stride;
             }
         }
         return true;
@@ -1090,6 +1087,8 @@ template <typename Destination>
 struct has_cov_rect {
     static constexpr bool value = mem_blender_t<Destination>::available || is_same_v<typename blend_tag<Destination>::type, blend_bits>;
 };
+template <typename Destination>
+inline constexpr bool has_cov_rect_v = has_cov_rect<Destination>::value;
 
 // Writes one solid color to a destination, clipped. The color is converted to
 // the destination's pixel type (through its palette if indexed) once. A color
@@ -1118,7 +1117,7 @@ class solid_writer final {
     // runs per row, and the second reuses it
     int m_row_y;
     uint8_t* m_row;
-    size_t m_row_len;
+    uint32_t m_row_len;  // pixels
     // from that row to the next: rows are drawn in order, so their memory is
     // looked up twice and then stepped to (0: not known yet)
     ptrdiff_t m_stride;
@@ -1147,8 +1146,8 @@ class solid_writer final {
                 }
             }
             const size_t n = size_t(x2 - x1 + 1);
+            if (m_row == nullptr || uint32_t(x2 - m_clip.x1) >= m_row_len) return false;
             const size_t off = size_t(x1 - m_clip.x1) * dpx::packed_size;
-            if (m_row == nullptr || off + n * dpx::packed_size > m_row_len) return false;
             if (n == 1) {
                 pixel_store<dpx>::store(m_row + off, m_px);
             } else {
@@ -1178,7 +1177,7 @@ class solid_writer final {
                 // a column: find the row stride from two spans, then step a pointer
                 const gfx_span s0 = m_dst.span(point16(uint16_t(x1), uint16_t(y1)));
                 const gfx_span s1 = m_dst.span(point16(uint16_t(x1), uint16_t(y1 + 1)));
-                if (s0.data != nullptr && s1.data != nullptr && s0.length >= dpx::packed_size && s1.data > s0.data) {
+                if (s0.data != nullptr && s1.data != nullptr && s0.length >= 1 && s1.data > s0.data) {
                     const size_t stride = size_t(s1.data - s0.data);
                     uint8_t* p = s0.data;
                     for (int y = y1; y <= y2; ++y, p += stride) pixel_store<dpx>::store(p, m_px);
@@ -1245,7 +1244,7 @@ class solid_writer final {
             if (!m_blend) {
                 // straight to the pixel's own memory: no row cache to set up
                 const gfx_span s = m_dst.span(point16(uint16_t(x), uint16_t(y)));
-                if (s.data != nullptr && s.length >= dpx::packed_size) {
+                if (s.data != nullptr && s.length >= 1) {
                     pixel_store<dpx>::store(s.data, m_px);
                     return gfx_result::success;
                 }

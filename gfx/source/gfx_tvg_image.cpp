@@ -28,7 +28,7 @@ struct tvg_image_decoder::run final {
         gradient_stop<color> stops[2];
         linear_gradient<color> linear;
         radial_gradient<color> radial;
-        style() : kind(style_flat), flat(), stops(), linear(0, 0, 0, 0, stops, 2), radial(0, 0, 0, stops, 2) {}
+        style() : kind(style_flat), flat(), stops(), linear({}, {}, stops, 2), radial({}, 0, stops, 2) {}
         vector_paint paint() const { return kind == style_linear ? vector_paint(linear) : kind == style_radial ? vector_paint(radial) : vector_paint(flat); }
     };
     struct point final {
@@ -163,11 +163,11 @@ struct tvg_image_decoder::run final {
             s.kind = style_flat;
             s.flat = s.stops[1].color;
         } else if (kind == style_linear) {
-            s.linear = linear_gradient<color>(a.x, a.y, b.x, b.y, s.stops, 2);
+            s.linear = linear_gradient<color>({a.x, a.y}, {b.x, b.y}, s.stops, 2);
         } else {
             const int64_t dx = int64_t(b.x.raw) - a.x.raw, dy = int64_t(b.y.raw) - a.y.raw;
             const uint32_t r = uint32_t(math::isqrt(uint64_t(dx * dx + dy * dy)));
-            s.radial = radial_gradient<color>(a.x, a.y, fixed24_8::from_raw(int32_t(r > uint32_t(helpers::geometry_limit) ? uint32_t(helpers::geometry_limit) : r)), s.stops, 2);
+            s.radial = radial_gradient<color>({a.x, a.y}, fixed24_8::from_raw(int32_t(r > uint32_t(helpers::geometry_limit) ? uint32_t(helpers::geometry_limit) : r)), s.stops, 2);
         }
         return good();
     }

@@ -65,7 +65,7 @@ void flat_means(int slack) {
                 }
             }
             uint32_t want = c;
-            if constexpr (!P::template has_channel_names<channel_name::R>::value) want = uint32_t(convert<gsc_pixel<8>>(color).template channel<0>()) * 0x010101u;
+            if constexpr (!P::template has_channel_names_v<channel_name::R>) want = uint32_t(convert<gsc_pixel<8>>(color).template channel<0>()) * 0x010101u;
             for (int k = 0; k < 3; ++k) {
                 const int mean = int((sum[k] + 2048) / 4096);
                 if (math::abs(mean - part(want, k)) > slack) printf("    %06x channel %d: %d (mode %d)\n", unsigned(c), k, mean, fs);

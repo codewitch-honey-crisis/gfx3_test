@@ -17,7 +17,7 @@
         "unflags": ["-std=gnu++11", "-std=gnu++14"]
     },
     "dependencies": {
-        "codewitch-honey-crisis/htcw_io": "~2.0.1",
+        "codewitch-honey-crisis/htcw_io": "~2.1.0",
         "codewitch-honey-crisis/htcw_ml": "~0.3.1"
     }
 }

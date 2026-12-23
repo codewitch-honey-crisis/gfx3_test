@@ -89,15 +89,15 @@ class resizer final : public raster_image_sink {
     uint8_t* m_before;  // linear: the one before it. Otherwise the row going out
     uint32_t* m_sums;  // area: what the row being made has so far
     uint32_t m_next;   // the next row to go out
-    image_pixels m_pixels;
+    pixel_format m_pixels;
 
     size_t channels() const { return size_t(m_pixels); }
 
     // a row resized across. s: the pixel at m_from.x1. (Compiled for each count
     // of channels: this is where a resize spends its time)
     void across(const uint8_t* s) {
-        if (m_pixels == image_pixels::rgb888) across_as<3>(s);
-        else if (m_pixels == image_pixels::rgba8888) across_as<4>(s);
+        if (m_pixels == pixel_format::rgb888) across_as<3>(s);
+        else if (m_pixels == pixel_format::rgba8888) across_as<4>(s);
         else across_as<1>(s);
     }
     template <size_t n>
@@ -152,7 +152,7 @@ class resizer final : public raster_image_sink {
     }
     // a finished row (its colors have their alpha multiplied in: take it out)
     gfx_result out(uint8_t* row) {
-        if (m_pixels == image_pixels::rgba8888) {
+        if (m_pixels == pixel_format::rgba8888) {
             uint8_t* p = row;
             for (uint32_t j = m_window.x1; j <= m_window.x2; ++j, p += 4) {
                 const uint32_t a = p[3];
@@ -212,7 +212,7 @@ class resizer final : public raster_image_sink {
     }
 
    public:
-    resizer(raster_image_sink& to, size16 in, size16 size, const rect16& window, bool hard, image_pixels pixels, allocator& alloc)
+    resizer(raster_image_sink& to, size16 in, size16 size, const rect16& window, bool hard, pixel_format pixels, allocator& alloc)
         : m_to(to), m_x(in.width, size.width, hard), m_y(in.height, size.height, hard), m_from(), m_window(window), m_alloc(alloc), m_memory(nullptr), m_size(0),
           m_band(nullptr), m_row(nullptr), m_before(nullptr), m_sums(nullptr), m_next(window.y1), m_pixels(pixels) {
         m_from = rect16(uint16_t(m_x.first(window.x1)), uint16_t(m_y.first(window.y1)), uint16_t(m_x.last(window.x2)), uint16_t(m_y.last(window.y2)));
@@ -291,7 +291,7 @@ gfx_result raster_image::render(size16 size, const rect16& window, raster_image_
     if (from == size) return m_decoder->decode(n, w.crop(size.bounds()), sink);
     // (the products of an input and an output size have to fit 32 bits)
     if (from.width > 32767 || from.height > 32767 || size.width > 32767 || size.height > 32767) return gfx_result::not_supported;
-    resizer to(sink, from, size, w.crop(size.bounds()), how == resample_mode::nearest, m_decoder->pixels(), *m_alloc);
+    resizer to(sink, from, size, w.crop(size.bounds()), how == resample_mode::nearest, m_decoder->format(), *m_alloc);
     if (!to.reserve(m_decoder->block_height(n))) return gfx_result::out_of_memory;
     return m_decoder->decode(n, to.from(), to);
 }

@@ -199,23 +199,23 @@ gfx_result inflate_reader::next_block() {
     }
     return m_bits.overran() ? gfx_result::invalid_format : gfx_result::success;
 }
-gfx_result inflate_reader::read(uint8_t* out, size_t size) {
+gfx_result inflate_reader::read(uint8_t* out_coverage, size_t size) {
     if (m_tables == nullptr) return gfx_result::invalid_state;
-    uint8_t* const end = out + size;
+    uint8_t* const end = out_coverage + size;
     uint8_t* const window = m_window;
     const uint32_t mask = m_window_size - 1;
     // (locals, so the loop below keeps them in registers)
     bit_reader b = m_bits;
     uint32_t at = m_at, held = m_held;
     gfx_result result = gfx_result::success;
-    while (out < end) {
+    while (out_coverage < end) {
         if (m_step == step::codes) {
             if (m_pending != 0) {
                 // a match, or what the last read() left of one
-                uint32_t n = uint32_t(end - out) < m_pending ? uint32_t(end - out) : m_pending;
+                uint32_t n = uint32_t(end - out_coverage) < m_pending ? uint32_t(end - out_coverage) : m_pending;
                 m_pending -= n;
                 held += n;
-                for (uint32_t from = at - m_distance; n != 0; --n, ++from, ++at) *out++ = window[at & mask] = window[from & mask];
+                for (uint32_t from = at - m_distance; n != 0; --n, ++from, ++at) *out_coverage++ = window[at & mask] = window[from & mask];
                 continue;
             }
             b.need();
@@ -225,7 +225,7 @@ gfx_result inflate_reader::read(uint8_t* out, size_t size) {
                 break;
             }
             if (s < 256) {
-                *out++ = window[at++ & mask] = uint8_t(s);
+                *out_coverage++ = window[at++ & mask] = uint8_t(s);
                 ++held;
                 continue;
             }
@@ -261,7 +261,7 @@ gfx_result inflate_reader::read(uint8_t* out, size_t size) {
                 continue;
             }
             b.need();
-            *out++ = window[at++ & mask] = uint8_t(b.bits(8));
+            *out_coverage++ = window[at++ & mask] = uint8_t(b.bits(8));
             ++held;
             --m_pending;
             if (b.overran()) {

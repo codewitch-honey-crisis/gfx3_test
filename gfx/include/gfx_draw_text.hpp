@@ -28,14 +28,14 @@ struct text_run final {
     bool cull;
     Draw draw;  // gfx_result(const glyph_source& or an alpha bitmap, spoint16, rotation)
 
-    static gfx_result load(const void* c, const rect16& window, uint8_t* out, size_t stride) {
+    static gfx_result load(const void* c, const rect16& window, uint8_t* out_rows, size_t stride) {
         const text_run& r = *static_cast<const text_run*>(c);
-        return r.render(*r.current, window, out, stride);
+        return r.render(*r.current, window, out_rows, stride);
     }
     draw_cache* scratch;  // for the font to render in, or null
     const font_glyph* current;
-    gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out, size_t stride) const {
-        return scratch != nullptr ? f->render_with(glyph, window, out, stride, *scratch) : f->render(glyph, window, out, stride);
+    gfx_result render(const font_glyph& glyph, const rect16& window, uint8_t* out_rows, size_t stride) const {
+        return scratch != nullptr ? f->render(glyph, window, out_rows, stride, *scratch) : f->render(glyph, window, out_rows, stride);
     }
     static gfx_result glyph(const text_glyph& g, void* state) {
         text_run& r = *static_cast<text_run*>(state);
@@ -80,7 +80,7 @@ template <typename Destination, typename PixelType>
 struct fast_text_draw final {
     static constexpr bool draws_outlines = false;
     // glyphs go straight from their packed bits into the destination's memory
-    static constexpr bool direct = is_draw_source_v<Destination> && has_cov_rect<Destination>::value;
+    static constexpr bool direct = is_draw_source_v<Destination> && has_cov_rect_v<Destination>;
     Destination& destination;
     PixelType color;
     srect16 clip;
@@ -125,13 +125,13 @@ struct text_draw final {
     static constexpr bool draws_outlines = true;
     Destination& destination;
     const Paint& paint;
-    const Transform& m;
+    const Transform& xform;
     resample_mode interpolation;
     draw_cache* cache;
     const Clip& clip;
-    gfx_result outline(const glyph_edges& edges) const { return raster_draw(destination, edges, paint, fill_rule::non_zero, m, cache, clip); }
+    gfx_result outline(const glyph_edges& edges) const { return raster_draw(destination, edges, paint, fill_rule::non_zero, xform, cache, clip); }
     gfx_result operator()(const glyph_source& source, spoint16 location, rotation) const {
-        return icon_draw(destination, location, source, source.bounds(), paint, m, interpolation, false, cache, clip);
+        return icon_draw(destination, location, source, source.bounds(), paint, xform, interpolation, false, cache, clip);
     }
     gfx_result packed(const uint8_t* bits, size16 size, uint8_t depth, spoint16 location, rotation rot) const {
         return (*this)(glyph_source(bits, nullptr, size, depth, rot), location, rotation::none);
@@ -158,20 +158,20 @@ gfx_result fast_text_impl(Destination& destination, const srect16& bounds, const
 // the rectangle a clip has, if it has one
 template <typename Clip>
 const srect16* visible_rect(const Clip& clip) {
-    if constexpr (is_shape_clip<Clip>::value) return clip.rect_ptr();
+    if constexpr (is_shape_clip_v<Clip>) return clip.rect_ptr();
     else return clip_rect(clip);
 }
 template <typename Destination, typename Paint, typename Transform, typename Clip>
-gfx_result text_impl(Destination& destination, const srect16& bounds, const text_info& info, const text_layout& layout, const Paint& paint, const Transform& m,
+gfx_result text_impl(Destination& destination, const srect16& bounds, const text_info& info, const text_layout& layout, const Paint& paint, const Transform& xform,
                      resample_mode interpolation, font_glyph_cache* glyphs, draw_cache* cache, const Clip& clip) {
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     using draw_type = text_draw<Destination, Paint, Transform, Clip>;
-    constexpr bool still = is_same<Transform, identity_matrix>::value;
+    constexpr bool still = is_same_v<Transform, identity_matrix>;
     const vector_font* const outlines = info.text_font == nullptr || (still && glyphs != nullptr) ? nullptr : info.text_font->outlines();
     srect16 reach;
     if (!draw_clip(destination, nullptr, &reach)) return gfx_result::success;
     text_run<draw_type> run{info.text_font, glyphs, outlines, reach, still,
-                            draw_type{destination, paint, m, interpolation, cache, clip}, nullptr, nullptr};
+                            draw_type{destination, paint, xform, interpolation, cache, clip}, nullptr, nullptr};
     if (still) {
         const srect16* const rect = visible_rect(clip);
         const srect16 k = rect == nullptr ? run.visible : rect->normalize();
@@ -196,7 +196,7 @@ namespace draw {
 /// @param scratch where a vector font's glyphs get memory to be drawn in (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename PixelType, typename Clip = no_clip>
-helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip>>::value, gfx_result> fast_text(
+helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check_v<Clip, helpers::is_draw_clip_v<Clip>>, gfx_result> fast_text(
     Destination& destination, const srect16& bounds, const text_info& info, const text_layout& layout, PixelType color, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
     return helpers::fast_text_impl(destination, bounds, info, layout, color, nullptr, helpers::draw_scratch(scratch), helpers::clip_rect(clip));
 }
@@ -210,7 +210,7 @@ helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check<Clip, hel
 /// @param clip an optional clipping rectangle
 /// @return the result of the draw
 template <typename Destination, typename PixelType, typename Clip = no_clip>
-helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip>>::value, gfx_result> fast_text(
+helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check_v<Clip, helpers::is_draw_clip_v<Clip>>, gfx_result> fast_text(
     Destination& destination, const srect16& bounds, const text_info& info, const text_layout& layout, PixelType color, font_glyph_cache& glyphs, const Clip& clip = Clip()) {
     return helpers::fast_text_impl(destination, bounds, info, layout, color, &glyphs, nullptr, helpers::clip_rect(clip));
 }
@@ -224,7 +224,7 @@ helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check<Clip, hel
 /// @param scratch where a vector font's glyphs get memory to be drawn in (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename PixelType, typename Clip = no_clip>
-helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip>>::value, gfx_result> fast_text(
+helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check_v<Clip, helpers::is_draw_clip_v<Clip>>, gfx_result> fast_text(
     Destination& destination, const srect16& bounds, const text_info& info, PixelType color, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
     return helpers::fast_text_impl(destination, bounds, info, default_text_layout(), color, nullptr, helpers::draw_scratch(scratch), helpers::clip_rect(clip));
 }
@@ -237,7 +237,7 @@ helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check<Clip, hel
 /// @param clip an optional clipping rectangle
 /// @return the result of the draw
 template <typename Destination, typename PixelType, typename Clip = no_clip>
-helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check<Clip, helpers::is_draw_clip_v<Clip>>::value, gfx_result> fast_text(
+helpers::enable_if_t<is_pixel_v<PixelType> && helpers::fast_clip_check_v<Clip, helpers::is_draw_clip_v<Clip>>, gfx_result> fast_text(
     Destination& destination, const srect16& bounds, const text_info& info, PixelType color, font_glyph_cache& glyphs, const Clip& clip = Clip()) {
     return helpers::fast_text_impl(destination, bounds, info, default_text_layout(), color, &glyphs, nullptr, helpers::clip_rect(clip));
 }
@@ -296,15 +296,15 @@ helpers::enable_if_t<helpers::is_draw_clip_v<Clip>, gfx_result> text(Destination
 /// @param info the text, its font and size
 /// @param layout how it is laid out
 /// @param paint a color in any pixel type, or a paint; it lies across the whole text
-/// @param m matrix::identity (no cost), a matrix or a matrixr
-/// @param interpolation how glyphs are resampled under m
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how glyphs are resampled under xform
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @param scratch where the draw's scratch memory comes from (no_allocator(): the stack)
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> text(Destination& destination, const srect16& bounds, const text_info& info,
-    const text_layout& layout, const Paint& paint, const Transform& m, resample_mode interpolation = resample_mode::automatic, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
-    return helpers::text_impl(destination, bounds, info, layout, paint, m, interpolation, nullptr, helpers::draw_scratch(scratch), clip);
+    const text_layout& layout, const Paint& paint, const Transform& xform, resample_mode interpolation = resample_mode::automatic, const Clip& clip = Clip(), allocator& scratch = GFX_DRAW_ALLOCATOR) {
+    return helpers::text_impl(destination, bounds, info, layout, paint, xform, interpolation, nullptr, helpers::draw_scratch(scratch), clip);
 }
 /// @brief text() through a transform with a draw cache: scratch memory, so a vector font's outlines are read once.
 /// @param destination the draw destination
@@ -312,15 +312,15 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param info the text, its font and size
 /// @param layout how it is laid out
 /// @param paint a color in any pixel type, or a paint; it lies across the whole text
-/// @param m matrix::identity (no cost), a matrix or a matrixr
-/// @param interpolation how a raster font's glyphs are resampled under m
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how a raster font's glyphs are resampled under xform
 /// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> text(Destination& destination, const srect16& bounds, const text_info& info,
-    const text_layout& layout, const Paint& paint, const Transform& m, resample_mode interpolation, draw_cache& cache, const Clip& clip = Clip()) {
-    return helpers::text_impl(destination, bounds, info, layout, paint, m, interpolation, nullptr, &cache, clip);
+    const text_layout& layout, const Paint& paint, const Transform& xform, resample_mode interpolation, draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::text_impl(destination, bounds, info, layout, paint, xform, interpolation, nullptr, &cache, clip);
 }
 /// @brief text() through a transform with a glyph cache and a draw cache.
 /// @param destination the draw destination
@@ -328,16 +328,16 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 /// @param info the text, its font and size
 /// @param layout how it is laid out
 /// @param paint a color in any pixel type, or a paint; it lies across the whole text
-/// @param m matrix::identity (no cost), a matrix or a matrixr
-/// @param interpolation how glyphs are resampled under m
+/// @param xform matrix::identity (no cost), a matrix or a matrixr
+/// @param interpolation how glyphs are resampled under xform
 /// @param glyphs keeps rendered glyphs from one draw to the next
 /// @param cache scratch memory for the draw (draw_cache_none: the same as leaving it out)
 /// @param clip an optional clipping rectangle or clip shape (see clip_to())
 /// @return the result of the draw
 template <typename Destination, typename Paint, typename Transform, typename Clip = no_clip>
 helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>, gfx_result> text(Destination& destination, const srect16& bounds, const text_info& info,
-    const text_layout& layout, const Paint& paint, const Transform& m, resample_mode interpolation, font_glyph_cache& glyphs, draw_cache& cache, const Clip& clip = Clip()) {
-    return helpers::text_impl(destination, bounds, info, layout, paint, m, interpolation, &glyphs, &cache, clip);
+    const text_layout& layout, const Paint& paint, const Transform& xform, resample_mode interpolation, font_glyph_cache& glyphs, draw_cache& cache, const Clip& clip = Clip()) {
+    return helpers::text_impl(destination, bounds, info, layout, paint, xform, interpolation, &glyphs, &cache, clip);
 }
 }  // namespace draw
 }  // namespace gfx

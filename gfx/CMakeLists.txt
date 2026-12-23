@@ -4,30 +4,22 @@ cmake_minimum_required(VERSION 3.24)
 project(htcw_gfx VERSION 3.0.0)
 
 include(FetchContent)
-# htcw_io brings in htcw_bits (1.4.7) on its own
-FetchContent_Declare(htcw_io
-    GIT_REPOSITORY https://github.com/codewitch-honey-crisis/htcw_io.git
-    GIT_TAG 2.0.1
-    GIT_SHALLOW ON
-    FIND_PACKAGE_ARGS 2.0.1
-)
-FetchContent_MakeAvailable(htcw_io)
-# the markup reader, for svg
+# the markup reader, for svg, and brings in htcw_io and htcw_bits
 FetchContent_Declare(htcw_ml
     GIT_REPOSITORY https://github.com/codewitch-honey-crisis/htcw_ml.git
-    GIT_TAG 0.3.1
+    GIT_TAG 0.3.2
     GIT_SHALLOW ON
-    FIND_PACKAGE_ARGS 0.3.1
+    FIND_PACKAGE_ARGS 0.3.2
 )
 FetchContent_MakeAvailable(htcw_ml)
 
 add_library(htcw_gfx STATIC
+    source/gfx_auto_image.cpp
     source/gfx_compression.cpp
     source/gfx_core.cpp
     source/gfx_draw_cache.cpp
     source/gfx_draw_image.cpp
     source/gfx_draw_shadow.cpp
-    source/gfx_encoding.cpp
     source/gfx_font.cpp
     source/gfx_image.cpp
     source/gfx_jpg_image.cpp
@@ -66,7 +58,6 @@ add_library(htcw_gfx STATIC
     include/gfx_draw_stroke.hpp
     include/gfx_draw_text.hpp
     include/gfx_edges.hpp
-    include/gfx_encoding.hpp
     include/gfx_font.hpp
     include/gfx_geometry.hpp
     include/gfx_image.hpp

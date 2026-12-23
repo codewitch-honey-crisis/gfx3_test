@@ -73,9 +73,9 @@ TEST(positioning_paths) {
     const_spath16 ro(table);  // read-only data needs no const_cast
     CHECK_EQ(ro.dimensions().width, 4);
 #ifndef GFX_NO_FLOATING_POINT
-    pointf fp[] = {{1, 2}, {3, 4}};
-    pathf pf(fp);
+    pointr fp[] = {{1, 2}, {3, 4}};
+    pathr pf(fp);
     pf.scale_in_place(2);
-    CHECK(fp[1] == pointf(6, 8));
+    CHECK(fp[1] == pointr(6, 8));
 #endif
 }

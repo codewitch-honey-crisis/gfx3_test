@@ -40,19 +40,19 @@ class surface final {
     using mutable_target = helpers::remove_const_t<Target>;
 
     // maps a surface location to the target, or false if it lands outside either
-    bool to_target(point16 location, point16* out) const {
+    bool to_target(point16 location, point16* out_point) const {
         if (location.x >= dimensions().width || location.y >= dimensions().height) return false;
         const int32_t x = int32_t(m_rect.x1) + location.x;
         const int32_t y = int32_t(m_rect.y1) + location.y;
         if (x < 0 || y < 0 || x > 65535 || y > 65535) return false;
         const rect16 tb = m_target->bounds();
         if (uint32_t(x) > tb.x2 || uint32_t(y) > tb.y2) return false;
-        *out = point16(uint16_t(x), uint16_t(y));
+        *out_point = point16(uint16_t(x), uint16_t(y));
         return true;
     }
     // maps a surface rectangle to the target, cropped to both; false if nothing is left.
     // out_skip receives how far the area's top left was cropped, in surface pixels.
-    bool to_target(const rect16& area, rect16* out, point16* out_skip = nullptr) const {
+    bool to_target(const rect16& area, rect16* out_bounds, point16* out_skip = nullptr) const {
         if (!area.intersects(bounds())) return false;
         const rect16 a = area.crop(bounds()).normalize();
         const rect16 tb = m_target->bounds();
@@ -64,7 +64,7 @@ class surface final {
         if (x2 > int32_t(tb.x2)) x2 = tb.x2;
         if (y2 > int32_t(tb.y2)) y2 = tb.y2;
         if (x1 > x2 || y1 > y2) return false;
-        *out = rect16(uint16_t(x1), uint16_t(y1), uint16_t(x2), uint16_t(y2));
+        *out_bounds = rect16(uint16_t(x1), uint16_t(y1), uint16_t(x2), uint16_t(y2));
         if (out_skip) *out_skip = point16(uint16_t(a.x1 + (x1 - ox)), uint16_t(a.y1 + (y1 - oy)));
         return true;
     }
@@ -84,7 +84,7 @@ class surface final {
     Target& target() const { return *m_target; }
     /// @brief The surface's area in the target's coordinates.
     /// @return the surface's area in the target's coordinates
-    const srect16& rect() const { return m_rect; }
+    const srect16& target_bounds() const { return m_rect; }
     /// @brief Moves the surface's area to a new location on the target, keeping its size.
     /// @param value the surface's top left on the target
     void location(spoint16 value) { m_rect = srect16(value, m_rect.dimensions()); }
@@ -106,7 +106,7 @@ class surface final {
     }
     /// @brief The target's palette, or null. Only indexed targets have one.
     /// @return the palette
-    template <typename P = palette_type, typename = helpers::enable_if_t<!helpers::is_palette_none_impl<P>::value>>
+    template <typename P = palette_type, typename = helpers::enable_if_t<!is_palette_none_v<P>>>
     const P* palette() const {
         return m_target->palette();
     }
@@ -222,8 +222,8 @@ class surface final {
         point16 tp;
         if (!to_target(location, &tp)) return gfx_cspan{nullptr, 0};
         gfx_cspan s = m_target->cspan(tp);
-        const size_t limit = size_t(m_rect.x2 - int32_t(tp.x) + 1) * pixel_type::packed_size;
-        if (s.length > limit) s.length = limit;
+        const uint32_t limit = uint32_t(int32_t(m_rect.x2) - int32_t(tp.x) + 1);
+        if (s.length > limit) s.length = uint16_t(limit);
         return s;
     }
     /// @brief The target's writable row memory from location to the edge of the
@@ -236,8 +236,8 @@ class surface final {
         point16 tp;
         if (!to_target(location, &tp)) return gfx_span{nullptr, 0};
         gfx_span s = m_target->span(tp);
-        const size_t limit = size_t(m_rect.x2 - int32_t(tp.x) + 1) * pixel_type::packed_size;
-        if (s.length > limit) s.length = limit;
+        const uint32_t limit = uint32_t(int32_t(m_rect.x2) - int32_t(tp.x) + 1);
+        if (s.length > limit) s.length = uint16_t(limit);
         return s;
     }
 };

@@ -138,7 +138,7 @@ void place(const text_layout& l, const text_info& i, const srect16& r) {
 
 TEST(font_code_pages) {
     // every byte from 32 up goes to Unicode and back
-    const text_encoder* const pages[] = {&code_page::cp437, &code_page::cp1252};
+    const text_encoder* const pages[] = {&text_encoding::cp437, &text_encoding::cp1252};
     for (const text_encoder* e : pages) {
         for (int b = 32; b < 256; ++b) {
             const uint8_t in = uint8_t(b);
@@ -157,9 +157,9 @@ TEST(font_code_pages) {
     }
     uint8_t out = 0;
     size_t n = 1;
-    CHECK(code_page::cp437.from_utf32(0xE9, &out, &n) == text_result::success && out == 0x82);
-    CHECK(code_page::cp437.from_utf32(0x263A, &out, &n) == text_result::success && out == 1);
-    CHECK(code_page::cp1252.from_utf32(0x20AC, &out, &n) == text_result::success && out == 0x80);
+    CHECK(text_encoding::cp437.from_utf32(0xE9, &out, &n) == text_result::success && out == 0x82);
+    CHECK(text_encoding::cp437.from_utf32(0x263A, &out, &n) == text_result::success && out == 1);
+    CHECK(text_encoding::cp1252.from_utf32(0x20AC, &out, &n) == text_result::success && out == 0x80);
 }
 
 TEST(font_win_decoder) {
@@ -574,7 +574,7 @@ TEST(text_layout_lines) {
     // text in another encoding, and bytes that aren't text
     default_text_layout l;
     const uint8_t oem[] = {'a', 0x82};
-    place(l, text_info(oem, 2, f, 8, code_page::cp437), r);
+    place(l, text_info(oem, 2, f, 8, text_encoding::cp437), r);
     CHECK(g_placed.count == 2 && g_placed.glyphs[1].codepoint == 0xE9);
     place(l, text_info("a\xFF" "b", f, 8), r);
     CHECK(g_placed.count == 3 && g_placed.glyphs[1].codepoint == 0xFFFD);

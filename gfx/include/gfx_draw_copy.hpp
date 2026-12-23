@@ -95,7 +95,7 @@ struct progmem_row_reader {
     bool begin(int x, int y) {
         const auto s = t.pspan(point16(uint16_t(x), uint16_t(y)));
         row = s.pdata;
-        length = s.length;
+        length = size_t(s.length) * P::packed_size;
         start = 0;
         filled = 0;
         return row != nullptr;
@@ -182,16 +182,16 @@ GFX_FORCE_INLINE P blend_px(blend_generic, P fg, P bg, uint32_t a) {
 // one pixel to the destination's type: a direct (inlinable) convert when
 // neither side is indexed, else through the palettes
 template <typename Destination, typename Source>
-GFX_FORCE_INLINE gfx_result copy_convert(const Destination& dst, const Source& src, typename Source::pixel_type s, typename Destination::pixel_type* out) {
+GFX_FORCE_INLINE gfx_result copy_convert(const Destination& dst, const Source& src, typename Source::pixel_type s, typename Destination::pixel_type* out_pixel) {
     using S = typename Source::pixel_type;
     using D = typename Destination::pixel_type;
     if constexpr (!S::is_indexed && !D::is_indexed) {
         (void)dst;
         (void)src;
-        *out = convert<D>(s);
+        *out_pixel = convert<D>(s);
         return gfx_result::success;
     } else {
-        return convert_palette(dst, src, s, out);
+        return convert_palette(dst, src, s, out_pixel);
     }
 }
 
@@ -294,21 +294,25 @@ gfx_result copy_impl(Destination& dst, const rect16& dr, const Source& src, cons
                     progmem_copy(d.data, s.pdata, bytes);
                 }
                 return gfx_result::success;
-            } else if constexpr (!S::byte_aligned && has_bits_r_impl<Source>::value && has_bits_w_impl<Destination>::value) {
-                // sub-byte bitmaps: a row of bits at a time, unless source and
+            } else if constexpr (!S::byte_aligned && has_cspan_v<Source> && has_span_v<Destination>) {
+                // pixels under a byte: a row of bits at a time, unless source and
                 // destination memory overlap (then pixel by pixel, below)
-                const gfx_cspan sb = src.cbuffer();
-                const gfx_span db = dst.buffer();
-                const bool overlap = sb.cdata != nullptr && db.data != nullptr && uintptr_t(db.data) < uintptr_t(sb.cdata) + sb.length &&
-                                     uintptr_t(sb.cdata) < uintptr_t(db.data) + db.length;
-                if (!overlap && sb.cdata != nullptr && db.data != nullptr) {
+                const gfx_cspan s0 = src.cspan(sr.point1()), s1 = src.cspan(point16(sr.x1, sr.y2));
+                const gfx_span d0 = dst.span(dr.point1()), d1 = dst.span(point16(dr.x1, dr.y2));
+                if (s0.cdata != nullptr && s1.cdata != nullptr && d0.data != nullptr && d1.data != nullptr) {
                     const index_t bits = index_t(w) * S::bit_depth;
-                    for (int y = 0; y < h; ++y) {
-                        const index_t sp = src.bit_offset(point16(sr.x1, uint16_t(sr.y1 + y)));
-                        const index_t dp = dst.bit_offset(point16(dr.x1, uint16_t(dr.y1 + y)));
-                        copy_bits(db.data + (dp >> 3), unsigned(dp & 7), sb.cdata + (sp >> 3), unsigned(sp & 7), bits);
+                    // (from the lower of the first and last rows to the end of the other)
+                    const uintptr_t sa = uintptr_t(s0.cdata), sz = uintptr_t(s1.cdata), da = uintptr_t(d0.data), dz = uintptr_t(d1.data);
+                    const uintptr_t row = uintptr_t((bits + 14) / 8);
+                    const bool overlap = (da < dz ? da : dz) < (sa < sz ? sz : sa) + row && (sa < sz ? sa : sz) < (da < dz ? dz : da) + row;
+                    if (!overlap) {
+                        for (int y = 0; y < h; ++y) {
+                            const gfx_cspan a = src.cspan(point16(sr.x1, uint16_t(sr.y1 + y)));
+                            const gfx_span b = dst.span(point16(dr.x1, uint16_t(dr.y1 + y)));
+                            copy_bits(b.data, b.bit_offset, a.cdata, a.bit_offset, bits);
+                        }
+                        return gfx_result::success;
                     }
-                    return gfx_result::success;
                 }
             }
             if constexpr (!((s_mem || s_pgm) && d_mem)) {

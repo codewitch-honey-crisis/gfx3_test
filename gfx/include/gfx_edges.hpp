@@ -47,10 +47,10 @@ class edge_view final {
     /// @brief No edges.
     constexpr edge_view() : m_points(nullptr), m_count(0), m_cells(0), m_bounds(), m_any(false) {}
     /// @brief The pixels the shape can touch.
-    /// @param out receives the result
+    /// @param out_bounds receives the result
     /// @return false when there is nothing to draw
-    bool bounds(srect16* out) const {
-        *out = m_bounds;
+    bool bounds(srect16* out_bounds) const {
+        *out_bounds = m_bounds;
         return m_any;
     }
     /// @brief An upper bound on the cells the edges touch (saves the rasterizer a walk).
@@ -72,23 +72,6 @@ class edge_view final {
         }
     }
 };
-
-namespace helpers {
-// a copyable form of an edge source: its view() when it has one (a geometry
-// or an edge_list, which own memory), else the source itself
-template <typename T, typename = void>
-struct source_view {
-    using type = T;
-    static const T& get(const T& s) { return s; }
-};
-template <typename T>
-struct source_view<T, void_t<decltype(declval_helper<const T&>().view())>> {
-    using type = remove_const_t<decltype(declval_helper<const T&>().view())>;
-    static type get(const T& s) { return s.view(); }
-};
-template <typename T>
-using source_view_t = typename source_view<T>::type;
-}  // namespace helpers
 
 /// @brief The lines of an edge source, kept in memory. It is an edge source
 /// itself: pass it to draw::rasterize(), clip_to() or transform()
@@ -167,7 +150,7 @@ class edge_list final {
     /// @return nothing
     edge_list& operator=(const edge_list&) = delete;
     /// @brief Gives back what the allocator gave.
-    ~edge_list() { release(); }
+    ~edge_list() { clear(true); }
 
     /// @brief Replaces the list with a shape's lines.
     /// @param source the edge source: a geometry, a stroke, a glyph, anything draw::rasterize() takes
@@ -176,7 +159,7 @@ class edge_list final {
     template <typename Source>
     [[nodiscard]] gfx_result flatten(const Source& source, scalar scale = 1) {
         using view_type = helpers::source_view_t<Source>;
-        if constexpr (helpers::has_scale_steps<view_type>::value) {
+        if constexpr (helpers::has_scale_steps_v<view_type>) {
             if (scale.raw > 65536) {
                 view_type finer(helpers::source_view<Source>::get(source));
                 finer.scale_steps(uint32_t(scale.raw));
@@ -187,14 +170,15 @@ class edge_list final {
         }
         return collect(source);
     }
-    /// @brief Empties the list, keeping its memory.
-    void clear() { m_view = edge_view(); }
-    /// @brief Empties the list and gives back what the allocator gave.
-    void release() {
-        if (owns()) deallocate_array(*m_alloc, m_data, m_cap);
-        m_data = m_buffer;
-        m_cap = m_buffer_cap;
-        clear();
+    /// @brief Empties the list. Its memory is kept, for the next shape, unless you say.
+    /// @param release true to give back the memory taken from the allocator too
+    void clear(bool release = false) {
+        if (release) {
+            if (owns()) deallocate_array(*m_alloc, m_data, m_cap);
+            m_data = m_buffer;
+            m_cap = m_buffer_cap;
+        }
+        m_view = edge_view();
     }
     /// @brief The lines, as a small copyable edge source.
     /// @return a view, good until the list changes
@@ -210,9 +194,9 @@ class edge_list final {
     size_t capacity_bytes() const { return m_cap * sizeof(vertex); }
 
     /// @brief The pixels the shape can touch.
-    /// @param out receives the result
+    /// @param out_bounds receives the result
     /// @return false when there is nothing to draw
-    bool bounds(srect16* out) const { return m_view.bounds(out); }
+    bool bounds(srect16* out_bounds) const { return m_view.bounds(out_bounds); }
     /// @brief An upper bound on the cells the edges touch.
     /// @return an upper bound on the cells the edges touch
     uint32_t cells_estimate() const { return m_view.cells_estimate(); }
@@ -268,6 +252,7 @@ class flattened_edges final {
     bool m_kept;
 
    public:
+    /// @brief A shape and its lines. (flatten_edges() makes one.)
     /// @param source the shape
     /// @param kept its lines (ignored when is_kept is false)
     /// @param scale the scale they were cut for
@@ -278,9 +263,9 @@ class flattened_edges final {
     /// @return true if draws replay kept lines
     bool kept() const { return m_kept; }
     /// @brief The pixels the shape can touch.
-    /// @param out receives the result
+    /// @param out_bounds receives the result
     /// @return false when there is nothing to draw
-    bool bounds(srect16* out) const { return m_kept ? m_view.bounds(out) : m_source.bounds(out); }
+    bool bounds(srect16* out_bounds) const { return m_kept ? m_view.bounds(out_bounds) : m_source.bounds(out_bounds); }
     /// @brief An upper bound on the cells the edges touch.
     /// @return an upper bound on the cells the edges touch
     uint32_t cells_estimate() const {
@@ -297,7 +282,7 @@ class flattened_edges final {
     /// Past the scale the lines were cut for, it goes back to the shape.
     /// @param scale how far the transform stretches the shape, 16.16 (65536: not at all)
     void scale_steps(uint32_t scale) {
-        if constexpr (helpers::has_scale_steps<Source>::value) {
+        if constexpr (helpers::has_scale_steps_v<Source>) {
             if (scale > m_scale) m_kept = false;
             m_source.scale_steps(scale);
         } else {
@@ -346,15 +331,15 @@ inline shape_clip<edge_view> clip_to(const edge_list& list, fill_rule rule = fil
 inline shape_clip<edge_view> clip_to(const edge_list& list, fill_rule rule, const srect16& rect) { return clip_to(list.view(), rule, rect); }
 /// @brief transform() for kept edges.
 /// @param list the edges (they must outlive the result, unchanged)
-/// @param m the transform
+/// @param xform the transform
 /// @return the edges, transformed
-inline transformed_edges<edge_view, helpers::raster_xform> transform(const edge_list& list, const matrix& m) { return transform(list.view(), m); }
+inline transformed_edges<edge_view, helpers::raster_xform> transform(const edge_list& list, const matrix& xform) { return transform(list.view(), xform); }
 #ifndef GFX_NO_FLOATING_POINT
 /// @brief transform() for kept edges, through a float matrix.
 /// @param list the edges (they must outlive the result, unchanged)
-/// @param m the transform
+/// @param xform the transform
 /// @return the edges, transformed
-inline transformed_edges<edge_view, helpers::raster_xformf> transform(const edge_list& list, const matrixr& m) { return transform(list.view(), m); }
+inline transformed_edges<edge_view, helpers::raster_xformr> transform(const edge_list& list, const matrixr& xform) { return transform(list.view(), xform); }
 #endif
 }  // namespace gfx
 #endif  // GFX_EDGES_HPP

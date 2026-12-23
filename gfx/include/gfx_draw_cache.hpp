@@ -26,6 +26,12 @@
 /// `draw::line(dst, r, ink, 3, line_cap::round, cache)`. Code that must pass one
 /// but has none passes draw_cache_none.
 ///
+/// One cache does for a whole application, whatever it draws: 64 KB or 128 KB, or a
+/// growable one with that for its limit. A draw keeps nothing in it for the next, so sharing
+/// it costs nothing. What can't share it is another thread, and vector_font::scratch(),
+/// which works while a draw does. (font_glyph_cache and text_layout_cache aren't
+/// this: what they hold is kept between draws, and they have memory of their own.)
+///
 /// high_water() is the most memory any one draw wanted. A cache at least that
 /// big draws those shapes without banding.
 ///

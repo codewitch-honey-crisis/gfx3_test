@@ -79,10 +79,10 @@ class vector_mask {
 
    public:
     /// @brief Gets ready to be drawn.
-    /// @param m the coordinates it's in to the destination's
+    /// @param xform the coordinates it's in to the destination's
     /// @param out_area receives the pixels it can touch (left empty, x2 below x1, for none)
     /// @return the result
-    virtual gfx_result place(const matrix& m, srect16* out_area) = 0;
+    virtual gfx_result place(const matrix& xform, srect16* out_area) = 0;
     /// @brief Multiplies a run of coverage by its own.
     /// @param x the first pixel, on the destination
     /// @param y the row
@@ -142,6 +142,10 @@ class vector_image_decoder : public image_decoder {
     ~vector_image_decoder() = default;
 
    public:
+    /// @brief The decoder as one for shapes, for vector_image.
+    /// @return the decoder, or null if what it reads isn't made of shapes (or, for one that
+    ///   has to look first, if it isn't initialized)
+    const vector_image_decoder* vector() const final { return this; }
     /// @brief How many times its shapes' coordinates are doubled, to keep fractions finer
     /// than a geometry's 1/256: they're 2^n times those of dimensions().
     /// @return how many times
@@ -165,6 +169,8 @@ class vector_image final : public image {
     /// @param alloc where a draw's memory comes from: under 1 KB, and
     ///   GFX_VECTOR_IMAGE_CACHE_SIZE at most when the draw has no cache of its own
     explicit vector_image(const vector_image_decoder& decoder, allocator& alloc = default_allocator()) : m_decoder(&decoder), m_alloc(&alloc) {}
+    /// @brief Its size in pixels.
+    /// @return the size
     size16 dimensions() const override { return m_decoder->initialized() ? m_decoder->dimensions() : size16(0, 0); }
     /// @brief The decoder.
     /// @return the decoder

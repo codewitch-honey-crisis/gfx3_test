@@ -55,10 +55,10 @@ void save(const char* name, const gbmp& b) {
     });
 }
 // a regular-ish polygon approximating a circle
-int circle_points(spoint16* out, int n, int cx, int cy, int r) {
+int circle_points(spoint16* out_point, int n, int cx, int cy, int r) {
     for (int i = 0; i < n; ++i) {
         const int deg = i * 360 / n;
-        out[i] = spoint16(int16_t(cx + r * math::cos_deg(deg) / 32767), int16_t(cy + r * math::sin_deg(deg) / 32767));
+        out_point[i] = spoint16(int16_t(cx + r * math::cos_deg(deg) / 32767), int16_t(cy + r * math::sin_deg(deg) / 32767));
     }
     return n;
 }
@@ -66,8 +66,8 @@ int circle_points(spoint16* out, int n, int cx, int cy, int r) {
 // two square contours, the inner one wound in the given direction
 struct two_squares {
     bool inner_same_way;
-    bool bounds(srect16* out) const {
-        *out = srect16(10, 10, 69, 69);
+    bool bounds(srect16* out_bounds) const {
+        *out_bounds = srect16(10, 10, 69, 69);
         return true;
     }
     template <typename Sink>
@@ -422,7 +422,7 @@ TEST(ellipse_covers_window) {
     // the same edges, that don't say what they cover
     struct plain final {
         const ellipse_edges& e;
-        bool bounds(srect16* out) const { return e.bounds(out); }
+        bool bounds(srect16* out_bounds) const { return e.bounds(out_bounds); }
         void edges(helpers::raster_sink_ref& s) const { e.edges(s); }
     };
     uint32_t seed = 11;

@@ -155,9 +155,9 @@ class painter3 final {
     void release() {
         m_cache.release();
         m_glyphs.clear();
-        m_measures.release();
+        m_measures.clear(true);
         for (label& l : m_sections) {
-            l.edges.release();
+            l.edges.clear(true);
             l.built = false;
         }
     }

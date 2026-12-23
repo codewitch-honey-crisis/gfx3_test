@@ -45,7 +45,12 @@ fixed24_8 text_layout_cache::kern(const font& f, const font_glyph& glyph, int32_
     p[0] = pair{a, b, f.kern(glyph, next_codepoint)};
     return p[0].kern;
 }
-void text_layout_cache::release() {
+void text_layout_cache::clear(bool release) {
+    if (!release) {
+        for (size_t i = 0; m_slots != nullptr && i < m_count; ++i) m_slots[i].font = 0;
+        for (size_t i = 0; m_pairs != nullptr && i < m_count * ways; ++i) m_pairs[i].a = 0;
+        return;
+    }
     if (m_slots != nullptr) deallocate_array(*m_alloc, m_slots, m_count);
     if (m_pairs != nullptr) deallocate_array(*m_alloc, m_pairs, m_count * ways);
     m_slots = nullptr;
@@ -129,8 +134,8 @@ bool is_newline(int32_t cp) { return cp >= '\n' && cp <= '\r'; }
 int32_t round_px(int32_t raw) { return (raw + 128) >> 8; }
 }  // namespace
 
-gfx_result default_text_layout::get(const frame& f, int32_t codepoint, int32_t next, font_glyph* out) const {
-    return cache != nullptr ? cache->glyph(*f.f, f.font_size, codepoint, next, out) : f.f->glyph(f.font_size, codepoint, next, out);
+gfx_result default_text_layout::get(const frame& f, int32_t codepoint, int32_t next, font_glyph* out_glyph) const {
+    return cache != nullptr ? cache->glyph(*f.f, f.font_size, codepoint, next, out_glyph) : f.f->glyph(f.font_size, codepoint, next, out_glyph);
 }
 default_text_layout::frame default_text_layout::make_frame(const text_info& info, const srect16& bounds) const {
     frame f{};
@@ -150,7 +155,7 @@ default_text_layout::frame default_text_layout::make_frame(const text_info& info
     return f;
 }
 // the line starting at start
-gfx_result default_text_layout::next_line(const frame& f, size_t start, line* out) const {
+gfx_result default_text_layout::next_line(const frame& f, size_t start, line* out_line) const {
     size_t at = start;
     int32_t x = 0;
     int32_t ink = 0;  // the width up to the last character that isn't a space
@@ -158,17 +163,17 @@ gfx_result default_text_layout::next_line(const frame& f, size_t start, line* ou
     bool can_break = false, in_space = false;
     size_t break_end = 0, break_next = 0;
     int32_t break_width = 0;
-    *out = line{start, start, 0, false, false};
+    *out_line = line{start, start, 0, false, false};
     while (at < f.size) {
         size_t n;
         const int32_t cp = f.decode(at, &n);
         if (n == 0) break;
         if (is_newline(cp)) {
-            out->end = at;
-            out->next = at + n;
-            if (cp == '\r' && f.decode(at + n, &n) == '\n') out->next += n;  // one newline, not two
-            out->width = ink;
-            out->more = true;
+            out_line->end = at;
+            out_line->next = at + n;
+            if (cp == '\r' && f.decode(at + n, &n) == '\n') out_line->next += n;  // one newline, not two
+            out_line->width = ink;
+            out_line->more = true;
             return gfx_result::success;
         }
         if (cp == '\t') {
@@ -191,19 +196,19 @@ gfx_result default_text_layout::next_line(const frame& f, size_t start, line* ou
                 if (g.advance.raw > right) right = g.advance.raw;
                 right += x;
                 if (wrap != text_wrap::none && right > f.width && at > start) {
-                    out->more = true;
+                    out_line->more = true;
                     if (in_space) {  // a word that doesn't fit after a space, which is where to break either way
-                        out->end = break_end;
-                        out->width = break_width;
-                        out->next = at;
+                        out_line->end = break_end;
+                        out_line->width = break_width;
+                        out_line->next = at;
                     } else if (wrap == text_wrap::word && can_break) {
-                        out->end = break_end;
-                        out->width = break_width;
-                        out->next = break_next;
+                        out_line->end = break_end;
+                        out_line->width = break_width;
+                        out_line->next = break_next;
                     } else {
-                        out->end = out->next = at;
-                        out->width = ink;
-                        out->split = true;
+                        out_line->end = out_line->next = at;
+                        out_line->width = ink;
+                        out_line->split = true;
                     }
                     return gfx_result::success;
                 }
@@ -222,8 +227,8 @@ gfx_result default_text_layout::next_line(const frame& f, size_t start, line* ou
             break_width = ink;
         }
     }
-    out->end = out->next = f.size;
-    out->width = ink;
+    out_line->end = out_line->next = f.size;
+    out_line->width = ink;
     return gfx_result::success;
 }
 // how many lines the text makes, and the widest one's width
@@ -379,7 +384,7 @@ gfx_result default_text_layout::place(const text_info& info, const srect16& boun
     }
     return gfx_result::success;
 }
-gfx_result default_text_layout::measure(const text_info& info, const srect16& bounds, srect16* out_area, fixed24_8* out_size) const {
+gfx_result default_text_layout::measure(const text_info& info, const srect16& bounds, srect16* out_area, fixed24_8* out_font_size) const {
     if (info.text_font == nullptr || info.encoding == nullptr || out_area == nullptr) return gfx_result::invalid_argument;
     frame f = make_frame(info, bounds);
     if (f.size == 0 || f.width <= 0 || f.height <= 0) return gfx_result::canceled;
@@ -393,7 +398,7 @@ gfx_result default_text_layout::measure(const text_info& info, const srect16& bo
     const int32_t x = justified(f.width - width, int(justify) % 3), y = justified(f.height - height, int(justify) / 3);
     const int32_t x1 = x >> 8, y1 = y >> 8, x2 = (x + width + 255) >> 8, y2 = (y + height + 255) >> 8;
     *out_area = f.map(x1, y1, x2 > x1 ? x2 - x1 : 1, y2 > y1 ? y2 - y1 : 1);
-    if (out_size != nullptr) *out_size = f.font_size;
+    if (out_font_size != nullptr) *out_font_size = f.font_size;
     return gfx_result::success;
 }
 }  // namespace gfx

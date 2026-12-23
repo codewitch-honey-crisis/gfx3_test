@@ -83,6 +83,7 @@ class svg_image_decoder final : public vector_image_decoder {
     helpers::svg_font m_fallback;
     size16 m_size;
     uint16_t m_dpi;
+    bool m_lenient;
     // found by draws, which are const
     mutable face* m_faces;
     mutable photo* m_photos;
@@ -104,7 +105,7 @@ class svg_image_decoder final : public vector_image_decoder {
     /// @param embed_allocator where they go, whole: external RAM, say. Reading one can
     ///   take twice its size, or three times if the allocator can't grow a block in place
     svg_image_decoder(stream& source, allocator& alloc, allocator& embed_allocator)
-        : m_stream(&source), m_alloc(&alloc), m_embed_alloc(&embed_allocator), m_fonts(nullptr), m_raster_fonts(nullptr), m_images(nullptr), m_fallback(), m_size(0, 0), m_dpi(96), m_faces(nullptr), m_photos(nullptr), m_links(nullptr),
+        : m_stream(&source), m_alloc(&alloc), m_embed_alloc(&embed_allocator), m_fonts(nullptr), m_raster_fonts(nullptr), m_images(nullptr), m_fallback(), m_size(0, 0), m_dpi(96), m_lenient(false), m_faces(nullptr), m_photos(nullptr), m_links(nullptr),
           m_whole(false), m_failed(false), m_location() {}
     /// @brief Not copyable.
     svg_image_decoder(const svg_image_decoder&) = delete;
@@ -116,10 +117,20 @@ class svg_image_decoder final : public vector_image_decoder {
         free_embedded();
         free_links();
     }
+    /// @brief Reads the file's headers. Call it before use: until it succeeds, the rest gives nothing.
+    /// @return the result: not_supported for a kind of file it can't read
     [[nodiscard]] gfx_result initialize() override;
+    /// @brief True once initialize() has succeeded.
+    /// @return true once initialize() has succeeded
     bool initialized() const override { return m_size.width != 0; }
+    /// @brief Forgets the file, and frees what was kept of it.
     void deinitialize() override;
+    /// @brief Its size in pixels.
+    /// @return the size
     size16 dimensions() const override { return m_size; }
+    /// @brief Decodes the picture.
+    /// @param sink receives its shapes
+    /// @return the result
     [[nodiscard]] gfx_result decode(vector_image_sink& sink) const override;
 
     /// @brief Reads the fonts a file has in it: TrueType and OpenType, as base64. Until this
@@ -134,12 +145,24 @@ class svg_image_decoder final : public vector_image_decoder {
     /// called they're passed over, and a program that never calls it doesn't link what reads
     /// them. Call it before drawing.
     void enable_embedded_images();
-    /// @brief True if the last initialize() or draw stopped at something it couldn't
-    /// parse (its result was invalid_format or not_supported). What came before it has
-    /// been drawn.
+    /// @brief Whether attributes it can't read are left out instead of stopping the draw.
+    /// @return true if they're left out
+    bool skip_unreadable() const { return m_lenient; }
+    /// @brief Sets whether an attribute whose value can't be read is left out, and the
+    /// rest of the picture drawn, as browsers do. By default the draw stops there with
+    /// invalid_format, which finds mistakes sooner. A path keeps what comes before
+    /// the part that can't be read. Set it before initialize().
+    ///
+    /// Elements it doesn't know, or doesn't support, are passed over either way.
+    /// Markup that's broken, or a file that ends early, still stops it.
+    /// @param value true to leave them out
+    void skip_unreadable(bool value) { m_lenient = value; }
+    /// @brief True if the last initialize() or draw came to something it couldn't read.
+    /// Its result was invalid_format or not_supported, and what came before has been drawn;
+    /// or with skip_unreadable(), that was left out, and the result can be success.
     /// @return true if there's an error_location()
     bool has_error() const { return m_failed; }
-    /// @brief Where in the file that was: the character it couldn't use, or the start of
+    /// @brief Where in the file that was (the first, if there were several): the character it couldn't use, or the start of
     /// the tag or attribute when that's what is wrong.
     /// @return the location (the start of the file if there was no error)
     const text_location& error_location() const { return m_location; }

@@ -41,11 +41,11 @@ uint8_t expand(uint32_t v, unsigned bits) {
     }
 }
 // packs values MSB first from bit offset off
-void pack(uint8_t* out, size_t out_len, const uint32_t* v, int n, unsigned bits, unsigned off) {
-    memset(out, 0, out_len);
+void pack(uint8_t* out_coverage, size_t out_len, const uint32_t* v, int n, unsigned bits, unsigned off) {
+    memset(out_coverage, 0, out_len);
     for (int i = 0; i < n; ++i) {
         const unsigned bp = off + unsigned(i) * bits;
-        out[bp >> 3] = uint8_t(out[bp >> 3] | (v[i] << (8u - bits - (bp & 7u))));
+        out_coverage[bp >> 3] = uint8_t(out_coverage[bp >> 3] | (v[i] << (8u - bits - (bp & 7u))));
     }
 }
 template <typename B>

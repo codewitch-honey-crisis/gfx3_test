@@ -42,8 +42,10 @@
 /// source pixels converted to its own type (any alpha written as is), or
 /// returns gfx_result::not_supported for draw::copy() to do it instead.
 ///
-/// span()/cspan() return the bytes from location to the end of its row (or the
-/// target's edge), or an empty span where there is no directly addressable memory.
+/// span()/cspan() return the pixels from location to the end of its row (or the
+/// target's edge), or an empty span where there is no directly addressable memory. The
+/// length is in pixels, and for pixels that aren't whole bytes bit_offset says where in the
+/// first byte they start, so a monochrome or 4-bit target can have them as well.
 /// A source whose pixels are in PROGMEM has pspan() instead of cspan(): its
 /// rows are read with memcpy_P, never with ordinary loads.
 #include "gfx_palette.hpp"
@@ -78,6 +80,8 @@ template <typename T>
 struct palette_ok {
     static constexpr bool value = !T::pixel_type::is_indexed || has_palette_impl<T>::value;
 };
+template <typename T>
+inline constexpr bool palette_ok_v = palette_ok<T>::value;
 template <typename T, typename = void>
 struct is_source_impl { static constexpr bool value = false; };
 template <typename T>
@@ -85,7 +89,7 @@ struct is_source_impl<T, void_t<typename T::pixel_type, typename T::palette_type
                                 decltype(declval_helper<const T&>().dimensions()),
                                 decltype(declval_helper<const T&>().bounds()),
                                 decltype(declval_helper<const T&>().point(point16(), (typename T::pixel_type*)nullptr))>> {
-    static constexpr bool value = is_pixel_v<typename T::pixel_type> && palette_ok<T>::value;
+    static constexpr bool value = is_pixel_v<typename T::pixel_type> && palette_ok_v<T>;
 };
 template <typename T, typename = void>
 struct is_destination_impl { static constexpr bool value = false; };
@@ -94,7 +98,7 @@ struct is_destination_impl<T, void_t<typename T::pixel_type, typename T::palette
                                      decltype(declval_helper<const T&>().dimensions()),
                                      decltype(declval_helper<const T&>().bounds()),
                                      decltype(declval_helper<T&>().point(point16(), typename T::pixel_type()))>> {
-    static constexpr bool value = is_pixel_v<typename T::pixel_type> && palette_ok<T>::value;
+    static constexpr bool value = is_pixel_v<typename T::pixel_type> && palette_ok_v<T>;
 };
 template <typename T, typename = void>
 struct has_fill_impl { static constexpr bool value = false; };

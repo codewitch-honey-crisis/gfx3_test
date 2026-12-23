@@ -36,11 +36,24 @@ class tvg_image_decoder final : public vector_image_decoder {
     /// @brief Not copyable.
     /// @return nothing
     tvg_image_decoder& operator=(const tvg_image_decoder&) = delete;
+    /// @brief Reads the file's headers. Call it before use: until it succeeds, the rest gives nothing.
+    /// @return the result: not_supported for a kind of file it can't read
     [[nodiscard]] gfx_result initialize() override;
+    /// @brief True once initialize() has succeeded.
+    /// @return true once initialize() has succeeded
     bool initialized() const override { return m_size.width != 0; }
+    /// @brief Forgets the file, and frees what was kept of it.
     void deinitialize() override { m_size = size16(0, 0); }
+    /// @brief Its size in pixels.
+    /// @return the size
     size16 dimensions() const override { return m_size; }
+    /// @brief How many times its shapes' coordinates are doubled, to keep fractions finer
+    /// than a geometry's 1/256: they're 2^n times those of dimensions().
+    /// @return how many times
     unsigned doublings() const override { return m_doublings; }
+    /// @brief Decodes the picture.
+    /// @param sink receives its shapes
+    /// @return the result
     [[nodiscard]] gfx_result decode(vector_image_sink& sink) const override;
 };
 }  // namespace gfx

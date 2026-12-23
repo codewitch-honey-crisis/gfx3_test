@@ -334,7 +334,7 @@ void run_text(const text_case (&cases)[N], const char* group, const char* image_
         {
             font_glyph_cache glyphs(heap());
             text_layout_cache measures(128, heap());
-            const ram_kept kept([&] { glyphs.release(); measures.release(); });
+            const ram_kept kept([&] { glyphs.clear(true); measures.clear(true); });
             layout.cache = &measures;
             bmp.fill(bmp.bounds(), color<px_t>::white);
             ctx.run(group, tc.name, "cached", [&] {
@@ -407,7 +407,7 @@ void run_text_gfx3(bmp_t& bmp, Ctx& ctx, OnImage& on_image) {
         {
             font_glyph_cache glyphs(heap());
             text_layout_cache measures(128, heap());
-            const ram_kept kept([&] { glyphs.release(); measures.release(); });
+            const ram_kept kept([&] { glyphs.clear(true); measures.clear(true); });
             layout.cache = &measures;
             draw_cache scratch(heap());
             const ram_kept kept_scratch([&] { scratch.release(); });
@@ -432,7 +432,7 @@ void run_strips(bmp_t& bmp, Ctx& ctx) {
     draw_cache cache(heap());
     font_glyph_cache glyphs(heap());
     text_layout_cache measures(128, heap());
-    const ram_kept kept([&] { cache.release(); glyphs.clear(); measures.release(); });
+    const ram_kept kept([&] { cache.release(); glyphs.clear(); measures.clear(true); });
     const_buffer_stream stream(test_fonts::poppins_ttf, sizeof(test_fonts::poppins_ttf));
     ttf_font_decoder decoder(stream);
     if (decoder.initialize() != gfx_result::success) return;
@@ -672,7 +672,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
             // with its resizing draw::bitmap (in the aa column)
             {"paint rrect 200x150 radial focal",
              [](bmp_t& b, draw_cache& c) {
-                 return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), radial_gradient(160, 120, 100, 120, 90, 0, g_rad_stops, 2), int16_t(24), c);
+                 return draw::filled_rounded_rectangle(b, srect16(60, 45, 259, 194), radial_gradient({160, 120}, 100, {120, 90}, 0, g_rad_stops, 2), int16_t(24), c);
              }},
             {"paint rrect 200x150 conic",
              [](bmp_t& b, draw_cache& c) {
@@ -824,7 +824,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         ctx.run("aa", "filled rrect 200x150 r24 rotated 30deg", "aa+cache",
                 [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rot, cache); });
 #ifndef GFX_NO_FLOATING_POINT
-        const matrixr rotr = matrixr::create_rotate(30.5f * 0.017453292519943295f, pointf(160, 120));  // radians
+        const matrixr rotr = matrixr::create_rotate(30.5f * 0.017453292519943295f, pointr(160, 120));  // radians
         bmp.fill(bmp.bounds(), white);
         ctx.run("aa", "filled rrect 200x150 r24 rotated 30.5deg matrixr", "aa+cache",
                 [&] { (void)draw::filled_rounded_rectangle(bmp, srect16(60, 45, 259, 194), k_ink, int16_t(24), rotr, cache); });
@@ -927,7 +927,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         using namespace test_images;
         struct opened final {
             const_buffer_stream in;
-            auto_image_decoder decoder;
+            auto_raster_image_decoder decoder;
             raster_image img;
             opened(const uint8_t* data, size_t size) : in(data, size), decoder(in, heap()), img(decoder, heap()) { (void)decoder.initialize(); }
         };

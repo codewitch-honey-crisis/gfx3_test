@@ -26,7 +26,7 @@ bool blank(const gbmp& b) {
 struct counted final {
     ellipse_edges inner;
     int* walks;
-    bool bounds(srect16* out) const { return inner.bounds(out); }
+    bool bounds(srect16* out_bounds) const { return inner.bounds(out_bounds); }
     void scale_steps(uint32_t s) { inner.scale_steps(s); }
     template <typename Sink>
     void edges(Sink& sink) const {
