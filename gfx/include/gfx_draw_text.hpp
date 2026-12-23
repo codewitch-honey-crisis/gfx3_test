@@ -143,8 +143,8 @@ gfx_result fast_text_impl(Destination& destination, const srect16& bounds, const
     static_assert(is_draw_destination_v<Destination>, "destination must be a draw destination (see gfx_target.hpp)");
     // text that doesn't fit stops at its rectangle
     srect16 c = bounds.normalize();
-    const srect16 all = (srect16)destination.bounds();
-    if (!c.intersects(all)) return gfx_result::success;
+    srect16 all;
+    if (!draw_clip(destination, nullptr, &all) || !c.intersects(all)) return gfx_result::success;
     c = c.crop(all);
     if (clip != nullptr) {
         const srect16 k = clip->normalize();
@@ -168,7 +168,9 @@ gfx_result text_impl(Destination& destination, const srect16& bounds, const text
     using draw_type = text_draw<Destination, Paint, Transform, Clip>;
     constexpr bool still = is_same<Transform, identity_matrix>::value;
     const vector_font* const outlines = info.text_font == nullptr || (still && glyphs != nullptr) ? nullptr : info.text_font->outlines();
-    text_run<draw_type> run{info.text_font, glyphs, outlines, (srect16)destination.bounds(), still,
+    srect16 reach;
+    if (!draw_clip(destination, nullptr, &reach)) return gfx_result::success;
+    text_run<draw_type> run{info.text_font, glyphs, outlines, reach, still,
                             draw_type{destination, paint, m, interpolation, cache, clip}, nullptr, nullptr};
     if (still) {
         const srect16* const rect = visible_rect(clip);

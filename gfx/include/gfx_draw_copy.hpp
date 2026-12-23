@@ -48,21 +48,6 @@ template <typename T>
 inline constexpr bool is_dithered_v = is_dithered<T>::value;
 }  // namespace helpers
 namespace helpers {
-// a target that can be partly unreachable (a surface hanging off its
-// target's edges) says which part is real
-template <typename T, typename = void>
-struct has_visible_bounds_impl { static constexpr bool value = false; };
-template <typename T>
-struct has_visible_bounds_impl<T, void_t<decltype(declval_helper<const T&>().visible_bounds())>> { static constexpr bool value = true; };
-template <typename T>
-rect16 reachable_bounds(const T& t) {
-    if constexpr (has_visible_bounds_impl<T>::value) {
-        return t.visible_bounds();
-    } else {
-        return t.bounds();
-    }
-}
-
 // pixel access along one row of a target: through row memory when it has
 // it, else point(). begin(y) is called once per row.
 template <typename Target, bool Mem>
@@ -386,6 +371,34 @@ gfx_result copy_impl(Destination& dst, const rect16& dr, const Source& src, cons
             const int y = back ? h - 1 - i : i;
             const int sy = sr.y1 + y, dy = dr.y1 + y;
             if (!rd.begin(sr.x1, sy) || !wr.begin(dr.x1, dy)) return gfx_result::invalid_state;
+            if constexpr (s_mem && d_mem && !s_pgm && is_same_v<tag, blend_rgb565> && S::packed_size == 4 && mem_blender_t<Destination>::available) {
+                // (a picture with alpha onto a panel's pixels: the loop that matters most, with
+                // both rows' memory walked and the color spread out as it's blended)
+                using blender = mem_blender_t<Destination>;
+                if (!back && blender::ok(wr.row)) {
+                    const uint8_t* p = rd.row;
+                    uint8_t* q = wr.row;
+                    for (const uint8_t* const e = p + size_t(w) * 4u; p != e; p += 4, q += 2) {
+                        const S s = pixel_store<S>::load(p);
+                        uint32_t a = s.opacity8();
+                        if constexpr (Fade) {
+                            if (opacity < 255) a = div255(a * opacity);
+                        }
+                        if (a == 0) continue;
+                        const D fg = convert<D>(s);
+                        if (a >= 255) {
+                            blender::store(q, fg.value);
+                            continue;
+                        }
+                        uint32_t a5 = (a + 4) >> 3;
+                        if (a5 > 31) a5 = 31;
+                        const uint32_t f = blender::spread(uint32_t(fg.logical_value())), b = blender::spread(blender::logical(blender::load(q)));
+                        const uint32_t v = (b + (((f - b) * a5) >> 5)) & 0x07E0F81Fu;
+                        blender::store(q, blender::stored((v & 0xFFFFu) | (v >> 16)));
+                    }
+                    continue;
+                }
+            }
             for (int j = 0; j < w; ++j) {
                 const int x = back ? w - 1 - j : j;
                 const S s = rd.get(sr.x1 + x, sy, x);

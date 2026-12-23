@@ -922,3 +922,122 @@ TEST(stroke_thin_lines) {
     CHECK(ma[12 * 100 + 20] == 255);
 #endif
 }
+// level and upright lines with flat ends are drawn as the rectangles they are: what the
+// edges give, within a level for rounding, whatever the direction, dashes and clip
+TEST(stroke_bars) {
+#ifdef GFX_THIN_LINES
+    static uint8_t ma[100 * 100], mb[100 * 100];
+    bitmap<gray> a(size16(100, 100), ma), b(size16(100, 100), mb);
+    uint32_t seed = 79;
+    const auto rnd = [&](int n) {
+        seed = seed * 1103515245u + 12345u;
+        return int((seed >> 16) % unsigned(n));
+    };
+    draw_cache edges(default_allocator());
+    int most = 0;
+    for (int k = 0; k < 1500; ++k) {
+        a.fill(black);
+        b.fill(black);
+        fixed24_8 w;
+        w.raw = 40 + rnd(2200);
+        stroke_style style(w, rnd(2) ? line_cap::square : line_cap::butt);
+        fixed24_8 dash[4];
+        const size_t count = size_t(1 + rnd(4));
+        for (size_t i = 0; i < count; ++i) dash[i].raw = 200 + rnd(3000);
+        if (rnd(4) != 0) style = style.dashed(dash, count, fixed24_8(rnd(60) - 30));
+        pointfx p[2];
+        p[0].x.raw = rnd(140 * 256) - 20 * 256;
+        p[0].y.raw = rnd(140 * 256) - 20 * 256;
+        p[1] = p[0];
+        (k & 1 ? p[1].x : p[1].y).raw = rnd(140 * 256) - 20 * 256;
+        if (p[0].x.raw == p[1].x.raw && p[0].y.raw == p[1].y.raw) continue;
+        const const_pathfx path(2, p);
+        CHECK(draw::polyline(a, path, white, style, draw_cache_none) == gfx_result::success);
+        CHECK(draw::rasterize(b, by_edges{helpers::make_stroke(helpers::stroke_path_source<false>(path), helpers::stroke_params(style))}, white, fill_rule::non_zero, edges) ==
+              gfx_result::success);
+        // (square ends that overlap fill as one here, and a little too strongly by their edges)
+        bool overlaps = false;
+        if (style.cap == line_cap::square && style.dash != nullptr) {
+            for (size_t i = 0; i < count; ++i) overlaps = overlaps || dash[i].raw <= w.raw + 256;
+        }
+        for (int i = 0; i < 100 * 100 && !overlaps; ++i) {
+            const int d = ma[i] > mb[i] ? ma[i] - mb[i] : mb[i] - ma[i];
+            if (d > most) most = d;
+        }
+        b.fill(black);
+        for (int y = 0; y < 100; y += 17) {
+            CHECK(draw::polyline(b, path, white, style, draw_cache_none, srect16(0, int16_t(y), 60, int16_t(y + 16))) == gfx_result::success);
+            CHECK(draw::polyline(b, path, white, style, draw_cache_none, srect16(61, int16_t(y), 99, int16_t(y + 16))) == gfx_result::success);
+        }
+        CHECK(memcmp(ma, mb, sizeof(ma)) == 0);
+    }
+    printf("    bars: at most %d from their edges\n", most);
+    CHECK(most <= 3);
+#endif
+}
+// and so are their dashes, where the edges of them all would take a lot of memory
+TEST(stroke_thin_dashes) {
+#ifdef GFX_THIN_LINES
+    static uint8_t ma[100 * 100], mb[100 * 100];
+    bitmap<gray> a(size16(100, 100), ma), b(size16(100, 100), mb);
+    uint32_t seed = 78;
+    int64_t all_a = 0, all_b = 0, all_d = 0;
+    const auto rnd = [&](int n) {
+        seed = seed * 1103515245u + 12345u;
+        return int((seed >> 16) % unsigned(n));
+    };
+    draw_cache edges(default_allocator());
+    for (int k = 0; k < 400; ++k) {
+        a.fill(black);
+        b.fill(black);
+        fixed24_8 w;
+        w.raw = 384 + rnd(1400);
+        const line_cap cap = rnd(2) ? line_cap::round : line_cap::butt;
+        // on, off: at least a pixel each, or a round dot. An odd count too
+        int16_t dash[4];
+        const size_t count = size_t(1 + rnd(4));
+        for (size_t i = 0; i < count; ++i) dash[i] = int16_t(2 + rnd(14));
+        if (cap == line_cap::round && count == 2 && rnd(3) == 0) dash[0] = 0;
+        const stroke_style style = stroke_style(w, cap, line_join::round).dashed(dash, count, fixed24_8(rnd(60) - 30));
+        pointfx p[6];
+        const int n = k & 1 ? 2 : 3 + rnd(4);
+        for (int i = 0; i < n; ++i) {
+            p[i].x.raw = rnd(100 * 256);
+            p[i].y.raw = rnd(100 * 256);
+        }
+        const const_pathfx path(size_t(n), p);
+        CHECK(draw::polyline(a, path, white, style, draw_cache_none) == gfx_result::success);
+        CHECK(draw::rasterize(b, by_edges{helpers::make_stroke(helpers::stroke_path_source<false>(path), helpers::stroke_params(style))}, white, fill_rule::non_zero, edges) ==
+              gfx_result::success);
+        int64_t sa = 0, sb = 0, sd = 0;
+        for (int i = 0; i < 100 * 100; ++i) {
+            sa += ma[i];
+            sb += mb[i];
+            sd += ma[i] > mb[i] ? ma[i] - mb[i] : mb[i] - ma[i];
+        }
+        CHECK(sd * 100 <= sb * 15 + 200000);
+        all_a += sa;
+        all_b += sb;
+        all_d += sd;
+        // drawn in strips it's the same
+        b.fill(black);
+        for (int y = 0; y < 100; y += 17) CHECK(draw::polyline(b, path, white, style, draw_cache_none, srect16(0, int16_t(y), 60, int16_t(y + 16))) == gfx_result::success);
+        for (int y = 0; y < 100; y += 17) CHECK(draw::polyline(b, path, white, style, draw_cache_none, srect16(61, int16_t(y), 99, int16_t(y + 16))) == gfx_result::success);
+        CHECK(memcmp(ma, mb, sizeof(ma)) == 0);
+    }
+    printf("    dashes by distance: ink %+.2f%%, off by %.2f%%\n", 100.0 * double(all_a - all_b) / double(all_b), 100.0 * double(all_d) / double(all_b));
+    CHECK(all_d * 100 <= all_b * 5);
+    CHECK(all_a * 100 <= all_b * 102 && all_b * 100 <= all_a * 102);
+    // the bench's: 32 points, some 300 dashes. No cache gets big for it
+    static uint8_t mz[320 * 240];
+    bitmap<gray> z(size16(320, 240), mz);
+    spoint16 zig[32];
+    for (int i = 0; i < 32; ++i) zig[i] = spoint16(int16_t(10 + i * 19 / 2), int16_t(i & 1 ? 60 : 180));
+    const int16_t on_off[] = {8, 4};
+    stats_allocator heap(default_allocator());
+    draw_cache cache(heap);
+    z.fill(black);
+    CHECK(draw::polyline(z, const_spath16(zig), white, stroke_style(3, line_cap::round, line_join::round).dashed(on_off), cache) == gfx_result::success);
+    CHECK(heap.peak() == 0);
+#endif
+}

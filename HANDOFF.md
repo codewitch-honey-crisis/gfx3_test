@@ -1192,6 +1192,30 @@ The user ran the devices on session 26 (the `_new.md` files) and asked about two
 
 **Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `GFX_NO_DIRECT_ROWS`, `-m32`, ASan/UBSan, gcc and clang `-Wconversion -Wsign-conversion` on the strokes (nothing from gfx), the eleven AVR programs, the Teensy 4.1 bench linked, and a small UI compiled for the ESP32. Not checked: PlatformIO, hardware. The user built it with MSVC, which gave C4702 (code after an `if constexpr` that returns): fixed with an `else`, to be confirmed.
 
+## Session 28: LVGL compared, dashes without the memory
+
+- **`bench_lvgl_cmp/`**: LVGL 9.6.1 and gfx3 drawing the same 42 cases in one program, on the Teensy 4.1, Core2 and S3 (see its README). It hasn't been on hardware or through PlatformIO yet. `cortex_m7_instructions.md` is QEMU's count.
+- **Dashed strokes** go by distance (`stroke_thin`) where their edges would take over 48 KB or more than the cache can have, and for round-capped dashed lines always. The bench's 32 point zigzag took 122.9 KB, and now takes none: 0.87x the instructions with a cache, 0.19x without. Not for closed shapes, wide strokes (over 8), over 40 segments, miter or bevel joins, or dots under 3 wide: those take what they did. Solid lines are compiled apart (`Dashed`), so they cost what they did.
+- **A surface that hangs off its target's top or left** ended every anti-aliased draw with `invalid_argument` at the first row off it. `draw_clip()` crops to `reachable_bounds()` now (`aa_surface_off_target`).
+- **PNG `initialize()`** reads the signature, IHDR and next chunk's header at once: 729 instructions to 344. The ESP32s took far longer than that accounts for (5500 cycles on the Core2), and why isn't known.
+
+What LVGL was well ahead at, and what was done about it. All by QEMU's instructions, LVGL over gfx3 (above 1 gfx3 is faster). Same pixels as before, by every route: the tests hold them to that.
+
+- **Straight sides** (`sides()`, `raster_squeeze` in `gfx_draw_raster.hpp`): a rounded rectangle, filled or outlined, says which of its rows are all alike. Those rows are cut out, one is kept and drawn as rectangles (`f_rect`), and only the ends are rasterized. A window inside a big one: 0.12x to 1.57x. Rows only: squeezing columns too made small shapes slower. `GFX_NO_SQUEEZE` leaves it out, and `GFX_RASTER_SMALL` (AVR) does by itself.
+- **Level and upright lines** (`stroke_bar`): butt and square caps, dashed or not, are drawn as rectangles. Dashed level line: 0.06x to 0.59x.
+- **Polylines in a small window**: `stroke_thin` lists the segments that reach the area first. 101 points in a 48x48 window: 0.54x to 2.6x.
+- **Blending one color over rgb565** (`mem_blender<..., blend_rgb565>::put_run`): the color times its alpha is worked out once a run, so a pixel is one multiply, two pixels a load and store, and a background that goes on is reused. 100x40 at 50%: 50.1 k to 16.2 k (LVGL 31.1 k). It was slower than LVGL's on a busy background too, and isn't now (80 k to 133 k), but on one in 3 pixel bands it's 0.92x.
+- **argb8888 over rgb565** (`gfx_draw_copy.hpp`): a loop of its own. 0.83x to 0.90x.
+- **Gradients**: level and upright ones don't make the 256 color table where the renderer takes rows, and short ones (under 32 pixels) are level or upright under any matrix. Screen: 0.41x to 0.62x.
+- **Bilinear textures** (`texture_context::bilinear_rows`): columns are kept from pixel to pixel. Exactly what it was. 3x: 0.23x to 0.86x.
+- Size: the whole of `bench/` is 17.8 KB more on the M7 (704 KB to 722 KB), and the AVR programs 100 to 650 bytes each.
+- **LVGL still leads at:** circles, rings and small arcs (0.43x to 0.70x), small rounded rectangles and pills (0.6x), small upright gradients (0.49x), turned pictures (0.49x, though that isn't the same filter), and text with no glyph cache (about 0.5x). And at shadows if its shadow cache is on (0.3x to 0.76x). It's off by default.
+- **A window wholly inside an ellipse** (`covers()`, asked by `rasterize()`): a rectangle, with no edges walked. 48x48 inside a circle of radius 70: 28.3 k to 1.8 k. The test is on the window's furthest corner, with a pixel to spare, so it only works for a convex shape. Any source can have a `covers()`. A window with an edge in it gains nothing from an inner rectangle: rows already go in as runs, and it's their ends that cost. Not for arcs, polygons or paths, or under a matrix.
+- **The Teensy 4.1 bench outgrew RAM1 again** (the user's build of `gfx3-teensy41`: 428,632 bytes of code, 5,856 over). The `dither` group is in `gfx3-teensy41-images` now. Linked here: 410,888 to 383,688 bytes, and the images build 332,040 to 379,784 (the user's toolchain gave about 18 KB more for the first). Moving `fmt` too puts 99 KB on the images build, not 48.
+- **Next: a shadow cache**, as an object of its own (`shadow_cache`, not in `draw_cache`: the user's choice). It keeps the blurred alpha of a corner, by size, radii, blur and spread.
+- **MSVC:** the user's build gave C2131 in `bilinear_rows()` (an array sized by a constexpr local in a lambda: see Gotchas). Fixed, along with a C4702 it would have given next. To be confirmed.
+- **Not tried:** hardware and PlatformIO, for any of session 28.
+
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 
 For SVG's `@font-face`, where fonts arrive as base64 in the file. Order: images, then WOFF with them (it shares PNG's zlib), then WOFF2 when the SVG renderer needs it.
@@ -1279,7 +1303,7 @@ When convenient, not blocking:
 ## Gotchas
 
 - **MSVC compiles both branches of an `if constexpr`** in a non-template member of a class template. Guard type-dependent code with `if constexpr` inside the function body, or use always-valid indices.
-- **MSVC C2131: `if constexpr` in a `[&]` lambda can't read a `constexpr` local** of the enclosing function ("read of a variable outside its lifetime", "see usage of 'this'"). Test the template parameter itself, or make it a static member. gcc and clang take either.
+- **MSVC C2131: `if constexpr` in a `[&]` lambda can't read a `constexpr` local** of the enclosing function ("read of a variable outside its lifetime", "see usage of 'this'"). Test the template parameter itself, or make it a static member. gcc and clang take either. The same goes for the size of an array in the lambda (`int a[channels]`: write `S::channels`).
 - **MSVC C4101 on `$S3`:** a temporary MSVC makes for a bit-field aggregate built from a runtime value inside another initializer. Build it in a function.
 - **MSVC C2660 / C2664 on a call that's right: a template's names are looked up again where it's instantiated** (its default, permissive mode). In `gfx::draw`, a class with the same name as a draw declared later has to be written `gfx::image`, not `image`. (Diagnosed from the log, not reproduced here.)
 - **MSVC C4324 (padded due to alignment specifier):** any `alignas` that pads a class, even storage for an object built in place. Use a union of the types, which aligns itself.

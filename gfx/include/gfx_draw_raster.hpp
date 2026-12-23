@@ -645,8 +645,33 @@ struct raster_renderer_ref final {
     gfx_result (*f_solid)(void* ctx, int x, int y, int len, uint8_t a);
     bool (*f_row)(void* ctx, raster_dense_row& d, int y);  // or null
     gfx_result cover(int x, int y, int len, const uint8_t* cov) const { return f_cover(ctx, x, y, len, cov); }
+    gfx_result (*f_rect)(void* ctx, int x, int y, int w, int h, uint8_t a);  // or null
     gfx_result solid(int x, int y, int len, uint8_t a) const { return f_solid(ctx, x, y, len, a); }
+    // w by h pixels from (x, y), all at one coverage
+    gfx_result rect(int x, int y, int w, int h, uint8_t a) const {
+        if (f_rect != nullptr) return f_rect(ctx, x, y, w, h, a);
+        gfx_result r = gfx_result::success;
+        for (; h > 0 && r == gfx_result::success; --h, ++y) r = solid(x, y, w, a);
+        return r;
+    }
 };
+// true for a renderer with gfx_result rect(x, y, w, h, a): solid() over h rows
+template <typename T, typename = void>
+struct has_rect_run {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct has_rect_run<T, enable_if_t<T::draws_rects>> {
+    static constexpr bool value = true;
+};
+template <typename Renderer>
+constexpr auto raster_rect_function() -> gfx_result (*)(void*, int, int, int, int, uint8_t) {
+    if constexpr (has_rect_run<Renderer>::value) {
+        return [](void* c, int x, int y, int w, int h, uint8_t a) { return ((Renderer*)c)->rect(x, y, w, h, a); };
+    } else {
+        return nullptr;
+    }
+}
 template <typename Renderer>
 constexpr auto raster_row_function() -> bool (*)(void*, raster_dense_row&, int) {
     if constexpr (has_dense_row<Renderer>::value) {
@@ -658,7 +683,8 @@ constexpr auto raster_row_function() -> bool (*)(void*, raster_dense_row&, int) 
 template <typename Renderer>
 raster_renderer_ref make_raster_renderer(Renderer& r) {
     return raster_renderer_ref{&r, [](void* c, int x, int y, int len, const uint8_t* cov) { return ((Renderer*)c)->cover(x, y, len, cov); },
-                               [](void* c, int x, int y, int len, uint8_t a) { return ((Renderer*)c)->solid(x, y, len, a); }, raster_row_function<Renderer>()};
+                               [](void* c, int x, int y, int len, uint8_t a) { return ((Renderer*)c)->solid(x, y, len, a); }, raster_row_function<Renderer>(),
+                               raster_rect_function<Renderer>()};
 }
 inline raster_renderer_ref make_raster_renderer(raster_renderer_ref& r) { return r; }
 
@@ -1642,6 +1668,124 @@ template <typename T>
 struct has_thin_draw<T, enable_if_t<T::draws_thin>> {
     static constexpr bool value = true;
 };
+// ---- shapes with straight sides ----
+// Between its corners, a rounded box or its outline is one row over and over. So it's
+// rasterized with all but one of them cut out, and that one is drawn as rectangles.
+// The rest moves by whole pixels, so the coverage is exactly the whole shape's.
+#if !defined(GFX_NO_SQUEEZE) && !defined(GFX_RASTER_SMALL)
+#define GFX_SQUEEZE
+#endif
+// such a shape's outer edges, and how far in from them its corners reach, 24.8
+struct raster_sides final {
+    int32_t x1, y1, x2, y2, cx, cy;
+    uint8_t middle;  // the coverage past the corners both ways
+};
+// true for a source with bool sides(raster_sides*) const. (Every edge of it that
+// crosses the rows between the corners is upright)
+template <typename T, typename = void>
+struct has_sides {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct has_sides<T, void_t<decltype(declval_helper<const T&>().sides((raster_sides*)nullptr))>> {
+    static constexpr bool value = true;
+};
+// true for a source with bool covers(const srect16& area) const: whether the shape
+// wholly covers every pixel of an area. (It can say no when it isn't sure)
+template <typename T, typename = void>
+struct has_covers {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct has_covers<T, void_t<decltype(declval_helper<const T&>().covers(declval_helper<const srect16&>()))>> {
+    static constexpr bool value = true;
+};
+// true for a renderer that can be given a shape's pixels in any order
+template <typename T, typename = void>
+struct takes_any_order {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct takes_any_order<T, enable_if_t<T::any_order>> {
+    static constexpr bool value = true;
+};
+#ifdef GFX_SQUEEZE
+// Rows from keep on, for cut + 1, are alike, and keep stands for them
+class raster_squeeze final {
+    const raster_source_ref& m_source;
+    const raster_renderer_ref& m_renderer;
+    int m_keep, m_cut;
+    int m_top, m_bottom;  // those of them that are drawn
+
+    int in(int y) const { return y <= m_keep ? y : y <= m_keep + m_cut ? m_keep : y - m_cut; }
+    int out(int y) const { return y < m_keep ? y : y + m_cut; }
+    struct sink final {
+        raster_sink_ref& to;
+        int32_t keep, cut;  // 24.8
+        int32_t in(int32_t y) const { return y > keep ? y - cut : y; }
+        bool line(int32_t x0, int32_t y0, int32_t x1, int32_t y1) { return to.line(x0, in(y0), x1, in(y1)); }
+    };
+    static void walk(const void* c, raster_sink_ref& to) {
+        const raster_squeeze& s = *static_cast<const raster_squeeze*>(c);
+        sink q{to, s.m_keep * raster_one, s.m_cut * raster_one};
+        raster_sink_ref r = make_raster_sink(q);
+        // (the band is in squeezed rows: what's past the cut comes from further down)
+        r.top = to.top > q.keep + raster_one ? to.top + q.cut : to.top;
+        r.bottom = to.bottom > q.keep && to.bottom < 0x7FFFFFFF - q.cut ? to.bottom + q.cut : to.bottom;
+        s.m_source.edges(r);
+    }
+    static uint32_t estimate(const void* c) {
+        const raster_source_ref& s = static_cast<const raster_squeeze*>(c)->m_source;
+        return s.estimate(s.src);
+    }
+    static gfx_result cover(void* c, int x, int y, int len, const uint8_t* cov) {
+        const raster_squeeze& s = *static_cast<const raster_squeeze*>(c);
+        if (y != s.m_keep) return s.m_renderer.cover(x, s.out(y), len, cov);
+        for (int i = 0; i < len;) {
+            const uint8_t a = cov[i];
+            int n = 1;
+            while (i + n < len && cov[i + n] == a) ++n;
+            if (a != 0) {
+                const gfx_result r = s.m_renderer.rect(x + i, s.m_top, n, s.m_bottom - s.m_top + 1, a);
+                if (r != gfx_result::success) return r;
+            }
+            i += n;
+        }
+        return gfx_result::success;
+    }
+    static gfx_result solid(void* c, int x, int y, int len, uint8_t a) {
+        const raster_squeeze& s = *static_cast<const raster_squeeze*>(c);
+        return y != s.m_keep ? s.m_renderer.solid(x, s.out(y), len, a) : s.m_renderer.rect(x, s.m_top, len, s.m_bottom - s.m_top + 1, a);
+    }
+    static bool row(void* c, raster_dense_row& d, int y) {
+        const raster_squeeze& s = *static_cast<const raster_squeeze*>(c);
+        return y != s.m_keep && s.m_renderer.f_row(s.m_renderer.ctx, d, s.out(y));
+    }
+    raster_squeeze(const raster_source_ref& source, const raster_renderer_ref& renderer) : m_source(source), m_renderer(renderer), m_keep(0), m_cut(0), m_top(0), m_bottom(0) {}
+
+   public:
+    // draws an area (already clipped). False, with nothing drawn, when there's little of
+    // the sides in it
+    GFX_NOINLINE static bool run(const raster_source_ref& source, const raster_sides& sides, const srect16& area, fill_rule rule, draw_cache* cache,
+                                 const raster_renderer_ref& renderer, gfx_result* out_result) {
+        raster_squeeze s(source, renderer);
+        s.m_keep = (sides.y1 + sides.cy + raster_one - 1) >> raster_shift;
+        s.m_cut = ((sides.y2 - sides.cy) >> raster_shift) - s.m_keep - 1;
+        s.m_top = area.y1 > s.m_keep ? area.y1 : s.m_keep;
+        s.m_bottom = area.y2 < s.m_keep + s.m_cut ? area.y2 : s.m_keep + s.m_cut;
+        if (s.m_bottom - s.m_top < 2) return false;
+        if (s.m_top == area.y1 && s.m_bottom == area.y2 && int32_t(area.x1) * raster_one >= sides.x1 + sides.cx && (int32_t(area.x2) + 1) * raster_one <= sides.x2 - sides.cx) {
+            // nowhere near a corner or a side
+            *out_result = sides.middle == 0 ? gfx_result::success : renderer.rect(area.x1, area.y1, int(area.x2) - area.x1 + 1, int(area.y2) - area.y1 + 1, sides.middle);
+            return true;
+        }
+        const raster_renderer_ref to{&s, &raster_squeeze::cover, &raster_squeeze::solid, renderer.f_row != nullptr ? &raster_squeeze::row : nullptr, nullptr};
+        *out_result = raster_rasterize_core(raster_source_ref{&s, &raster_squeeze::walk, &raster_squeeze::estimate},
+                                            srect16(area.x1, int16_t(s.in(area.y1)), area.x2, int16_t(s.in(area.y2))), rule, cache, to);
+        return true;
+    }
+};
+#endif
 template <typename Source, typename Renderer>
 gfx_result rasterize(const Source& source, fill_rule rule, const srect16& clip, draw_cache* cache, Renderer& renderer) {
     srect16 area;
@@ -1653,6 +1797,17 @@ gfx_result rasterize(const Source& source, fill_rule rule, const srect16& clip, 
         gfx_result r;
         if (source.draw_thin(area, cache, make_raster_renderer(renderer), &r)) return r;
     }
+#ifdef GFX_SQUEEZE
+    if constexpr (has_covers<Source>::value) {
+        // a window wholly inside the shape: a rectangle, with no edges to walk
+        if (source.covers(area)) return make_raster_renderer(renderer).rect(area.x1, area.y1, int(area.x2) - area.x1 + 1, int(area.y2) - area.y1 + 1, 255);
+    }
+    if constexpr (has_sides<Source>::value && takes_any_order<Renderer>::value) {
+        raster_sides s;
+        gfx_result r;
+        if (source.sides(&s) && raster_squeeze::run(make_raster_source(source), s, area, rule, cache, make_raster_renderer(renderer), &r)) return r;
+    }
+#endif
     return raster_rasterize_core(make_raster_source(source), area, rule, cache, make_raster_renderer(renderer));
 }
 
@@ -1999,6 +2154,7 @@ class solid_span_renderer final {
     // the draw's transform and cache don't matter to one color
     template <typename Transform>
     solid_span_renderer(Destination& dst, PixelType color, const srect16* clip, const Transform&, draw_cache*) : m_dst(dst), m_w(dst, color, clip) {}
+    static constexpr bool any_order = true;
     bool visible() const { return m_w.visible(); }
     const srect16& clip() const { return m_w.clip(); }
     // a dense row straight into the destination's memory: the sums become
@@ -2130,6 +2286,25 @@ class solid_span_renderer final {
             }
             return gfx_result::success;
         }
+    }
+    // w by h pixels from (x, y), all at coverage a (1..255)
+    static constexpr bool draws_rects = true;
+    gfx_result rect(int x, int y, int w, int h, uint8_t a) {
+        if (a == 255 && (!readable || m_w.alpha() == 255)) return m_w.rect(x, y, x + w - 1, y + h - 1);
+        if constexpr (draws_rows) {
+            using blender = mem_blender_t<Destination>;
+            const uint32_t al = div255(uint32_t(a) * m_w.alpha());
+            const gfx_span s = m_dst.span(point16(uint16_t(x), uint16_t(y))), n = m_dst.span(point16(uint16_t(x), uint16_t(h > 1 ? y + 1 : y)));
+            if (al != 0 && s.data != nullptr && n.data != nullptr && s.length >= size_t(w) * Destination::pixel_type::packed_size && blender::ok(s.data) && blender::ok(n.data)) {
+                blender b(m_w.color());
+                uint8_t* p = s.data;
+                for (; h > 0; --h, p += n.data - s.data) b.put_run(p, w, al);
+                return gfx_result::success;
+            }
+        }
+        gfx_result r = gfx_result::success;
+        for (; h > 0 && r == gfx_result::success; --h, ++y) r = solid(x, y, w, a);
+        return r;
     }
     // len pixels from x, all at coverage a (1..255)
     gfx_result solid(int x, int y, int len, uint8_t a) {

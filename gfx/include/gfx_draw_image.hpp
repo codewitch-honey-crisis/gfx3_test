@@ -320,7 +320,7 @@ template <typename W>
 struct paint_context_select<W, shapes_row_paint, void> {
     using type = shapes_row_context<W>;
     template <typename Xf>
-    static type make(const shapes_row_paint& p, const Xf&, draw_cache*) {
+    static type make(const shapes_row_paint& p, const Xf&, draw_cache*, bool = false) {
         return type(p);
     }
 };
@@ -509,7 +509,7 @@ template <typename W, typename PixelType>
 struct paint_context_select<W, image_strip_paint<PixelType>, void> {
     using type = image_strip_context<W, PixelType>;
     template <typename Xf>
-    static type make(const image_strip_paint<PixelType>& p, const Xf& m, draw_cache*) {
+    static type make(const image_strip_paint<PixelType>& p, const Xf& m, draw_cache*, bool = false) {
         return type(p, m);
     }
 };

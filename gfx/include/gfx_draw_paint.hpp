@@ -1326,7 +1326,8 @@ class gradient_walker final {
     }
     // true if a row is all one color: a linear gradient straight up or down
     bool level() const {
-        if constexpr (is_same_v<eval_t, linear_eval>) return !m_empty && m_affine && m_e.tx == 0;
+        // (a gradient under 32 pixels long isn't affine, but it can be level all the same)
+        if constexpr (is_same_v<eval_t, linear_eval>) return !m_empty && (m_affine ? m_e.tx == 0 : m_e.ex == 0 && m_map.b == 0);
         else return false;
     }
     bool any_hard() const {
@@ -1342,7 +1343,7 @@ class gradient_walker final {
     }
     // true if every row is the same: a linear gradient straight across
     bool upright() const {
-        if constexpr (is_same_v<eval_t, linear_eval>) return !m_empty && m_affine && m_e.ty == 0;
+        if constexpr (is_same_v<eval_t, linear_eval>) return !m_empty && (m_affine ? m_e.ty == 0 : m_e.ey == 0 && m_map.c == 0);
         else return false;
     }
     // positions along the gradient (Q16, 0 to 65536, spread applied), -1
@@ -1353,8 +1354,8 @@ class gradient_walker final {
             return;
         }
         const spread_method sp = m_g.spread;
-        int32_t u, v;
-        m_map.at(x, y, &u, &v);
+        int32_t u = 0, v = 0;
+        if (!m_affine) m_map.at(x, y, &u, &v);
         if constexpr (is_same_v<eval_t, linear_eval>) {
             if (m_affine) {
                 int32_t t = m_e.affine(x, y);
@@ -1559,7 +1560,7 @@ class gradient_context final {
     using walker_t = gradient_walker<Gradient>;
     void* table() const { return static_cast<uint8_t*>(m_cache->front()) + m_at; }
 
-    void build(const Gradient& g, draw_cache* cache) {
+    void build(const Gradient& g, draw_cache* cache, bool rows) {
         using stop = typename Gradient::stop_type;
         if (!m_valid || g.stops_count == 0) return;
         bool translucent = false;
@@ -1569,6 +1570,8 @@ class gradient_context final {
 #ifndef GFX_NO_DIRECT_ROWS
         m_opaque = !translucent && m_opacity == 255 && g.spread != spread_method::none && m_walk.everywhere();
 #endif
+        // (a renderer that knows rows works out a color a row, or one row: fewer than the table has)
+        if (rows && (m_walk.level() || (m_opaque && m_walk.upright()))) return;
         if (cache == nullptr || !cache->hold_more(size_t(table_size) * sizeof(W) + (translucent ? size_t(table_size) : 0u), &m_at)) return;
         m_cache = cache;
         m_tab_alpha = translucent;
@@ -1583,7 +1586,7 @@ class gradient_context final {
 
    public:
     template <typename Xf>
-    gradient_context(const Gradient& g, const matrix& outer, uint8_t opacity, const Xf& m, draw_cache* cache)
+    gradient_context(const Gradient& g, const matrix& outer, uint8_t opacity, const Xf& m, draw_cache* cache, bool rows = false)
         : m_valid(false),
           m_walk(g, mapper_for(g, outer, m, &m_valid)),
           m_opacity(uint8_t(div255(uint32_t(g.opacity) * opacity))),
@@ -1594,7 +1597,7 @@ class gradient_context final {
           m_tab_alpha(false),
           m_opaque(false) {
         if (m_opacity == 0) m_valid = false;
-        build(g, cache);
+        build(g, cache, rows);
     }
     /// @brief Not copyable.
     gradient_context(const gradient_context&) = delete;
@@ -1716,6 +1719,75 @@ class texture_context final {
         *a = m_last_a;
     }
 
+    // bilinear from rows in memory, in W's own channels: the pixels paint_filter_bilinear()
+    // gives. Enlarging, a column of the source is under several pixels, so each is mixed
+    // down once; turned, each pixel has two of its own.
+    bool bilinear_rows(int32_t u, int32_t v, int n, W* px) {
+#ifndef GFX_NO_DIRECT_ROWS
+        if constexpr (S::byte_aligned && has_cspan_v<Source>) {
+            // (S::channels and not a constexpr local: MSVC can't size an array in a lambda by one)
+            u -= 32768;
+            v -= 32768;
+            const uint8_t *top = nullptr, *bottom = nullptr;
+            int32_t row = v >> 16;
+            const auto find = [&]() -> bool {
+                const gfx_cspan a = m_src.cspan(point16(0, uint16_t(paint_spread_index(row, m_h, m_spread))));
+                const gfx_cspan b = m_src.cspan(point16(0, uint16_t(paint_spread_index(row + 1, m_h, m_spread))));
+                top = a.cdata;
+                bottom = b.cdata;
+                return top != nullptr && bottom != nullptr && a.length >= size_t(m_w) * S::packed_size && b.length >= size_t(m_w) * S::packed_size;
+            };
+            if (!find()) return false;
+            const bool still = m_map.b == 0;
+            uint32_t fy = (uint32_t(v) >> 8) & 0xFFu;
+            // column i of the source at fy, times 256
+            const auto column = [&](int32_t i, uint32_t* out) {
+                const size_t at = size_t(paint_spread_index(i, m_w, m_spread)) * S::packed_size;
+                int32_t a[S::channels], b[S::channels];
+                paint_unpack<S>(uint32_t(pixel_store<S>::load(top + at).logical_value()), a);
+                paint_unpack<S>(uint32_t(pixel_store<S>::load(bottom + at).logical_value()), b);
+                for (size_t k = 0; k < S::channels; ++k) out[k] = uint32_t(a[k]) * (256u - fy) + uint32_t(b[k]) * fy;
+            };
+            uint32_t l[S::channels], r[S::channels];
+            int32_t have = u >> 16;
+            column(have, l);
+            column(have + 1, r);
+            for (int i = 0;;) {
+                const uint32_t fx = (uint32_t(u) >> 8) & 0xFFu;
+                int32_t ch[S::channels];
+                for (size_t k = 0; k < S::channels; ++k) ch[k] = int32_t((l[k] * (256u - fx) + r[k] * fx + 32768u) >> 16);
+                px[i] = W::from_logical(typename W::int_type(paint_pack<S>(ch)));
+                if (++i == n) break;
+                u += m_map.a;
+                const int32_t x = u >> 16;
+                if (still) {
+                    if (x == have) continue;
+                    if (x == have + 1) {
+                        for (size_t k = 0; k < S::channels; ++k) l[k] = r[k];
+                    } else {
+                        column(x, l);
+                    }
+                } else {
+                    v += m_map.b;
+                    fy = (uint32_t(v) >> 8) & 0xFFu;
+                    if ((v >> 16) != row) {
+                        row = v >> 16;
+                        if (!find()) return false;
+                    }
+                    column(x, l);
+                }
+                column(x + 1, r);
+                have = x;
+            }
+            return true;
+        } else
+#endif
+        {
+            (void)u, (void)v, (void)n, (void)px;
+            return false;
+        }
+    }
+
    public:
     template <typename Xf>
     texture_context(const texture<Source>& t, const Xf& m, draw_cache* = nullptr)
@@ -1754,7 +1826,13 @@ class texture_context final {
     bool valid() const { return m_valid; }
     bool level() const { return false; }
     bool alike() const { return false; }
-    bool opaque() const { return false; }
+    bool opaque() const {
+#ifndef GFX_NO_DIRECT_ROWS
+        return m_valid && !S::has_alpha && !S::is_indexed && m_opacity == 255 && m_spread != spread_method::none;
+#else
+        return false;
+#endif
+    }
     void fill(int x, int y, int n, W* px, uint8_t* al) {
         if (m_shift) {
             const int32_t sy = paint_spread_index(y + m_dy, m_h, m_spread);
@@ -1798,7 +1876,7 @@ class texture_context final {
             if (m_spread != spread_method::none) {
                 if (m_sampler == resample_mode::bicubic) {
                     for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) px[i] = W::from_logical(typename W::int_type(paint_filter_bicubic(m_src, u, v, m_w, m_h, m_spread)));
-                } else {
+                } else if (!bilinear_rows(u, v, n, px)) {
                     for (int i = 0; i < n; ++i, u += m_map.a, v += m_map.b) px[i] = W::from_logical(typename W::int_type(paint_filter_bilinear(m_src, u, v, m_w, m_h, m_spread)));
                 }
                 for (int k = 0; k < n; ++k) al[k] = m_opacity;
@@ -1850,15 +1928,16 @@ template <typename W, typename G>
 struct paint_context_select<W, G, enable_if_t<is_gradient_v<G>>> {
     using type = gradient_context<W, G>;
     template <typename Xf>
-    static type make(const G& g, const Xf& m, draw_cache* cache) {
-        return type(g, matrix::create_translate(fixed16_16(0), fixed16_16(0)), 255, m, cache);
+    static type make(const G& g, const Xf& m, draw_cache* cache, bool rows = false) {
+        return type(g, matrix::create_translate(fixed16_16(0), fixed16_16(0)), 255, m, cache, rows);
     }
 };
 template <typename W, typename Source>
 struct paint_context_select<W, texture<Source>, enable_if_t<!is_gradient_v<Source>>> {
     using type = texture_context<W, Source>;
     template <typename Xf>
-    static type make(const texture<Source>& t, const Xf& m, draw_cache* cache) {
+    static type make(const texture<Source>& t, const Xf& m, draw_cache* cache, bool rows = false) {
+        (void)rows;
         return type(t, m, cache);
     }
 };
@@ -1869,15 +1948,16 @@ template <typename W, typename G>
 struct paint_context_select<W, texture<G>, enable_if_t<is_gradient_v<G>>> {
     using type = gradient_context<W, G>;
     template <typename Xf>
-    static type make(const texture<G>& t, const Xf& m, draw_cache* cache) {
-        return type(t.source, t.placement, t.opacity, m, cache);
+    static type make(const texture<G>& t, const Xf& m, draw_cache* cache, bool rows = false) {
+        return type(t.source, t.placement, t.opacity, m, cache, rows);
     }
 };
 template <typename W, typename P, typename Pal>
 struct paint_context_select<W, solid_paint<P, Pal>, void> {
     using type = solid_paint_context<W, P, Pal>;
     template <typename Xf>
-    static type make(const solid_paint<P, Pal>& p, const Xf& m, draw_cache* cache) {
+    static type make(const solid_paint<P, Pal>& p, const Xf& m, draw_cache* cache, bool rows = false) {
+        (void)rows;
         return type(p, m, cache);
     }
 };
@@ -1886,7 +1966,8 @@ template <typename W, typename Source>
 struct paint_context_select<W, Source, enable_if_t<!is_paint_v<Source> && is_draw_source_v<Source>>> {
     using type = texture_context<W, Source>;
     template <typename Xf>
-    static type make(const Source& s, const Xf& m, draw_cache* cache) {
+    static type make(const Source& s, const Xf& m, draw_cache* cache, bool rows = false) {
+        (void)rows;
         return type(texture<Source>(s), m, cache);
     }
 };
@@ -1945,14 +2026,19 @@ class paint_span_renderer final {
                 }
                 return true;
             }
-            const bool again = x == m_last_x && len == m_last_n && y == m_last_y + 1;
-            m_last_x = x;
-            m_last_y = y;
-            m_last_n = len;
-            if (!again) return false;
-            const gfx_span up = m_dst.span(point16(uint16_t(x), uint16_t(y - 1)));
-            if (up.data == nullptr) return false;
-            memcpy(s.data, up.data, size_t(len) * ps);
+            // what the last run has of this one is copied, and only the rest worked out
+            const int lx = m_last_x, le = m_last_x + m_last_n, e = x + len;
+            const int from = x > lx ? x : lx, to = e < le ? e : le;
+            const gfx_span up = to - from > 4 && m_last_y != y ? m_dst.span(point16(uint16_t(from), uint16_t(m_last_y))) : gfx_span{nullptr, 0};
+            if (m_last_y < 0 || to - from < len || len > m_last_n) {
+                m_last_x = x;
+                m_last_y = y;
+                m_last_n = len;
+            }
+            if (up.data == nullptr || up.length < size_t(to - from) * ps) return false;
+            memcpy(s.data + size_t(from - x) * ps, up.data, size_t(to - from) * ps);
+            if (from > x) (void)run_each(x, y, from - x, nullptr, 255);
+            if (to < e) (void)run_each(to, y, e - to, nullptr, 255);
             return true;
         } else {
             (void)x, (void)y, (void)len, (void)uni;
@@ -1962,7 +2048,18 @@ class paint_span_renderer final {
     gfx_result run(int x, int y, int len, const uint8_t* cov, uint8_t uni) {
         if constexpr (mem_blender_t<Destination>::available) {
             if (cov == nullptr && (m_level || m_alike) && easy_run(x, y, len, uni)) return gfx_result::success;
+            if constexpr (readable) {
+                if (cov != nullptr && m_level) {
+                    W px;
+                    uint8_t al;
+                    m_ctx.fill(x, y, 1, &px, &al);
+                    return al == 0 ? gfx_result::success : blend_row(m_dst, x, y, len, px, cov, al);
+                }
+            }
         }
+        return run_each(x, y, len, cov, uni);
+    }
+    gfx_result run_each(int x, int y, int len, const uint8_t* cov, uint8_t uni) {
         W px[GFX_PAINT_CHUNK];
         uint8_t al[GFX_PAINT_CHUNK];
         while (len > 0) {
@@ -2031,7 +2128,7 @@ class paint_span_renderer final {
    public:
     template <typename Transform>
     paint_span_renderer(Destination& dst, const Paint& paint, const srect16* clip, const Transform& m, draw_cache* cache)
-        : m_dst(dst), m_ctx(select::make(paint, m, cache)), m_clip(), m_visible(false), m_level(false), m_alike(false), m_opaque(false), m_last_x(0), m_last_y(-2), m_last_n(0) {
+        : m_dst(dst), m_ctx(select::make(paint, m, cache, readable && mem_blender_t<Destination>::available)), m_clip(), m_visible(false), m_level(false), m_alike(false), m_opaque(false), m_last_x(0), m_last_y(-2), m_last_n(0) {
         m_visible = m_ctx.valid() && draw_clip(dst, clip, &m_clip);
         if constexpr (paint_knows_rows<context>::value && mem_blender_t<Destination>::available) {
             m_level = m_visible && m_ctx.level();
@@ -2039,6 +2136,7 @@ class paint_span_renderer final {
             m_opaque = m_visible && m_ctx.opaque();
         }
     }
+    static constexpr bool any_order = true;
     bool visible() const { return m_visible; }
     const srect16& clip() const { return m_clip; }
     // len pixels from x, each at its own coverage
@@ -2223,7 +2321,7 @@ class any_paint_context final {
         template <typename Xf>
         ctx(solid_tag, const paint_t& p, const Xf& m, draw_cache* c) : solid(p.m_solid, m, c) {}
         template <typename Xf>
-        ctx(linear_tag, const paint_t& p, const Xf& m, draw_cache* c) : linear(p.m_linear, unplaced(), 255, m, c) {}
+        ctx(linear_tag, const paint_t& p, const Xf& m, draw_cache* c, bool rows) : linear(p.m_linear, unplaced(), 255, m, c, rows) {}
         template <typename Xf>
         ctx(radial_tag, const paint_t& p, const Xf& m, draw_cache* c) : radial(p.m_radial, unplaced(), 255, m, c) {}
         template <typename Xf>
@@ -2235,10 +2333,10 @@ class any_paint_context final {
     };
     static matrix unplaced() { return matrix::create_translate(fixed16_16(0), fixed16_16(0)); }
     template <typename Xf>
-    static ctx make(const paint_t& p, const Xf& m, draw_cache* c) {
+    static ctx make(const paint_t& p, const Xf& m, draw_cache* c, bool rows) {
         switch (p.m_kind) {
             case kind::solid: return ctx(solid_tag(), p, m, c);
-            case kind::linear: return ctx(linear_tag(), p, m, c);
+            case kind::linear: return ctx(linear_tag(), p, m, c, rows);
             case kind::radial: return ctx(radial_tag(), p, m, c);
             case kind::conic: return ctx(conic_tag(), p, m, c);
             case kind::texture: return ctx(tex_tag(), p, m, c);
@@ -2250,7 +2348,7 @@ class any_paint_context final {
 
    public:
     template <typename Xf>
-    any_paint_context(const paint_t& p, const Xf& m, draw_cache* c) : m_kind(p.m_kind), m_c(make(p, m, c)) {}
+    any_paint_context(const paint_t& p, const Xf& m, draw_cache* c, bool rows = false) : m_kind(p.m_kind), m_c(make(p, m, c, rows)) {}
     /// @brief Not copyable.
     any_paint_context(const any_paint_context&) = delete;
     /// @brief Not copyable.
@@ -2303,8 +2401,8 @@ template <typename W, typename P, typename Pal>
 struct paint_context_select<W, any_paint<P, Pal>, void> {
     using type = any_paint_context<W, P, Pal>;
     template <typename Xf>
-    static type make(const any_paint<P, Pal>& p, const Xf& m, draw_cache* cache) {
-        return type(p, m, cache);
+    static type make(const any_paint<P, Pal>& p, const Xf& m, draw_cache* cache, bool rows = false) {
+        return type(p, m, cache, rows);
     }
 };
 }  // namespace helpers

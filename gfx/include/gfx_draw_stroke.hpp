@@ -1112,10 +1112,143 @@ class stroke_path_source final {
 // needs next to no memory, where the rasterizer goes over the whole stroke
 // again for every few rows it has no room for. Within a few percent of the exact coverage.
 #ifdef GFX_THIN_LINES
+// A level or upright line with flat ends, whole or dashed: rectangles, so their coverage
+// is worked out rather than walked, and it's what the rasterizer gives.
+class stroke_bar final {
+    const stroke_params& m_p;
+    const srect16& m_area;
+    const raster_renderer_ref& m_renderer;
+    bool m_level;
+    int32_t m_from;     // where the line starts, along it. (Backwards, all of this is mirrored)
+    bool m_back;
+    int32_t m_a, m_b;   // the edges of its width, 24.8
+    int m_lo, m_hi;     // the area, across it
+    gfx_result m_result;
+
+    static uint8_t alpha(int32_t across, int32_t along) {
+        const int32_t v = (across * along) >> 8;
+        return uint8_t(v > 255 ? 255 : v);
+    }
+    // how much of pixel i is within the width, 0 to 256
+    int32_t across(int i) const {
+        const int32_t l = int32_t(i) * raster_one, r = l + raster_one, a = m_a > l ? m_a : l, b = m_b < r ? m_b : r;
+        return b > a ? b - a : 0;
+    }
+    void solid(int x, int y, int len, uint8_t a) {
+        if (a != 0 && m_result == gfx_result::success) m_result = m_renderer.solid(x, y, len, a);
+    }
+    // n pixels along the line from i, each covered as much
+    void emit(int32_t i, int32_t n, int32_t cov, int row) {
+        if (m_back) i = -i - n;
+        const int32_t first = m_level ? m_area.x1 : m_area.y1, last = m_level ? m_area.x2 : m_area.y2;
+        int32_t e = i + n - 1;
+        if (i < first) i = first;
+        if (e > last) e = last;
+        if (i > e) return;
+        if (m_level) {
+            solid(int(i), row, int(e - i + 1), alpha(across(row), cov));
+            return;
+        }
+        // (the first and last columns can be part covered)
+        const uint8_t l = alpha(across(m_lo), cov), r = alpha(across(m_hi), cov), m = alpha(256, cov);
+        for (int32_t y = i; y <= e; ++y) {
+            if (l == m && r == m) {
+                solid(m_lo, int(y), m_hi - m_lo + 1, m);
+                continue;
+            }
+            solid(m_lo, int(y), 1, l);
+            if (m_hi - m_lo > 1) solid(m_lo + 1, int(y), m_hi - m_lo - 1, m);
+            if (m_hi != m_lo) solid(m_hi, int(y), 1, r);
+        }
+    }
+    // the line once along, for one row of it (or all of an upright one)
+    void walk(int32_t len, int row) {
+        const int32_t ext = m_p.cap == line_cap::square ? m_p.h : 0;
+        // where the area is, from the line's start
+        const int32_t v1 = int32_t(m_level ? m_area.x1 : m_area.y1) * raster_one, v2 = (int32_t(m_level ? m_area.x2 : m_area.y2) + 1) * raster_one;
+        const int32_t near = (m_back ? -v2 : v1) - m_from - ext, far = (m_back ? -v1 : v2) - m_from + ext;
+        uint32_t i = 0;
+        int32_t t = 0;
+        if (m_p.dashed()) {
+            const uint32_t from = near > 0 ? uint32_t(near) : 0u;
+            uint32_t pos = (uint32_t(m_p.dash_offset) + from) % m_p.dash_total;
+            while (pos >= m_p.dash_at(i) && (pos != 0 || m_p.dash_at(i) != 0)) pos -= m_p.dash_at(i++);
+            t = int32_t(from) - int32_t(pos);
+        }
+        const uint32_t period = m_p.dashed() ? m_p.dash_period_count() : 1u;
+        int32_t cell = 0, sum = 0, done = -0x7FFFFFFF;  // the pixel dashes have part covered so far
+        while (t <= len && t <= far) {
+            const uint32_t size = m_p.dashed() ? m_p.dash_at(i) : uint32_t(len);
+            const int32_t e = size > uint32_t(len - t) ? len + 1 : t + int32_t(size);
+            if ((i & 1u) == 0 && (ext != 0 || size != 0) && (size == 0 || (e > 0 && t < len))) {
+                int32_t a = m_from + (t > 0 ? t : 0) - ext, b = m_from + (e < len ? e : len) + ext;
+                if (a < done) a = done;  // (square ends can overlap)
+                if (b > a) {
+                    done = b;
+                    const int32_t pa = a >> raster_shift, pb = b >> raster_shift;
+                    if (sum != 0 && pa != cell) {
+                        emit(cell, 1, sum, row);
+                        sum = 0;
+                    }
+                    cell = pa;
+                    if (pa == pb) {
+                        sum += b - a;
+                    } else {
+                        int32_t full = pa + 1;
+                        const int32_t first = sum + raster_one - (a & (raster_one - 1));
+                        if (first == raster_one) full = pa;
+                        else emit(pa, 1, first, row);
+                        if (pb > full) emit(full, pb - full, raster_one, row);
+                        cell = pb;
+                        sum = b & (raster_one - 1);
+                    }
+                }
+            }
+            if (!m_p.dashed()) break;
+            t = e;
+            i = i + 1 == period ? 0 : i + 1;
+        }
+        if (sum != 0) emit(cell, 1, sum, row);
+    }
+    stroke_bar(const stroke_params& p, const srect16& area, const raster_renderer_ref& renderer)
+        : m_p(p), m_area(area), m_renderer(renderer), m_level(false), m_from(0), m_back(false), m_a(0), m_b(0), m_lo(0), m_hi(0), m_result(gfx_result::success) {}
+
+   public:
+    // false, with nothing drawn, for a line that isn't one
+    GFX_NOINLINE static bool run(int32_t x1, int32_t y1, int32_t x2, int32_t y2, const stroke_params& p, const srect16& area, const raster_renderer_ref& renderer, gfx_result* out_result) {
+        if ((x1 != x2) == (y1 != y2)) return false;
+        constexpr int32_t limit = 16384 * raster_one;
+        if (x1 < -limit || x1 > limit || x2 < -limit || x2 > limit || y1 < -limit || y1 > limit || y2 < -limit || y2 > limit || p.h > limit) return false;
+        if (p.dashed() && p.dash_total < uint32_t(raster_one)) return false;
+        stroke_bar b(p, area, renderer);
+        b.m_level = y1 == y2;
+        const int32_t from = b.m_level ? x1 : y1, to = b.m_level ? x2 : y2, c = b.m_level ? y1 : x1;
+        b.m_back = to < from;
+        b.m_from = b.m_back ? -from : from;
+        b.m_a = c - p.h;
+        b.m_b = c + p.h;
+        b.m_lo = int(b.m_a >> raster_shift);
+        b.m_hi = int((b.m_b - 1) >> raster_shift);
+        const int first = b.m_level ? area.y1 : area.x1, last = b.m_level ? area.y2 : area.x2;
+        if (b.m_lo < first) b.m_lo = first;
+        if (b.m_hi > last) b.m_hi = last;
+        const int32_t len = b.m_back ? from - to : to - from;
+        if (b.m_lo <= b.m_hi) {
+            if (b.m_level) {
+                for (int y = b.m_lo; y <= b.m_hi; ++y) b.walk(len, y);
+            } else {
+                b.walk(len, 0);
+            }
+        }
+        *out_result = b.m_result;
+        return true;
+    }
+};
 struct stroke_thin final {
     static constexpr int32_t max_h = 4 * raster_one;  // the most half a width can be
     static constexpr int columns = 320;                // a tile
     static constexpr int kept = 40;                    // segments whose directions are kept
+    static constexpr uint32_t dash_memory = 49152;     // an edge list bigger than this isn't worth it for dashes
     const coord_path* path;  // or null: a line, between ends (which are where they're drawn)
     const coord_point* ends;
     int32_t h;
@@ -1124,6 +1257,9 @@ struct stroke_thin final {
     struct unit {
         int16_t x, y;  // Q14
     } units[kept];
+    const stroke_params* dashes;  // or null: solid
+    uint32_t* phase;              // dashed: how far into the pattern each segment starts, 24.8
+    uint16_t near[kept];          // the segments that reach the area, if they're that few
 
     coord_point point(size_t i) const {
         if (path == nullptr) return ends[i];
@@ -1138,7 +1274,9 @@ struct stroke_thin final {
         return unit{int16_t(x), int16_t(y)};
     }
     // adds segment a-b's coverage to row y of columns x1..x2, widening lo..hi
-    void segment(const coord_point& a, const coord_point& b, unit u, bool first, bool last, int y, int x1, int x2, int* lo, int* hi) {
+    // (Dashed is compiled apart, so a solid line doesn't pay for it)
+    template <bool Dashed>
+    void segment(const coord_point& a, const coord_point& b, unit u, bool first, bool last, uint32_t start, int y, int x1, int x2, int* lo, int* hi) {
         const int32_t band = h + raster_one / 2, cy = int32_t(y) * raster_one + raster_one / 2;
         int32_t l = (a.x.raw < b.x.raw ? a.x.raw : b.x.raw) - band, r = (a.x.raw < b.x.raw ? b.x.raw : a.x.raw) + band;
         l >>= raster_shift;
@@ -1172,10 +1310,56 @@ struct stroke_thin final {
         }
         if (l < *lo) *lo = l;
         if (r > *hi) *hi = r;
-        const int32_t top = 2 * h < 255 ? 2 * h : 255;
+        if constexpr (!Dashed) {
+            (void)start;
+            piece(cov + (l - x1), r - l, d, t, len, u, first, last);
+        } else {
+            dash_pieces(cov + (l - x1), r - l, d, t, len, u, first, last, start);
+        }
+    }
+    // the dashes of a segment near n + 1 pixels from c (see piece()): start is how far into
+    // the pattern the segment starts
+    GFX_NOINLINE void dash_pieces(uint8_t* c, int32_t n, int32_t d, int32_t t, int32_t len, unit u, bool first, bool last, uint32_t start) {
+        const int32_t w = (h + raster_one / 2) * 64;
+        // A dash that runs on past a point of the path is
+        // joined there, and one that stops is capped
+        const int32_t te = t + n * u.x;
+        const int32_t t_lo = (t < te ? t : te) - w, t_hi = (t < te ? te : t) + w;
+        if (t_hi < 0 || t_lo > len) return;
+        const int32_t from = t_lo > 0 ? t_lo / 64 : 0;
+        uint32_t pos = (start + uint32_t(from)) % dashes->dash_total, i = 0;
+        while (pos >= dashes->dash_at(i) && (pos != 0 || dashes->dash_at(i) != 0)) pos -= dashes->dash_at(i++);
+        const uint32_t period = dashes->dash_period_count();
+        for (int32_t t0 = (from - int32_t(pos)) * 64; t0 <= t_hi && t0 <= len; i = i + 1 == period ? 0 : i + 1) {
+            const uint32_t size = dashes->dash_at(i);
+            // (a long one just has to end past the segment)
+            const int32_t t1 = size > (uint32_t(1) << 23) ? 0x3FFFFFFF : t0 + int32_t(size) * 64;
+            if ((i & 1u) == 0 && (size == 0 || (t1 > 0 && t0 < len))) {
+                const int32_t s = t0 > 0 ? t0 : 0, e = t1 < len ? t1 : len;
+                int32_t k = 0, m = n;
+                if (m > 12) {
+                    // a flat line's row can have many
+                    if (u.x > 0) {
+                        if (t < s - w) k = (s - w - t) / u.x;
+                        const int32_t q = (e + w - t) / u.x;
+                        if (q < m) m = q;
+                    } else if (u.x < 0) {
+                        if (t > e + w) k = (t - e - w) / -u.x;
+                        const int32_t q = (t - s + w) / -u.x;
+                        if (q < m) m = q;
+                    }
+                }
+                if (k <= m) piece(c + k, m - k, d + k * u.y, t + k * u.x - s, e - s, u, first || t0 >= 0, last || t1 <= len);
+            }
+            t0 = t1;
+        }
+    }
+    // n + 1 pixels from c of a piece of a segment, len long (Q14): d is how far the
+    // first is across the line, and t how far along it from the piece's start
+    GFX_FORCE_INLINE void piece(uint8_t* c, int32_t n, int32_t d, int32_t t, int32_t len, unit u, bool first, bool last) {
+        const int32_t band = h + raster_one / 2, top = 2 * h < 255 ? 2 * h : 255;
         const bool flat = !round && (first || last);
-        uint8_t* c = cov + (l - x1);
-        for (int32_t n = r - l; n >= 0; --n, ++c, d += u.y, t += u.x) {
+        for (; n >= 0; --n, ++c, d += u.y, t += u.x) {
             int32_t v = (d < 0 ? -d : d) >> 6;
             if (uint32_t(t) > uint32_t(len) && (t < 0 ? round || !first : round || !last)) {
                 // past a round end or a joint: the distance to the point, within 3%. (A
@@ -1197,25 +1381,63 @@ struct stroke_thin final {
         }
     }
     // not_supported, with nothing drawn, for a segment with no length
+    template <bool Dashed>
     gfx_result draw(size_t n, const srect16& area, const raster_renderer_ref& renderer) {
-        for (size_t i = 0; i < n; ++i) {
-            const unit u = direction(point(i), point(i + 1));
-            if (u.x == 0 && u.y == 0) return gfx_result::not_supported;
-            if (i < size_t(kept)) units[i] = u;
-        }
-        memset(cov, 0, sizeof(cov));
         const int32_t band = h + raster_one / 2;
+        const int32_t left = int32_t(area.x1) * raster_one - band, right = (int32_t(area.x2) + 1) * raster_one + band;
+        const int32_t above = int32_t(area.y1) * raster_one - band, below = (int32_t(area.y2) + 1) * raster_one + band;
+        uint32_t along = 0;
+        if constexpr (Dashed) along = uint32_t(dashes->dash_offset);
+        size_t count = 0;
+        coord_point a = point(0);
+        for (size_t i = 0; i < n; ++i) {
+            const coord_point b = point(i + 1);
+            if (a.x.raw == b.x.raw && a.y.raw == b.y.raw) return gfx_result::not_supported;
+            const bool out = (a.x.raw < left && b.x.raw < left) || (a.x.raw > right && b.x.raw > right) || (a.y.raw < above && b.y.raw < above) || (a.y.raw > below && b.y.raw > below);
+            uint32_t len = 0;
+            if (Dashed || !out) {
+                if (count < size_t(kept)) {
+                    int32_t x = 0, y = 0;
+                    (void)stroke_unit(b.x.raw - a.x.raw, b.y.raw - a.y.raw, &x, &y, &len);
+                    units[count] = unit{int16_t(x), int16_t(y)};
+                    near[count] = uint16_t(i);
+                    if constexpr (Dashed) phase[count] = along;
+                }
+                if (!out) ++count;
+            }
+            if constexpr (Dashed) along = (along + len) % dashes->dash_total;
+            a = b;
+        }
+        if (count == 0) return gfx_result::success;
+        // more than are kept: go over them all, and work out the directions again
+        const bool all = count > size_t(kept);
+        if (all) count = n;
+        memset(cov, 0, sizeof(cov));
         for (int x1 = area.x1; x1 <= area.x2; x1 += columns) {
             const int x2 = x1 + columns - 1 < area.x2 ? x1 + columns - 1 : area.x2;
             for (int y = area.y1; y <= area.y2; ++y) {
                 const int32_t cy = int32_t(y) * raster_one + raster_one / 2;
                 int lo = x2 + 1, hi = x1 - 1;
-                coord_point a = point(0);
-                for (size_t i = 0; i < n; ++i) {
-                    const coord_point b = point(i + 1);
-                    const int32_t up = a.y.raw < b.y.raw ? a.y.raw : b.y.raw, down = a.y.raw < b.y.raw ? b.y.raw : a.y.raw;
-                    if (cy > up - band && cy < down + band) segment(a, b, i < size_t(kept) ? units[i] : direction(a, b), i == 0, i + 1 == n, y, x1, x2, &lo, &hi);
-                    a = b;
+                if (all) {
+                    a = point(0);
+                    for (size_t i = 0; i < n; ++i) {
+                        const coord_point b = point(i + 1);
+                        const int32_t up = a.y.raw < b.y.raw ? a.y.raw : b.y.raw, down = a.y.raw < b.y.raw ? b.y.raw : a.y.raw;
+                        if (cy > up - band && cy < down + band) segment<false>(a, b, direction(a, b), i == 0, i + 1 == n, 0u, y, x1, x2, &lo, &hi);
+                        a = b;
+                    }
+                } else {
+                    size_t at = 0;
+                    a = point(0);
+                    for (size_t k = 0; k < count; ++k) {
+                        const size_t i = near[k];
+                        if (i != at) a = point(i);
+                        const coord_point b = point(i + 1);
+                        const int32_t up = a.y.raw < b.y.raw ? a.y.raw : b.y.raw, down = a.y.raw < b.y.raw ? b.y.raw : a.y.raw;
+                        if (cy > up - band && cy < down + band) segment<Dashed>(a, b, units[k], i == 0, i + 1 == n, Dashed ? phase[k] : 0u, y, x1, x2, &lo, &hi);
+                        a = b;
+                        at = i + 1;
+                    }
                 }
                 if (lo > hi) continue;
                 const gfx_result r = renderer.cover(lo, y, hi - lo + 1, cov + (lo - x1));
@@ -1225,14 +1447,42 @@ struct stroke_thin final {
         }
         return gfx_result::success;
     }
+    // Whether a dashed stroke can be drawn like this, and is better so. Every dash is
+    // four edges, and round caps make it 16 or more, so a long stroke can take 100 KB as
+    // an edge list, or a walk over all its dashes for every few rows.
+    static bool suits_dashes(size_t n, const coord_path* path, const coord_point* ends, const stroke_params& p, const srect16& area, const draw_cache* cache) {
+        const bool round_caps = p.cap == line_cap::round;
+        if (n - 1 > size_t(kept) || (n > 2 && p.join != line_join::round)) return false;
+        // dashes and gaps of a pixel or more (or round dots, if they're not tiny)
+        const uint32_t period = p.dash_period_count();
+        for (uint32_t i = 0; i < period; ++i) {
+            const uint32_t v = p.dash_at(i);
+            if (v < uint32_t(raster_one) && ((i & 1u) != 0 || v != 0 || !round_caps || p.h < 3 * raster_one / 2)) return false;
+        }
+        if (cache == nullptr || (n == 2 && round_caps)) return true;
+        // the edge list is quicker for most others, given the memory to go over the stroke once
+        uint32_t length = 0;
+        for (size_t i = 1; i < n; ++i) {
+            const coord_point a = path != nullptr ? (*path)[i - 1] : ends[i - 1], b = path != nullptr ? (*path)[i] : ends[i];
+            int32_t x, y;
+            uint32_t len;
+            if (stroke_unit(b.x.raw - a.x.raw, b.y.raw - a.y.raw, &x, &y, &len)) length += len;
+        }
+        const uint32_t count = (length / p.dash_total + 1u) * (period / 2u) + uint32_t(n);
+        const uint32_t each = (round_caps ? 4u + 4u * uint32_t(stroke_steps(p.h, 65536)) : 4u) * uint32_t(sizeof(raster_edge_slot) + sizeof(raster_active) / 2u);
+        if (count > dash_memory / each) return true;
+        const size_t want = raster_dense_row_bytes(int32_t(area.x2) - area.x1 + 1) + size_t(count * each);
+        return cache->can_grow() ? cache->m_max != 0 && cache->m_max < want : cache->size() < want;
+    }
     // whether a stroke can be drawn like this, and is better so
-    static bool suits(size_t n, const int32_t* extent, const stroke_params& p, const srect16& area, const draw_cache* cache) {
-        if (n < 2 || p.h <= 0 || p.h > max_h || p.dashed() || p.cap == line_cap::square) return false;
+    static bool suits(size_t n, const coord_path* path, const coord_point* ends, const int32_t* extent, const stroke_params& p, const srect16& area, const draw_cache* cache) {
+        if (n < 2 || p.h <= 0 || p.h > max_h || p.cap == line_cap::square) return false;
         // (32-bit math: pixels up to 2047)
         if (area.x2 > 2047 || area.y2 > 2047) return false;
         for (int i = 0; i < 4; ++i) {
             if (extent[i] < -2047 * raster_one || extent[i] > 2047 * raster_one) return false;
         }
+        if (p.dashed()) return suits_dashes(n, path, ends, p, area, cache);
         // the rasterizer is better at level and upright lines, and wide ones
         if (n == 2) return p.h <= 2 * raster_one && extent[0] != extent[2] && extent[1] != extent[3];
         if (p.join != line_join::round) return false;
@@ -1245,14 +1495,30 @@ struct stroke_thin final {
     // False, with nothing drawn, when it's one for the rasterizer
     GFX_NOINLINE static bool run(size_t n, const coord_path* path, const coord_point* ends, const int32_t* extent, const stroke_params& p, const srect16& area, const draw_cache* cache,
                                  const raster_renderer_ref& renderer, gfx_result* out_result) {
-        if (!suits(n, extent, p, area, cache)) return false;
+        if (n == 2 && p.cap != line_cap::round && p.h > 0) {
+            const coord_point a = path != nullptr ? (*path)[0] : ends[0], b = path != nullptr ? (*path)[1] : ends[1];
+            const int32_t half = path != nullptr ? raster_one / 2 : 0;
+            if (stroke_bar::run(a.x.raw + half, a.y.raw + half, b.x.raw + half, b.y.raw + half, p, area, renderer, out_result)) return true;
+        }
+        if (!suits(n, path, ends, extent, p, area, cache)) return false;
         stroke_thin s;
         s.path = path;
         s.ends = ends;
         s.h = p.h;
         s.round = p.cap == line_cap::round;
-        *out_result = s.draw(n - 1, area, renderer);
+        s.dashes = nullptr;
+        s.phase = nullptr;
+        *out_result = p.dashed() ? draw_dashed(s, p, n - 1, area, renderer) : s.draw<false>(n - 1, area, renderer);
         return *out_result != gfx_result::not_supported;
+    }
+    // (in a frame of its own: only dashes need the memory)
+    GFX_NOINLINE static gfx_result draw_dashed(stroke_thin& s, const stroke_params& p, size_t n, const srect16& area, const raster_renderer_ref& renderer) {
+        uint32_t phases[kept];
+        s.dashes = &p;
+        s.phase = phases;
+        const gfx_result r = s.draw<true>(n, area, renderer);
+        s.phase = nullptr;  // (it's this frame's)
+        return r;
     }
 };
 #endif
@@ -1331,6 +1597,11 @@ class stroke_rrect_source final {
     template <typename Pen>
     void contours(const Pen& pen, int32_t, int32_t) const {
         (void)pen.rrect(m_b.x1, m_b.y1, m_b.x2, m_b.y2, m_rx, m_ry);
+    }
+    static constexpr bool straight = true;
+    void corner(int32_t* rx, int32_t* ry) const {
+        *rx = m_rx;
+        *ry = m_ry;
     }
 };
 // an ellipse through a box's pixel centers
@@ -1419,6 +1690,14 @@ template <typename T>
 struct has_thin_points<T, enable_if_t<T::thin>> {
     static constexpr bool value = true;
 };
+template <typename T, typename = void>
+struct is_straight_contour {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct is_straight_contour<T, enable_if_t<T::straight>> {
+    static constexpr bool value = true;
+};
 }  // namespace helpers
 template <typename Contours>
 class stroke_edges final {
@@ -1433,6 +1712,16 @@ class stroke_edges final {
     /// @param params the stroke's parameters
     stroke_edges(const Contours& contours, const helpers::stroke_params& params) : m_c(contours), m_p(params), m_scale(65536), m_ext(params.extent()) {}
     /// @cond
+    // a box's outline has its straight sides (see raster_sides)
+    template <typename C = Contours, typename = helpers::enable_if_t<helpers::is_straight_contour<C>::value>>
+    bool sides(helpers::raster_sides* s) const {
+        int32_t x1, y1, x2, y2, rx, ry;
+        if (m_p.dashed() || m_p.h <= 0 || !m_c.raw_bounds(&x1, &y1, &x2, &y2)) return false;
+        m_c.corner(&rx, &ry);
+        const int32_t h = m_p.h, in_x = rx > h ? rx + h : 2 * h, in_y = ry > h ? ry + h : 2 * h;
+        *s = helpers::raster_sides{x1 - h, y1 - h, x2 + h, y2 + h, in_x, in_y, 0};
+        return true;
+    }
     static constexpr bool draws_thin = helpers::has_thin_points<Contours>::value;
     bool draw_thin(const srect16& area, const draw_cache* cache, const helpers::raster_renderer_ref& renderer, gfx_result* out_result) const {
 #ifdef GFX_THIN_LINES

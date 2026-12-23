@@ -6,6 +6,7 @@ namespace gfx {
 namespace {
 constexpr uint32_t tag(char a, char b, char c, char d) { return uint32_t(uint8_t(a)) << 24 | uint32_t(uint8_t(b)) << 16 | uint32_t(uint8_t(c)) << 8 | uint8_t(d); }
 enum : uint8_t { type_gray = 0, type_rgb = 2, type_indexed = 3, type_gray_alpha = 4, type_rgb_alpha = 6 };
+inline uint32_t u32_at(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
 GFX_FORCE_INLINE uint8_t paeth(int a, int b, int c) {
     int pa = b - c, pb = a - c, pc = pa + pb;
     if (pa < 0) pa = -pa;
@@ -50,6 +51,20 @@ struct pass_grid final {
     uint32_t columns(uint16_t width) const { return width <= x0 ? 0 : (uint32_t(width) - x0 + dx - 1) / dx; }
     uint32_t rows(uint16_t height) const { return height <= y0 ? 0 : (uint32_t(height) - y0 + dy - 1) / dy; }
 };
+// goes over the chunks, from one whose header was just read, to the first IDAT
+GFX_NOINLINE gfx_result find_picture(stream& source, uint32_t size, uint32_t what, bool can_key, bool* out_keyed) {
+    uint8_t buffer[32];
+    helpers::byte_reader in(source, buffer, sizeof(buffer));
+    while (what != tag('I', 'D', 'A', 'T')) {
+        if (what == tag('I', 'E', 'N', 'D') || size > 0x7FFFFFFFu) return gfx_result::invalid_format;
+        if (what == tag('t', 'R', 'N', 'S') && can_key) *out_keyed = true;
+        in.skip(size + 4);
+        size = in.u32();
+        what = in.u32();
+        if (!in.ok()) return gfx_result::io_error;
+    }
+    return gfx_result::success;
+}
 }  // namespace
 
 // one decode's memory: this, the palette, two rows and the row going out
@@ -91,15 +106,23 @@ gfx_result png_image_decoder::initialize() {
     if (initialized()) return gfx_result::success;
     if (!m_stream->caps().read || !m_stream->caps().seek) return gfx_result::invalid_argument;
     if (m_stream->seek(0) != 0) return gfx_result::io_error;
-    uint8_t buffer[32];
-    helpers::byte_reader in(*m_stream, buffer, sizeof(buffer));
-    if (in.u32() != 0x89504E47u || in.u32() != 0x0D0A1A0Au) return in.ok() ? gfx_result::invalid_format : gfx_result::io_error;
-    if (in.u32() != 13 || in.u32() != tag('I', 'H', 'D', 'R')) return gfx_result::invalid_format;
-    const uint32_t w = in.u32(), h = in.u32();
-    m_depth = in.u8();
-    m_type = in.u8();
-    const uint8_t compression = in.u8(), filter = in.u8(), interlace = in.u8();
-    if (!in.ok()) return gfx_result::io_error;
+    // the signature, the IHDR and the next chunk's header, in one read: for most
+    // pictures that chunk is the first IDAT, and there's nothing more to look at
+    uint8_t head[41];
+    size_t got = 0;
+    while (got < sizeof(head)) {
+        const size_t n = m_stream->read(head + got, sizeof(head) - got);
+        if (n == 0) break;
+        got += n;
+    }
+    if (got < 8) return gfx_result::io_error;
+    static const uint8_t start[] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 'I', 'H', 'D', 'R'};
+    if (memcmp(head, start, got < sizeof(start) ? got : sizeof(start)) != 0) return gfx_result::invalid_format;
+    if (got < sizeof(head)) return gfx_result::io_error;
+    const uint32_t w = u32_at(head + 16), h = u32_at(head + 20);
+    m_depth = head[24];
+    m_type = head[25];
+    const uint8_t compression = head[26], filter = head[27], interlace = head[28];
     const bool packed = m_depth == 1 || m_depth == 2 || m_depth == 4;
     const bool known = m_type == type_gray || m_type == type_rgb || m_type == type_indexed || m_type == type_gray_alpha || m_type == type_rgb_alpha;
     if (w == 0 || h == 0 || !known || compression != 0 || filter != 0 || interlace > 1) return gfx_result::invalid_format;
@@ -108,14 +131,10 @@ gfx_result png_image_decoder::initialize() {
     m_interlaced = interlace != 0;
     m_keyed = false;
     // is anything transparent? (a tRNS comes before the first IDAT)
-    in.skip(4);
-    for (;;) {
-        const uint32_t size = in.u32(), what = in.u32();
-        if (!in.ok()) return gfx_result::io_error;
-        if (what == tag('I', 'D', 'A', 'T')) break;
-        if (what == tag('I', 'E', 'N', 'D') || size > 0x7FFFFFFFu) return gfx_result::invalid_format;
-        if (what == tag('t', 'R', 'N', 'S') && m_type < type_gray_alpha) m_keyed = true;
-        in.skip(size + 4);
+    uint32_t size = u32_at(head + 33), what = u32_at(head + 37);
+    if (what != tag('I', 'D', 'A', 'T')) {
+        const gfx_result r = find_picture(*m_stream, size, what, m_type < type_gray_alpha, &m_keyed);
+        if (r != gfx_result::success) return r;
     }
     m_size = size16(uint16_t(w), uint16_t(h));
     return gfx_result::success;

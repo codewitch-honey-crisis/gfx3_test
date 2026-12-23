@@ -258,6 +258,19 @@ class ellipse_edges final {
     /// @cond
     // the shape as a box with round corners (draw::shadow() blurs it in closed form)
     helpers::raster_round_box round_box() const { return helpers::raster_round_box{m_cx - m_rx, m_cy - m_ry, m_cx + m_rx, m_cy + m_ry, m_rx, m_ry}; }
+    // true when every pixel of an area is wholly inside. The corner furthest from the
+    // center says so for them all, moved out a pixel for the chords
+    bool covers(const srect16& area) const {
+        const auto reach = [](int32_t c, int32_t a, int32_t b) -> uint32_t {
+            const int32_t l = c - a * helpers::raster_one, r = (b + 1) * helpers::raster_one - c;
+            return uint32_t(((l > r ? l : r) + 2 * helpers::raster_one - 1) >> helpers::raster_shift);
+        };
+        const uint32_t dx = reach(m_cx, area.x1, area.x2), dy = reach(m_cy, area.y1, area.y2);
+        const uint32_t rx = uint32_t(m_rx) >> helpers::raster_shift, ry = uint32_t(m_ry) >> helpers::raster_shift;
+        if (dx >= rx || dy >= ry) return false;
+        const uint64_t a = uint64_t(dx) * ry, b = uint64_t(dy) * rx, c = uint64_t(rx) * ry;
+        return a * a + b * b <= c * c;
+    }
     /// @endcond
     /// @brief An upper bound on the cells the edges touch (saves the rasterizer a
     /// walk): the Manhattan perimeter plus two per chord.
@@ -406,6 +419,10 @@ class rounded_rectangle_edges final {
     /// @cond
     // the shape as a box with round corners (draw::shadow() blurs it in closed form)
     helpers::raster_round_box round_box() const { return helpers::raster_round_box{m_x1, m_y1, m_x2, m_y2, m_rx, m_ry}; }
+    bool sides(helpers::raster_sides* s) const {
+        *s = helpers::raster_sides{m_x1, m_y1, m_x2, m_y2, m_rx, m_ry, 255};
+        return true;
+    }
     /// @endcond
     /// @brief An upper bound on the cells the edges touch: the Manhattan perimeter
     /// plus two per edge.

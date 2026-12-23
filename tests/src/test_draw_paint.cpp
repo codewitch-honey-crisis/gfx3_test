@@ -867,3 +867,71 @@ TEST(paint_filters_in_destination_channels) {
         }
     }
 }
+
+namespace {
+// a picture with no memory to read rows from: each pixel is asked for
+template <typename Px>
+struct asked_source {
+    using pixel_type = Px;
+    using palette_type = palette_none<Px>;
+    const bitmap<Px>& src;
+    size16 dimensions() const { return src.dimensions(); }
+    rect16 bounds() const { return src.bounds(); }
+    gfx_result point(point16 location, Px* out) const { return src.point(location, out); }
+};
+template <typename Px>
+void bilinear_rows_match() {
+    static uint8_t sm[23 * 17 * 4], am[90 * 70 * 4], bm[90 * 70 * 4];
+    bitmap<Px> src(size16(23, 17), sm), a(size16(90, 70), am), b(size16(90, 70), bm);
+    uint32_t seed = 5;
+    for (size_t i = 0; i < sizeof(sm); ++i) {
+        seed = seed * 1103515245u + 12345u;
+        sm[i] = uint8_t(seed >> 16);
+    }
+    const asked_source<Px> asked{src};
+    const matrix placed[] = {matrix::create_scale(fixed16_16::from_raw(216269), fixed16_16::from_raw(176947)), matrix::create_scale(fixed16_16::from_raw(39322), fixed16_16::from_raw(45875)), matrix::create_rotate(33, spoint16(11, 8)) * matrix::create_scale(3, 3),
+                             matrix::create_scale(-2, 3) * matrix::create_translate(60, 5), matrix::create_translate(fixed16_16::from_raw(30000), fixed16_16::from_raw(1234))};
+    const spread_method spreads[] = {spread_method::pad, spread_method::repeat, spread_method::reflect};
+    for (const matrix& m : placed) {
+        for (const spread_method s : spreads) {
+            a.clear(a.bounds());
+            b.clear(b.bounds());
+            CHECK(draw::filled_rounded_rectangle(a, srect16(2, 3, 86, 66), texture(src, m, s, resample_mode::bilinear), 9) == gfx_result::success);
+            CHECK(draw::filled_rounded_rectangle(b, srect16(2, 3, 86, 66), texture(asked, m, s, resample_mode::bilinear), 9) == gfx_result::success);
+            CHECK(memcmp(am, bm, sizeof(am)) == 0);
+        }
+    }
+}
+}  // namespace
+// reading a picture's rows straight from memory gives what asking for its pixels does
+TEST(paint_bilinear_rows) {
+    bilinear_rows_match<rgb_pixel<16>>();
+    bilinear_rows_match<rgb_pixel<24>>();
+    bilinear_rows_match<gsc_pixel<8>>();
+}
+// a gradient straight down or across is drawn a row at a time, or one row over again,
+// however short: each pixel is still the gradient's
+TEST(paint_straight_gradients) {
+    static uint8_t mem[80 * 60 * 3];
+    bitmap<rgb_pixel<24>> b(size16(80, 60), mem);
+    static const gradient_stop<rgb_pixel<24>> stops[] = {{0, rgb_pixel<24>(250, 10, 90)}, {1, rgb_pixel<24>(5, 200, 30)}};
+    for (int k = 0; k < 40; ++k) {
+        const int n = 2 + k;
+        const bool down = (k & 1) != 0;
+        const linear_gradient g = down ? linear_gradient(spoint16(0, 10), spoint16(0, int16_t(10 + n)), stops) : linear_gradient(spoint16(12, 0), spoint16(int16_t(12 + n), 0), stops);
+        draw_cache cache(default_allocator());
+        for (draw_cache* c : {&cache, &draw_cache_none}) {
+            b.clear(b.bounds());
+            CHECK(draw::filled_rounded_rectangle(b, srect16(8, 6, 71, 55), g, 12, *c) == gfx_result::success);
+            bool same = true;
+            for (int y = 18; y < 44; ++y) {
+                for (int x = 8; x < 72; ++x) {
+                    rgb_pixel<24> want;
+                    (void)g.point(point16(uint16_t(x), uint16_t(y)), &want);
+                    if (b.point(point16(uint16_t(x), uint16_t(y))) != want) same = false;
+                }
+            }
+            CHECK(same);
+        }
+    }
+}

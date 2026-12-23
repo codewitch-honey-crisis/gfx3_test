@@ -41,11 +41,26 @@ inline constexpr bool is_draw_clip_v = is_draw_clip<T>::value;
 GFX_FORCE_INLINE const srect16* clip_rect(const no_clip&) { return nullptr; }
 GFX_FORCE_INLINE const srect16* clip_rect(const srect16& clip) { return &clip; }
 GFX_FORCE_INLINE const srect16* clip_rect(const srect16* clip) { return clip; }
-// the area a draw may touch: the destination's bounds, cropped by clip if given.
+// a target that can be partly unreachable (a surface hanging off its
+// target's edges) says which part is real
+template <typename T, typename = void>
+struct has_visible_bounds_impl { static constexpr bool value = false; };
+template <typename T>
+struct has_visible_bounds_impl<T, void_t<decltype(declval_helper<const T&>().visible_bounds())>> { static constexpr bool value = true; };
+template <typename T>
+rect16 reachable_bounds(const T& t) {
+    if constexpr (has_visible_bounds_impl<T>::value) {
+        return t.visible_bounds();
+    } else {
+        return t.bounds();
+    }
+}
+// the area a draw may touch: what can be reached of the destination, cropped by clip if given.
 // returns false when nothing is left.
 template <typename Destination>
 bool draw_clip(const Destination& dst, const srect16* clip, srect16* out) {
-    const rect16 b = dst.bounds();
+    const rect16 b = reachable_bounds(dst);
+    if (b.x1 > b.x2 || b.y1 > b.y2) return false;    // (a surface that's all off its target)
     if (b.x2 > 32767 || b.y2 > 32767) return false;  // coordinates are 16-bit signed in draw::
     srect16 c((int16_t)b.x1, (int16_t)b.y1, (int16_t)b.x2, (int16_t)b.y2);
     if (clip != nullptr) {
@@ -315,10 +330,23 @@ GFX_FORCE_INLINE gfx_result store_run_mem(Destination& dst, int x, int y, int wi
 
 // one alpha (1..254, or 255 for opaque) over the whole run: the fast_*
 // translucent fills and the rasterizer's interior runs
+template <typename P, typename Tag>
+struct mem_blender;  // (below)
+template <typename Destination>
+using mem_blender_t = mem_blender<typename Destination::pixel_type, typename blend_tag<Destination>::type>;
 template <typename Destination>
 gfx_result blend_run_impl(blend_rgb565, Destination& dst, int x, int y, int width, typename Destination::pixel_type px, uint8_t alpha) {
     if (alpha >= 255) return store_run_mem(dst, x, y, width, px);
     if (((uint32_t(alpha) + 4) >> 3) == 0) return gfx_result::success;  // under one 5-bit step
+    using blender = mem_blender_t<Destination>;
+    if constexpr (blender::available) {
+        const gfx_span s = dst.span(point16(uint16_t(x), uint16_t(y)));
+        if (s.data != nullptr && s.length >= size_t(width) * 2u && blender::ok(s.data)) {
+            blender b(px);
+            b.put_run(s.data, width, alpha);
+            return gfx_result::success;
+        }
+    }
     const uint32_t fl = uint32_t(px.logical_value()), a = alpha;
     return blend_run_mem(dst, x, y, width, px, [fl, a](uint32_t bg) { return blend_rgb565_px(fl, bg, a); });
 }
@@ -859,7 +887,37 @@ struct mem_blender<P, blend_rgb565> final : mem_blender_base<P, blend_rgb565> {
         }
         base::store(p, out);
     }
-    void put_run(uint8_t* p, int32_t n, uint32_t a) { mem_put_run(*this, p, n, a); }
+    // n pixels at one alpha. fg * a5 is the same for them all, so each is one multiply:
+    // (bg * (32 - a5) + fg * a5) / 32 is what put() works out. Two at a time, and a
+    // background that goes on is looked up rather than blended
+    void put_run(uint8_t* p, int32_t n, uint32_t a) {
+        uint32_t a5 = (a + 4) >> 3;
+        if (a5 > 31) a5 = 31;
+        if (a5 == 0 || n <= 0) return;
+        const uint32_t rest = 32u - a5, add = fg * a5;
+        const auto mix = [rest, add](uint32_t s) -> uint32_t {
+            const uint32_t v = ((spread(base::logical(I(s))) * rest + add) >> 5) & 0x07E0F81Fu;
+            return uint32_t(uint16_t(base::stored((v & 0xFFFFu) | (v >> 16))));
+        };
+        if ((uintptr_t(p) & 3u) != 0) {
+            base::store(p, I(mix(uint32_t(base::load(p)))));
+            p += 2;
+            --n;
+        }
+        if (n >= 2) {
+            alias_u32* w = (alias_u32*)(void*)p;
+            alias_u32* const e = w + n / 2;
+            do {
+                const uint32_t s = *w, l = mix(s & 0xFFFFu);
+                const uint32_t done = l | (s >> 16 == (s & 0xFFFFu) ? l : mix(s >> 16)) << 16;
+                *w++ = done;
+                for (; e - w >= 4 && w[0] == s && w[1] == s && w[2] == s && w[3] == s; w += 4) w[0] = w[1] = w[2] = w[3] = done;
+                while (w != e && *w == s) *w++ = done;
+            } while (w != e);
+            p = (uint8_t*)(void*)w;
+        }
+        if ((n & 1) != 0) base::store(p, I(mix(uint32_t(base::load(p)))));
+    }
 };
 template <typename P, typename Tag>
 struct mem_blender8 : mem_blender_base<P, Tag> {
@@ -899,8 +957,6 @@ struct mem_blender<P, blend_gray8> final : mem_blender8<P, blend_gray8> {
     explicit mem_blender(P px) : mem_blender8<P, blend_gray8>(uint32_t(px.logical_value())) {}
 };
 #endif
-template <typename Destination>
-using mem_blender_t = mem_blender<typename Destination::pixel_type, typename blend_tag<Destination>::type>;
 
 // blend_row_cov() for a whole picture of packed coverage (a glyph, an icon), h
 // rows of it stride bytes apart, uninverted: the destination's memory and the

@@ -25,7 +25,7 @@
 //           cache ("aa") and with one ("aa+cache"); the strip's are in sram
 //   gfx3  : gfx3 only: text wrapped, turned, resized and painted, arcs, polyline, an indexed target, a surface, gfx::math
 //
-// BENCH_NO_IMAGES leaves the image group out, and BENCH_IMAGES_ONLY everything
+// BENCH_NO_IMAGES leaves the image and dither groups out, and BENCH_IMAGES_ONLY everything
 // else: a Teensy 4.1 runs code from RAM, and all of it at once doesn't fit.
 #ifndef GFX_BENCH_CASES_HPP
 #define GFX_BENCH_CASES_HPP
@@ -1034,6 +1034,8 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         b4.fill(b4.bounds(), pal_t::pixel_type(uint8_t(0)));
         ctx.run("gfx3", "ega 4bpp filled ellipse 200x150", "", [&] { draw::fast_filled_ellipse(b4, srect16(60, 45, 259, 194), color<rgb_pixel<24>>::red); });
     }
+#endif  // BENCH_IMAGES_ONLY
+#ifndef BENCH_NO_IMAGES
     // dither: a 160x120 rgb888 picture (58 KB, from the heap) onto an indexed
     // bitmap over the same memory
     if (uint8_t* const photo_mem = static_cast<uint8_t*>(malloc(160 * 120 * 3))) {
@@ -1070,7 +1072,7 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         ctx.run("dither", "color rrect 200x150 ega bayer", "", [&] { draw::filled_rounded_rectangle(ega, r, dither(rgb_pixel<24>(200, 120, 40)), 24, scratch); });
         free(photo_mem);
     }
-#endif  // BENCH_IMAGES_ONLY
+#endif  // BENCH_NO_IMAGES
 #endif  // BENCH_SRAM_ONLY
     return true;
 }

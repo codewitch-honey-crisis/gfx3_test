@@ -26,6 +26,7 @@ scratch/                a small program for trying gfx3 by hand
 bench/                  gfx 2.x against gfx3 on the desktop (see bench/README.md)
 espmon_bench/           a whole screen (Espmon's), gfx 2.x against gfx3: desktop, Teensy 4.1 and ESP32 (see its README.md)
 embedded_bench/         the same bench on ESP32, ESP8266 and Teensy 4.1 boards (PlatformIO)
+bench_lvgl_cmp/         LVGL 9.6 against gfx3 on Teensy 4.1 and ESP32 boards (PlatformIO; see its README.md)
 ```
 
 ## Build and run
