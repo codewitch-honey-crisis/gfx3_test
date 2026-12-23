@@ -449,3 +449,32 @@ TEST(ellipse_covers_window) {
     printf("    windows inside an ellipse: %d of 6000\n", inside);
     CHECK(inside > 1000);
 }
+
+// an array of points goes where a path does, with no const_spath16() around it
+TEST(clip_to_and_transform_take_arrays) {
+    static static_bitmap<gsc_pixel<8>, 64, 64> a, b;
+    static const spoint16 star[] = {{32, 2}, {42, 60}, {4, 22}, {60, 22}, {22, 60}};
+    static const pointr starr[] = {{32, 2}, {42, 60}, {4, 22}, {60, 22}, {22, 60}};
+    const const_spath16 path(star);
+    const gsc_pixel<8> on(uint8_t(255));
+    const srect16 all(0, 0, 63, 63), part(10, 10, 40, 50);
+    const matrix m = matrix::create_rotate(20, spoint16(32, 32));
+    const auto same = [&] { return memcmp(a.cbuffer().cdata, b.cbuffer().cdata, a.cbuffer().length) == 0; };
+    const auto pair = [&](const auto& clip_a, const auto& clip_b) {
+        a.clear();
+        b.clear();
+        CHECK(draw::filled_rectangle(a, all, on, clip_a) == gfx_result::success);
+        CHECK(draw::filled_rectangle(b, all, on, clip_b) == gfx_result::success);
+        CHECK(a.point(point16(32, 30)) == on);
+        CHECK(same());
+    };
+    pair(clip_to(star), clip_to(path));
+    pair(clip_to(starr), clip_to(path));
+    pair(clip_to(star, fill_rule::non_zero, part), clip_to(path, fill_rule::non_zero, part));
+    pair(clip_to(transform(star, m)), clip_to(transform(path, m)));
+    pair(clip_to(transform(star, matrix::identity)), clip_to(path));
+    // and even-odd leaves the middle out
+    a.clear();
+    CHECK(draw::filled_rectangle(a, all, on, clip_to(star, fill_rule::even_odd)) == gfx_result::success);
+    CHECK(a.point(point16(32, 30)).value == 0);
+}

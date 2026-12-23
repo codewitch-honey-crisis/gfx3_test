@@ -1080,7 +1080,11 @@ template <>
 struct path_traits<coord_path> {
     static constexpr bool value = true;
 };
-// a path of points (which the draws take as a polygon or a polyline)
+template <typename T, size_t N>
+struct path_traits<pointx<T>[N]> {
+    static constexpr bool value = true;
+};
+// a path or an array of points (which the draws take as a polygon or a polyline)
 template <typename T>
 constexpr bool is_path_v = path_traits_v<T>;
 }  // namespace helpers

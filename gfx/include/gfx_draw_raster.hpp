@@ -2794,7 +2794,7 @@ helpers::enable_if_t<is_transform_v<Transform> && helpers::is_draw_clip_v<Clip>,
 ///   rounded_rectangle_edges); copied into the clip
 /// @param rule how the clip shape's overlapping areas are decided
 /// @return the clip, to pass as a draw's clip argument
-template <typename Shape>
+template <typename Shape, typename = helpers::enable_if_t<!helpers::is_path_v<Shape>>>
 shape_clip<Shape> clip_to(const Shape& shape, fill_rule rule = fill_rule::non_zero) {
     return shape_clip<Shape>{shape, rule, srect16(), false};
 }
@@ -2804,7 +2804,7 @@ shape_clip<Shape> clip_to(const Shape& shape, fill_rule rule = fill_rule::non_ze
 /// @param rule how the clip shape's overlapping areas are decided
 /// @param rect a clipping rectangle as well, in destination coordinates
 /// @return the clip, to pass as a draw's clip argument
-template <typename Shape>
+template <typename Shape, typename = helpers::enable_if_t<!helpers::is_path_v<Shape>>>
 shape_clip<Shape> clip_to(const Shape& shape, fill_rule rule, const srect16& rect) {
     return shape_clip<Shape>{shape, rule, rect, true};
 }

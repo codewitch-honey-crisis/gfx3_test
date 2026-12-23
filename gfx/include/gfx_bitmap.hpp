@@ -22,18 +22,6 @@
 
 namespace gfx {
 
-/// @brief How a bitmap is resized by the draw routines that resample.
-enum struct bitmap_resize {
-    /// @brief Cut off or pad, no scaling.
-    crop = 0,
-    /// @brief Nearest neighbor.
-    resize_fast = 1,
-    /// @brief Bilinear filtering.
-    resize_bilinear = 2,
-    /// @brief Bicubic filtering.
-    resize_bicubic = 3
-};
-
 template <typename PixelType, typename PaletteType, size_t RowAlignment>
 class bitmap;
 
