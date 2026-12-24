@@ -1,0 +1,470 @@
+/* The style of the whole site. The colors start from GFX's own: the logo's sky_blue and
+   red, and the midnight_blue of the first sample in the docs. Red is for errors. */
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+
+:root {
+  --midnight: #191970;
+  --sky: #87ceeb;
+
+  --page: #ffffff;
+  --surface: #f3f5fb;
+  --line: #d3d9ea;
+  --ink: #1c2140;
+  --muted: #565d80;
+  --link: #2a35b0;
+  --action: var(--midnight);
+  --action-hover: #2c2c96;
+  --on-action: #ffffff;
+  --error: #c01818;
+  --warning: #8a5200;
+
+  --code-keyword: #2a35b0;
+  --code-type: #086484;
+  --code-string: #0f6b48;
+  --code-number: #a81f64;
+  --code-meta: #7336a8;
+  --code-comment: #616889;
+
+  --sans: "IBM Plex Sans Variable", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+
+  color-scheme: light dark;
+  font-family: var(--sans);
+  font-size: 100%;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--page);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #10132b;
+    --surface: #191e3d;
+    --line: #343b66;
+    --ink: #e4e8f6;
+    --muted: #a3abcd;
+    --link: var(--sky);
+    --action: var(--sky);
+    --action-hover: #aadff5;
+    --on-action: #10132b;
+    --error: #ff8f8f;
+    --warning: #f2be6c;
+
+    --code-keyword: #a5b4ff;
+    --code-type: var(--sky);
+    --code-string: #8fdcb3;
+    --code-number: #ff9fc2;
+    --code-meta: #cdaaf5;
+    --code-comment: #949dc4;
+  }
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+/* ---- text ---- */
+h1, h2, h3, h4 {
+  line-height: 1.25;
+  font-weight: 650;
+  margin: 2.25rem 0 0.75rem;
+}
+h1 {
+  font-size: 2.1rem;
+  margin-top: 0;
+}
+h2 {
+  font-size: 1.5rem;
+}
+h3 {
+  font-size: 1.2rem;
+}
+h4 {
+  font-size: 1rem;
+}
+a {
+  color: var(--link);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+}
+.error {
+  color: var(--error);
+}
+.warnings {
+  color: var(--warning);
+}
+.detail {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* ---- the frame around every page ---- */
+.siteBar {
+  background: var(--midnight);
+  color: #ffffff;
+}
+.siteBar > div {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0.75rem 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 2rem;
+}
+.siteBar img {
+  display: block;
+  height: 2.25rem;
+  width: auto;
+}
+.siteBar nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+}
+.siteBar nav a {
+  color: #ffffff;
+  text-decoration: none;
+  padding: 0.25rem 0;
+  border-bottom: 2px solid transparent;
+}
+.siteBar nav a:hover {
+  border-bottom-color: #ffffff80;
+}
+.siteBar nav a[aria-current] {
+  border-bottom-color: var(--sky);
+}
+.siteBar :focus-visible {
+  outline-color: var(--sky);
+}
+main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.5rem 5rem;
+}
+main > p {
+  max-width: 44rem;
+}
+.toolList {
+  list-style: none;
+  padding: 0;
+  margin: 2rem 0;
+  border-top: 1px solid var(--line);
+  max-width: 44rem;
+}
+.toolList li {
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.toolList a {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+.toolList p {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+}
+
+/* ---- code, here and in the docs ---- */
+code, pre {
+  font-family: var(--mono);
+  font-size: 0.875rem;
+}
+:not(pre) > code {
+  background: var(--surface);
+  border-radius: 3px;
+  padding: 0.1em 0.3em;
+  overflow-wrap: break-word;
+}
+pre {
+  margin: 1rem 0;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  line-height: 1.55;
+  overflow: auto;
+  tab-size: 4;
+}
+.generated pre {
+  max-height: 32rem;
+  margin-top: 0;
+}
+.generated h3 {
+  font: 1rem var(--mono);
+  margin: 1.5rem 0 0.5rem;
+}
+.hljs-keyword, .hljs-literal, .hljs-attribute {
+  color: var(--code-keyword);
+}
+.hljs-type, .hljs-built_in, .hljs-title, .hljs-section, .hljs-attr {
+  color: var(--code-type);
+}
+.hljs-string {
+  color: var(--code-string);
+}
+.hljs-number, .hljs-symbol {
+  color: var(--code-number);
+}
+.hljs-meta, .hljs-meta .hljs-keyword {
+  color: var(--code-meta);
+}
+.hljs-meta .hljs-string {
+  color: var(--code-string);
+}
+.hljs-comment, .hljs-doctag {
+  color: var(--code-comment);
+}
+
+/* ---- the documentation ---- */
+.doc > :first-child {
+  margin-top: 0;
+}
+.doc h5 {
+  margin: 0 0 1rem;
+  font-size: 1rem;
+  color: var(--muted);
+}
+.doc > p, .doc > ul, .doc > ol, .doc > blockquote {
+  max-width: 46rem;
+}
+.doc h2 {
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.doc li {
+  margin: 0.2rem 0;
+}
+/* the pictures have a light background of their own, so it's the same in either theme */
+.doc img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.doc table {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 1rem 0;
+}
+.doc th, .doc td {
+  padding: 0.45rem 1.25rem 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.doc th {
+  border-bottom: 2px solid var(--muted);
+}
+.doc thead:not(:has(th:not(:empty))) {
+  display: none;
+}
+
+/* ---- the generators ---- */
+button {
+  font: 600 1rem var(--sans);
+  padding: 0.55rem 1.1rem;
+  border-radius: 6px;
+  border: 1px solid var(--action);
+  background: transparent;
+  color: var(--link);
+  cursor: pointer;
+}
+button:hover {
+  background: var(--surface);
+}
+button.primary {
+  background: var(--action);
+  color: var(--on-action);
+}
+button.primary:hover {
+  background: var(--action-hover);
+}
+.fileButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+input, select {
+  font: inherit;
+  accent-color: var(--action);
+}
+input[type=text], select {
+  color: var(--ink);
+  background: var(--page);
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  padding: 0.3rem 0.5rem;
+  max-width: 100%;
+}
+input[type=checkbox] {
+  width: 1.1rem;
+  height: 1.1rem;
+  vertical-align: middle;
+}
+input[type=file] {
+  max-width: 100%;
+}
+input[type=file]::file-selector-button {
+  font: 600 1rem var(--sans);
+  margin-right: 1rem;
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--action);
+  border-radius: 6px;
+  background: var(--page);
+  color: var(--link);
+  cursor: pointer;
+}
+.dropTarget {
+  border: 2px dashed var(--muted);
+  border-radius: 6px;
+  padding: 1.5rem;
+  background: var(--surface);
+}
+.dropTarget > p:first-child {
+  margin-top: 0;
+}
+.options {
+  border-collapse: collapse;
+}
+.options td {
+  padding: 0.3rem 1.5rem 0.3rem 0;
+}
+.options td:first-child {
+  color: var(--muted);
+}
+.details h3 {
+  margin-top: 1.5rem;
+}
+.details ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+}
+.details li > span:not(.detail) {
+  color: var(--ink);
+  font-weight: 550;
+}
+/* what was opened, as it looks. It's on white whatever the theme, since most files expect that */
+.picture {
+  width: fit-content;
+  max-width: 100%;
+  margin: 1.5rem 0;
+  padding: 1rem;
+  overflow: auto;
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.picture:empty {
+  display: none;
+}
+.picture > * {
+  display: block;
+}
+.picture img, .picture canvas {
+  max-width: 100%;
+  height: auto;
+}
+
+/* ---- choosing icons ---- */
+.filter {
+  display: block;
+  color: var(--muted);
+}
+.filter input {
+  display: block;
+  width: 100%;
+  margin: 0.25rem 0 0.75rem;
+}
+.iconGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  align-content: start;
+  gap: 0.5rem;
+  max-height: 26rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.iconBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.75rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  line-height: 1.3;
+  text-align: center;
+  cursor: pointer;
+}
+.iconBox:hover {
+  border-color: var(--muted);
+}
+.iconBox:has(:checked) {
+  background: var(--action);
+  color: var(--on-action);
+}
+.iconBox:has(:focus-visible) {
+  outline: 3px solid var(--link);
+  outline-offset: 1px;
+}
+.iconBox input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.iconBox svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+@media (max-width: 40rem) {
+  main {
+    padding: 1.5rem 1rem 3rem;
+  }
+  .siteBar > div {
+    padding: 0.75rem 1rem;
+  }
+  .siteBar nav {
+    gap: 0.25rem 1.1rem;
+    font-size: 0.95rem;
+  }
+  .dropTarget {
+    padding: 1rem;
+  }
+  .options td {
+    padding-right: 0.75rem;
+  }
+  .options input[type=text] {
+    width: 100%;
+  }
+}
