@@ -844,8 +844,8 @@ struct svg_image_decoder::run final {
             if (!take_if(',')) (void)take_if('/');
         }
         if (hsl) {
-            const int32_t s = c[1], l = c[2], chroma = (255 - math::abs(2 * l - 255)) * s / 255, sixth = int32_t(60) * 256, sector = hue / sixth, within = hue % (2 * sixth);
-            const int32_t x = chroma * (sixth - math::abs(within - sixth)) / sixth, m = l - chroma / 2;
+            const int32_t s = c[1], l = c[2], chroma = (255 - (math::abs)(2 * l - 255)) * s / 255, sixth = int32_t(60) * 256, sector = hue / sixth, within = hue % (2 * sixth);
+            const int32_t x = chroma * (sixth - (math::abs)(within - sixth)) / sixth, m = l - chroma / 2;
             const int32_t r = sector == 0 || sector == 5 ? chroma : sector == 1 || sector == 4 ? x : 0;
             const int32_t g = sector == 1 || sector == 2 ? chroma : sector == 0 || sector == 3 ? x : 0;
             const int32_t b = sector == 3 || sector == 4 ? chroma : sector == 2 || sector == 5 ? x : 0;
@@ -2218,7 +2218,7 @@ struct svg_image_decoder::run final {
         int32_t least = 0;
         for (const face* f = d.m_faces; f != nullptr; f = f->next) {
             if (s.family != 0 ? f->family != s.family : fallback) continue;
-            const int32_t off = math::abs(int32_t(f->weight) - int32_t(s.weight)) + (f->italic != s.italic ? 2000 : 0);
+            const int32_t off = (math::abs)(int32_t(f->weight) - int32_t(s.weight)) + (f->italic != s.italic ? 2000 : 0);
             if (best == nullptr || off < least) {
                 best = f;
                 least = off;
@@ -2230,7 +2230,7 @@ struct svg_image_decoder::run final {
     }
     // the size of a raster font's to measure by: the smallest that's no smaller, or its biggest
     static fixed24_8 size_of(const font& f, int32_t wanted) {
-        fixed24_8 best = fixed24_8::from_raw(math::clamp<int32_t>(wanted >> 8, 256, 1024 * 256));
+        fixed24_8 best = fixed24_8::from_raw(math::clamp<int32_t>(wanted >> 8, 256, 262144));
         for (size_t i = 0, n = f.sizes(); i < n; ++i) {
             const fixed24_8 one = f.size_at(i);
             const bool enough = one.raw >= wanted >> 8;

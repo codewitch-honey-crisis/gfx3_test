@@ -454,7 +454,9 @@ TEST(ellipse_covers_window) {
 TEST(clip_to_and_transform_take_arrays) {
     static static_bitmap<gsc_pixel<8>, 64, 64> a, b;
     static const spoint16 star[] = {{32, 2}, {42, 60}, {4, 22}, {60, 22}, {22, 60}};
+#ifndef GFX_NO_FLOATING_POINT
     static const pointr starr[] = {{32, 2}, {42, 60}, {4, 22}, {60, 22}, {22, 60}};
+#endif
     const const_spath16 path(star);
     const gsc_pixel<8> on(uint8_t(255));
     const srect16 all(0, 0, 63, 63), part(10, 10, 40, 50);
@@ -469,7 +471,9 @@ TEST(clip_to_and_transform_take_arrays) {
         CHECK(same());
     };
     pair(clip_to(star), clip_to(path));
+#ifndef GFX_NO_FLOATING_POINT
     pair(clip_to(starr), clip_to(path));
+#endif
     pair(clip_to(star, fill_rule::non_zero, part), clip_to(path, fill_rule::non_zero, part));
     pair(clip_to(transform(star, m)), clip_to(transform(path, m)));
     pair(clip_to(transform(star, matrix::identity)), clip_to(path));

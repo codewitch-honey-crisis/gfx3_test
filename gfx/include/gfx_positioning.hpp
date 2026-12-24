@@ -76,7 +76,7 @@ struct pos_traits<math::fixed<T, Frac>> {
     static_assert(T(-1) < T(0), "Fixed-point coordinates must be signed");
     using signed_type = math::fixed<T, Frac>;
     static constexpr T raw(signed_type v) { return v.raw; }
-    static constexpr size_t whole(signed_type v) { return size_t(v.round()); }
+    static constexpr size_t whole(signed_type v) { return size_t((v.round)()); }
     template <typename U>
     static constexpr U to(signed_type v) {
 #ifndef GFX_NO_FLOATING_POINT
@@ -85,7 +85,7 @@ struct pos_traits<math::fixed<T, Frac>> {
         } else
 #endif
             if constexpr (is_integer_like_v<U>) {
-            return U(v.round());
+            return U((v.round)());
         } else {
             return U(v);
         }

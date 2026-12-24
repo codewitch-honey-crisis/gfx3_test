@@ -1,0 +1,21 @@
+bench,lib,target,group,case,variant,ns_per_call,calls,ram,stack
+bench,gfx3,esp32s3@240MHz,screen,empty,,2682936.5,315,11888,2004
+bench,gfx3,esp32s3@240MHz,screen,full,,13499000.0,75,22677,2143
+bench,gfx3,esp32s3@240MHz,screen,full lines,,9876933.3,75,10936,1087
+bench,gfx3,esp32s3@240MHz,screen,scroll,,2971444.4,315,8050,2083
+bench,gfx3,esp32s3@240MHz,screen,scroll lines,,594666.7,1275,512,1103
+bench,gfx3,esp32s3@240MHz,graph,empty,,1041456.7,635,0,367
+bench,gfx3,esp32s3@240MHz,graph,full,,17721714.3,35,12088,1295
+bench,gfx3,esp32s3@240MHz,graph,full lines,,16686142.9,35,12088,1215
+bench,gfx3,esp32s3@240MHz,graph,scroll,,2186254.0,315,1024,1103
+bench,gfx3,esp32s3@240MHz,graph,scroll lines,,1070622.0,635,1024,1167
+bench,gfx3,esp32s3@240MHz,screen,empty,native,2674079.4,315,11888,2083
+bench,gfx3,esp32s3@240MHz,screen,full,native,13108000.0,75,22677,2083
+bench,gfx3,esp32s3@240MHz,screen,full lines,native,9562466.7,75,10936,1295
+bench,gfx3,esp32s3@240MHz,screen,scroll,native,2879650.8,315,8050,2083
+bench,gfx3,esp32s3@240MHz,screen,scroll lines,native,589007.8,1275,512,1103
+bench,gfx3,esp32s3@240MHz,graph,empty,native,1041503.9,635,0,447
+bench,gfx3,esp32s3@240MHz,graph,full,native,17193428.6,35,12088,1087
+bench,gfx3,esp32s3@240MHz,graph,full lines,native,16109857.1,35,12088,1295
+bench,gfx3,esp32s3@240MHz,graph,scroll,native,2197460.3,315,1024,1247
+bench,gfx3,esp32s3@240MHz,graph,scroll lines,native,1081063.0,635,1024,1103

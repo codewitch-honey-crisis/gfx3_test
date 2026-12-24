@@ -1,0 +1,152 @@
+diff --git a/gfx/include/gfx_math.hpp b/gfx/include/gfx_math.hpp
+index 4778826..43900d8 100644
+--- a/gfx/include/gfx_math.hpp
++++ b/gfx/include/gfx_math.hpp
+@@ -72,7 +72,7 @@ constexpr T clamp(T v, T lo, T hi) { return v < lo ? lo : (hi < v ? hi : v); }
+ /// @param v the value
+ /// @return the absolute value
+ template <typename T>
+-constexpr T abs(T v) {
++constexpr T (abs)(T v) {
+     if constexpr (helpers::is_signed_v<T>) {
+         return v < T(0) ? T(-v) : v;
+     } else {
+@@ -126,7 +126,7 @@ template <typename T>
+ constexpr T round_div(T n, T d) {
+     if constexpr (helpers::is_signed_v<T>) {
+         const bool neg = (n < T(0)) != (d < T(0));
+-        const T an = abs(n), ad = abs(d);
++        const T an = (abs)(n), ad = (abs)(d);
+         const T q = trunc_div(T(an + ad / 2), ad);
+         return neg ? T(-q) : q;
+     } else {
+@@ -595,7 +595,7 @@ struct fixed final {
+     constexpr T ceil() const { return fx_ceil<Frac>(raw); }
+     /// @brief The nearest integer, halves up.
+     /// @return the nearest integer, halves up
+-    constexpr T round() const { return fx_round<Frac>(raw); }
++    constexpr T (round)() const { return fx_round<Frac>(raw); }
+     /// @brief The fractional part, as a fixed value in [0, 1).
+     /// @return the fractional part, as a fixed value in [0, 1)
+     constexpr fixed frac() const { return from_raw(fx_frac<Frac>(raw)); }
+diff --git a/gfx/include/gfx_matrix.hpp b/gfx/include/gfx_matrix.hpp
+index 2b0649c..4f8262c 100644
+--- a/gfx/include/gfx_matrix.hpp
++++ b/gfx/include/gfx_matrix.hpp
+@@ -170,7 +170,7 @@ struct matrix final {
+     void map_point(spoint16 src, spoint16* out_dst) const {
+         fixed16_16 x, y;
+         map(fixed16_16(src.x), fixed16_16(src.y), &x, &y);
+-        *out_dst = spoint16(int16_t(x.round()), int16_t(y.round()));
++        *out_dst = spoint16(int16_t((x.round)()), int16_t((y.round)()));
+     }
+     /// @brief Maps size points from src to out_dst (which may be src).
+     /// @param src the source
+diff --git a/gfx/include/gfx_positioning.hpp b/gfx/include/gfx_positioning.hpp
+index baceb3f..62c3f0a 100644
+--- a/gfx/include/gfx_positioning.hpp
++++ b/gfx/include/gfx_positioning.hpp
+@@ -76,7 +76,7 @@ struct pos_traits<math::fixed<T, Frac>> {
+     static_assert(T(-1) < T(0), "Fixed-point coordinates must be signed");
+     using signed_type = math::fixed<T, Frac>;
+     static constexpr T raw(signed_type v) { return v.raw; }
+-    static constexpr size_t whole(signed_type v) { return size_t(v.round()); }
++    static constexpr size_t whole(signed_type v) { return size_t((v.round)()); }
+     template <typename U>
+     static constexpr U to(signed_type v) {
+ #ifndef GFX_NO_FLOATING_POINT
+@@ -85,7 +85,7 @@ struct pos_traits<math::fixed<T, Frac>> {
+         } else
+ #endif
+             if constexpr (is_integer_like_v<U>) {
+-            return U(v.round());
++            return U((v.round)());
+         } else {
+             return U(v);
+         }
+diff --git a/gfx/source/gfx_svg_image.cpp b/gfx/source/gfx_svg_image.cpp
+index e7834f9..d1df392 100644
+--- a/gfx/source/gfx_svg_image.cpp
++++ b/gfx/source/gfx_svg_image.cpp
+@@ -844,8 +844,8 @@ struct svg_image_decoder::run final {
+             if (!take_if(',')) (void)take_if('/');
+         }
+         if (hsl) {
+-            const int32_t s = c[1], l = c[2], chroma = (255 - math::abs(2 * l - 255)) * s / 255, sixth = int32_t(60) * 256, sector = hue / sixth, within = hue % (2 * sixth);
+-            const int32_t x = chroma * (sixth - math::abs(within - sixth)) / sixth, m = l - chroma / 2;
++            const int32_t s = c[1], l = c[2], chroma = (255 - (math::abs)(2 * l - 255)) * s / 255, sixth = int32_t(60) * 256, sector = hue / sixth, within = hue % (2 * sixth);
++            const int32_t x = chroma * (sixth - (math::abs)(within - sixth)) / sixth, m = l - chroma / 2;
+             const int32_t r = sector == 0 || sector == 5 ? chroma : sector == 1 || sector == 4 ? x : 0;
+             const int32_t g = sector == 1 || sector == 2 ? chroma : sector == 0 || sector == 3 ? x : 0;
+             const int32_t b = sector == 3 || sector == 4 ? chroma : sector == 2 || sector == 5 ? x : 0;
+@@ -2218,7 +2218,7 @@ struct svg_image_decoder::run final {
+         int32_t least = 0;
+         for (const face* f = d.m_faces; f != nullptr; f = f->next) {
+             if (s.family != 0 ? f->family != s.family : fallback) continue;
+-            const int32_t off = math::abs(int32_t(f->weight) - int32_t(s.weight)) + (f->italic != s.italic ? 2000 : 0);
++            const int32_t off = (math::abs)(int32_t(f->weight) - int32_t(s.weight)) + (f->italic != s.italic ? 2000 : 0);
+             if (best == nullptr || off < least) {
+                 best = f;
+                 least = off;
+@@ -2230,7 +2230,7 @@ struct svg_image_decoder::run final {
+     }
+     // the size of a raster font's to measure by: the smallest that's no smaller, or its biggest
+     static fixed24_8 size_of(const font& f, int32_t wanted) {
+-        fixed24_8 best = fixed24_8::from_raw(math::clamp<int32_t>(wanted >> 8, 256, 1024 * 256));
++        fixed24_8 best = fixed24_8::from_raw(math::clamp<int32_t>(wanted >> 8, 256, 262144));
+         for (size_t i = 0, n = f.sizes(); i < n; ++i) {
+             const fixed24_8 one = f.size_at(i);
+             const bool enough = one.raw >= wanted >> 8;
+diff --git a/gfx/source/gfx_svg_raster_fonts.cpp b/gfx/source/gfx_svg_raster_fonts.cpp
+index b3fe3c6..f0efa70 100644
+--- a/gfx/source/gfx_svg_raster_fonts.cpp
++++ b/gfx/source/gfx_svg_raster_fonts.cpp
+@@ -41,11 +41,11 @@ class glyph_mask final : public vector_mask {
+         const int64_t down = int64_t(math::isqrt(uint64_t(c * c + d * d)));
+         const int64_t tall = (down * m_glyph.size + 32768) >> 16;
+         if (tall < 64) return gfx_result::success;  // (a quarter of a pixel)
+-        int32_t size = int32_t(tall < 256 ? 256 : tall > 256 * 256 ? 256 * 256 : tall);
++        int32_t size = int32_t(tall < 256 ? 256 : tall > 65536 ? 65536 : tall);
+         // one of its own, if that's as good as the same
+         for (size_t i = 0, n = f.sizes(); i < n; ++i) {
+             const int32_t one = f.size_at(i).raw;
+-            if (math::abs(one - size) * 32 <= one) {
++            if ((math::abs)(one - size) * 32 <= one) {
+                 size = one;
+                 break;
+             }
+@@ -70,8 +70,8 @@ class glyph_mask final : public vector_mask {
+         const int32_t ox = g.offset.x, oy = g.offset.y, w = m_size.width, h = m_size.height;
+         const int32_t e = int32_t(int64_t(a) * ox + int64_t(cc) * oy) + pen(xform.a.raw, xform.c.raw, xform.e.raw), ff = int32_t(int64_t(b) * ox + int64_t(dd) * oy) + pen(xform.b.raw, xform.d.raw, xform.f.raw);
+         const int32_t most = w > h ? w : h, slack = 24576 / most;
+-        const bool upright = math::abs(b) <= slack && math::abs(cc) <= slack;
+-        m_still = upright && math::abs(a - 65536) <= 2048 && math::abs(dd - 65536) <= 2048;
++        const bool upright = (math::abs)(b) <= slack && (math::abs)(cc) <= slack;
++        m_still = upright && (math::abs)(a - 65536) <= 2048 && (math::abs)(dd - 65536) <= 2048;
+         if (m_still) {
+             // the pen on a whole pixel, as draw::text() has it
+             m_x = ((pen(xform.a.raw, xform.c.raw, xform.e.raw) + 32768) >> 16) + ox;
+diff --git a/tests/src/test_draw_raster.cpp b/tests/src/test_draw_raster.cpp
+index 842efd6..e097f9b 100644
+--- a/tests/src/test_draw_raster.cpp
++++ b/tests/src/test_draw_raster.cpp
+@@ -454,7 +454,9 @@ TEST(ellipse_covers_window) {
+ TEST(clip_to_and_transform_take_arrays) {
+     static static_bitmap<gsc_pixel<8>, 64, 64> a, b;
+     static const spoint16 star[] = {{32, 2}, {42, 60}, {4, 22}, {60, 22}, {22, 60}};
++#ifndef GFX_NO_FLOATING_POINT
+     static const pointr starr[] = {{32, 2}, {42, 60}, {4, 22}, {60, 22}, {22, 60}};
++#endif
+     const const_spath16 path(star);
+     const gsc_pixel<8> on(uint8_t(255));
+     const srect16 all(0, 0, 63, 63), part(10, 10, 40, 50);
+@@ -469,7 +471,9 @@ TEST(clip_to_and_transform_take_arrays) {
+         CHECK(same());
+     };
+     pair(clip_to(star), clip_to(path));
++#ifndef GFX_NO_FLOATING_POINT
+     pair(clip_to(starr), clip_to(path));
++#endif
+     pair(clip_to(star, fill_rule::non_zero, part), clip_to(path, fill_rule::non_zero, part));
+     pair(clip_to(transform(star, m)), clip_to(transform(path, m)));
+     pair(clip_to(transform(star, matrix::identity)), clip_to(path));

@@ -1,21 +1,21 @@
 bench,lib,target,group,case,variant,ns_per_call,calls,ram,stack
-bench,gfx3,esp32@240MHz-psram,screen,empty,,10999133.3,75,11888,2035
-bench,gfx3,esp32@240MHz-psram,screen,full,,26193285.7,35,22677,2095
-bench,gfx3,esp32@240MHz-psram,screen,full lines,,18610571.4,35,10936,1167
-bench,gfx3,esp32@240MHz-psram,screen,scroll,,6196516.1,155,8050,2035
-bench,gfx3,esp32@240MHz-psram,screen,scroll lines,,747694.1,1275,512,1103
-bench,gfx3,esp32@240MHz-psram,graph,empty,,16998428.6,35,0,447
-bench,gfx3,esp32@240MHz-psram,graph,full,,43992333.3,15,12088,1167
-bench,gfx3,esp32@240MHz-psram,graph,full lines,,36920000.0,15,12088,1327
-bench,gfx3,esp32@240MHz-psram,graph,scroll,,8755533.3,75,1024,1295
-bench,gfx3,esp32@240MHz-psram,graph,scroll lines,,1572094.5,507,1024,1103
-bench,gfx3,esp32@240MHz-psram,screen,empty,native,10985933.3,75,11888,2035
-bench,gfx3,esp32@240MHz-psram,screen,full,native,25998428.6,35,22677,2127
-bench,gfx3,esp32@240MHz-psram,screen,full lines,native,18427428.6,35,10936,1327
-bench,gfx3,esp32@240MHz-psram,screen,scroll,native,6297967.7,155,8050,2095
-bench,gfx3,esp32@240MHz-psram,screen,scroll lines,native,925440.9,635,512,1024
-bench,gfx3,esp32@240MHz-psram,graph,empty,native,16990714.3,35,0,447
-bench,gfx3,esp32@240MHz-psram,graph,full,native,43844666.7,15,12088,1167
-bench,gfx3,esp32@240MHz-psram,graph,full lines,native,36575000.0,15,12088,1215
-bench,gfx3,esp32@240MHz-psram,graph,scroll,native,9098400.0,75,1024,1375
-bench,gfx3,esp32@240MHz-psram,graph,scroll lines,native,1733650.8,315,1024,1103
+bench,gfx3,esp32@240MHz-psram,screen,empty,,11081066.7,75,11888,2035
+bench,gfx3,esp32@240MHz-psram,screen,full,,26087857.1,35,22677,2035
+bench,gfx3,esp32@240MHz-psram,screen,full lines,,18566428.6,35,10936,1295
+bench,gfx3,esp32@240MHz-psram,screen,scroll,,5997419.4,155,8050,2095
+bench,gfx3,esp32@240MHz-psram,screen,scroll lines,,724607.8,1275,512,1103
+bench,gfx3,esp32@240MHz-psram,graph,empty,,16992571.4,35,0,447
+bench,gfx3,esp32@240MHz-psram,graph,full,,43883000.0,15,12088,1135
+bench,gfx3,esp32@240MHz-psram,graph,full lines,,36894333.3,15,12088,1215
+bench,gfx3,esp32@240MHz-psram,graph,scroll,,8701866.7,75,1024,1103
+bench,gfx3,esp32@240MHz-psram,graph,scroll lines,,1549102.4,507,1024,1103
+bench,gfx3,esp32@240MHz-psram,screen,empty,native,10885800.0,75,11888,2035
+bench,gfx3,esp32@240MHz-psram,screen,full,native,26139000.0,35,22677,2095
+bench,gfx3,esp32@240MHz-psram,screen,full lines,native,18569571.4,35,10936,1295
+bench,gfx3,esp32@240MHz-psram,screen,scroll,native,6201612.9,155,8050,2255
+bench,gfx3,esp32@240MHz-psram,screen,scroll lines,native,801834.6,635,512,1024
+bench,gfx3,esp32@240MHz-psram,graph,empty,native,16982428.6,35,0,447
+bench,gfx3,esp32@240MHz-psram,graph,full,native,43945333.3,15,12088,1327
+bench,gfx3,esp32@240MHz-psram,graph,full lines,native,36713666.7,15,12088,1247
+bench,gfx3,esp32@240MHz-psram,graph,scroll,native,8908466.7,75,1024,1231
+bench,gfx3,esp32@240MHz-psram,graph,scroll lines,native,1605444.4,315,1024,1119

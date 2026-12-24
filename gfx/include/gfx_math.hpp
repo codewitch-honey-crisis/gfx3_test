@@ -72,7 +72,7 @@ constexpr T clamp(T v, T lo, T hi) { return v < lo ? lo : (hi < v ? hi : v); }
 /// @param v the value
 /// @return the absolute value
 template <typename T>
-constexpr T abs(T v) {
+constexpr T (abs)(T v) {
     if constexpr (helpers::is_signed_v<T>) {
         return v < T(0) ? T(-v) : v;
     } else {
@@ -126,7 +126,7 @@ template <typename T>
 constexpr T round_div(T n, T d) {
     if constexpr (helpers::is_signed_v<T>) {
         const bool neg = (n < T(0)) != (d < T(0));
-        const T an = abs(n), ad = abs(d);
+        const T an = (abs)(n), ad = (abs)(d);
         const T q = trunc_div(T(an + ad / 2), ad);
         return neg ? T(-q) : q;
     } else {
@@ -595,7 +595,7 @@ struct fixed final {
     constexpr T ceil() const { return fx_ceil<Frac>(raw); }
     /// @brief The nearest integer, halves up.
     /// @return the nearest integer, halves up
-    constexpr T round() const { return fx_round<Frac>(raw); }
+    constexpr T (round)() const { return fx_round<Frac>(raw); }
     /// @brief The fractional part, as a fixed value in [0, 1).
     /// @return the fractional part, as a fixed value in [0, 1)
     constexpr fixed frac() const { return from_raw(fx_frac<Frac>(raw)); }

@@ -170,7 +170,7 @@ struct matrix final {
     void map_point(spoint16 src, spoint16* out_dst) const {
         fixed16_16 x, y;
         map(fixed16_16(src.x), fixed16_16(src.y), &x, &y);
-        *out_dst = spoint16(int16_t(x.round()), int16_t(y.round()));
+        *out_dst = spoint16(int16_t((x.round)()), int16_t((y.round)()));
     }
     /// @brief Maps size points from src to out_dst (which may be src).
     /// @param src the source

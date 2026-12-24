@@ -41,11 +41,11 @@ class glyph_mask final : public vector_mask {
         const int64_t down = int64_t(math::isqrt(uint64_t(c * c + d * d)));
         const int64_t tall = (down * m_glyph.size + 32768) >> 16;
         if (tall < 64) return gfx_result::success;  // (a quarter of a pixel)
-        int32_t size = int32_t(tall < 256 ? 256 : tall > 256 * 256 ? 256 * 256 : tall);
+        int32_t size = int32_t(tall < 256 ? 256 : tall > 65536 ? 65536 : tall);
         // one of its own, if that's as good as the same
         for (size_t i = 0, n = f.sizes(); i < n; ++i) {
             const int32_t one = f.size_at(i).raw;
-            if (math::abs(one - size) * 32 <= one) {
+            if ((math::abs)(one - size) * 32 <= one) {
                 size = one;
                 break;
             }
@@ -70,8 +70,8 @@ class glyph_mask final : public vector_mask {
         const int32_t ox = g.offset.x, oy = g.offset.y, w = m_size.width, h = m_size.height;
         const int32_t e = int32_t(int64_t(a) * ox + int64_t(cc) * oy) + pen(xform.a.raw, xform.c.raw, xform.e.raw), ff = int32_t(int64_t(b) * ox + int64_t(dd) * oy) + pen(xform.b.raw, xform.d.raw, xform.f.raw);
         const int32_t most = w > h ? w : h, slack = 24576 / most;
-        const bool upright = math::abs(b) <= slack && math::abs(cc) <= slack;
-        m_still = upright && math::abs(a - 65536) <= 2048 && math::abs(dd - 65536) <= 2048;
+        const bool upright = (math::abs)(b) <= slack && (math::abs)(cc) <= slack;
+        m_still = upright && (math::abs)(a - 65536) <= 2048 && (math::abs)(dd - 65536) <= 2048;
         if (m_still) {
             // the pen on a whole pixel, as draw::text() has it
             m_x = ((pen(xform.a.raw, xform.c.raw, xform.e.raw) + 32768) >> 16) + ox;
