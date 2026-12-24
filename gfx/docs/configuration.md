@@ -45,7 +45,7 @@ These trade speed for flash. AVR has the first three on already.
 | `GFX_PAINT_SMALL` | Smaller gradients and textures. Texture filtering comes out very slightly different. |
 | `GFX_NO_THIN_LINES` | Leaves out the shortcut for thin lines. |
 | `GFX_NO_SQUEEZE` | Leaves out the shortcut for the straight sides of rectangles. |
-| `GFX_NO_MIRROR` | Leaves out the shortcut for small round shapes, which draws them by quarters. About 2 KB, and half a KB more for each combination of destination and color type. |
+| `GFX_NO_MIRROR` | Leaves out the shortcut for small round shapes, which draws them by quarters. About 4 KB, and 1 KB or so more for each destination pixel type. |
 
 **Platform**
 

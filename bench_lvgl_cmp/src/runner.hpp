@@ -8,6 +8,9 @@
 //            of the shape outside it: what a small update costs
 //   middle : the same, with the window well inside the card
 //            (shapes that miss the window are left out of these two)
+//   scroll : a frame of a moving list, over a 320x240 screen in 5 strips. The time of the
+//            drawing alone: what sends it to the display isn't in it
+//   scroll-screen : the same into a whole 320x240 bitmap
 //   screen : the same shapes into a whole 320x240 bitmap, where there's memory for one
 #ifndef BENCH_LVGL_RUNNER_HPP
 #define BENCH_LVGL_RUNNER_HPP
@@ -44,7 +47,7 @@ void run_all(void* strip, void* screen, const char* target, NowNs now_ns, int64_
     reps[0].begin("LVGL 9.6 and gfx3, rgb565");
     const ram_kept caches([] { gfx3_release(); });
 
-    const auto group = [&](const char* name, const auto& cases, const window* windows, int count, size_t bytes) {
+    const auto group = [&](const char* name, const auto& cases, const window* windows, int count, size_t bytes, int scroll = 0) {
         for (const draw_case& c : cases) {
             if (count == 1) {
                 // is any of it in the window?
@@ -63,7 +66,9 @@ void run_all(void* strip, void* screen, const char* target, NowNs now_ns, int64_
                 clear(windows[0].pixels, bytes);
                 // (a single window is set up once, as for all the draws of a screen)
                 if (count == 1) s.window(windows[0]);
+                int at = 0;
                 ctx.run(name, c.name, "", [&] {
+                    if (scroll != 0) g_scroll = at = (at + 5) % scroll;
                     if (count == 1) {
                         s.draw(c);
                     } else {
@@ -73,6 +78,7 @@ void run_all(void* strip, void* screen, const char* target, NowNs now_ns, int64_
                         }
                     }
                 });
+                g_scroll = scroll != 0 ? 77 : 0;
                 for (int w = 0; w < count; ++w) {
                     clear(windows[w].pixels, bytes);
                     s.window(windows[w]);
@@ -91,9 +97,13 @@ void run_all(void* strip, void* screen, const char* target, NowNs now_ns, int64_
     const window corner = {at, 48, 32, 48, 48}, middle = {at, 96, 64, 48, 48};
     group("corner", k_big, &corner, 1, 48 * 48 * 2);
     group("middle", k_big, &middle, 1, 48 * 48 * 2);
+    // (as far as the shorter list goes)
+    const int far = k_rows * k_list_row - 240;
+    group("scroll", k_scroll, rows, 5, k_strip_bytes, far);
     if (screen != nullptr) {
         const window full = {static_cast<uint8_t*>(screen), 0, 0, 320, 240};
         group("screen", k_big, &full, 1, k_screen_bytes);
+        group("scroll-screen", k_scroll, &full, 1, k_screen_bytes, far);
     }
 }
 }  // namespace cmp

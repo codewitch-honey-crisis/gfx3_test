@@ -27,8 +27,13 @@ Not in 2.0, but wanted later: a text box, and an on-screen keyboard. Nothing bel
 - **The application owns every object**: controls, inputs, animations, layouts, buffers. uix links them together.
 - **One thread.** An interrupt may only store data, or call `flush_complete()`.
 - C++17, and gfx `^3.0.0`.
+- **Where it isn't clear what to do, do what LVGL does.**
 
 ## Decided
+
+### Results and names
+
+`uix_result` is `gfx_result`, under another name. gfx's position types (`srect16` and the rest) and its text encoders have names in `uix` too, as in 1.x, and they're the same types.
 
 ### There's no screen
 
@@ -139,16 +144,20 @@ disp.start(slide);
 ## Questions that are open
 
 - Names: everything in the sketches above.
-- Whether uix has a result type of its own, as 1.x has, or uses `gfx_result`.
 - What else a panel does itself: borders, scroll bars, a layer on top for popups.
-- Whether 1.x should get fixes for what turned up in it (below).
 
-## Found in uix 1.21.10
+## Lessons from uix 1.21.10
 
-- Areas invalidated while a frame is drawn, or in `on_after_paint`, are lost.
-- The touch callback is told that it has room for 20 points. The array holds 5.
-- `display` doesn't pass on the wait callback's state.
-- `library.properties` has `htcw_gfx=(...)` in `depends`, with an `=` that shouldn't be there.
+These are fixed in 1.x, and 2 has to get them right from the start. Its tests should take them over: see `regression/` in the 1.x fixes.
+
+- Areas invalidated while a frame is drawn, or in `on_after_paint`, were lost, or the list was changed while it was being walked. A control that sets its own properties in `on_before_paint` mustn't make frames go on for ever, though.
+- DMA with a wait callback stopped after the first transfer. Every way of finishing a transfer needs tests: at once, by an interrupt, and by waiting.
+- Changing the active screen in mid transfer drew in the buffer that was being sent.
+- Aligned updates lost a line when the dirty area ended just past a boundary (monochrome panels).
+- The touch callback was told that it had room for 20 points, and there was room for 5.
+- The control being touched was kept as a place in a list that could move.
+- Text wasn't placed again after a resize.
+- Members that constructors left out: the same `in_garbage()` trick finds them.
 
 ## Before it can be published
 

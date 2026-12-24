@@ -53,6 +53,8 @@ view* g_view;
 target& screen() { return g_view->screen; }
 
 const raster_font* g_font;
+const vector_font* g_outlines;  // the same size of text, from outlines
+window g_window;
 
 constexpr rgb_pixel<24> rgb24(uint32_t c) { return rgb_pixel<24>(uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c)); }
 px_t rgb(uint32_t c) {
@@ -104,8 +106,8 @@ void vertical(mode m, const box& b, int radius) {
     const gradient_stop<rgb_pixel<24>> stops[] = {{0, rgb24(k_light)}, {1, rgb24(k_dark)}};
     rounded(m, b, radius, linear_gradient(spoint16(0, b.y1), spoint16(0, int16_t(b.y2 + 1)), stops));
 }
-void text(mode m, const char* s, int x, int y, int w, int h, uint32_t color) {
-    const text_info info(s, *g_font, 16);
+void text(mode m, const char* s, int x, int y, int w, int h, uint32_t color, bool vector = false) {
+    const text_info info = vector ? text_info(s, *g_outlines, g_outlines->em_size(15)) : text_info(s, *g_font, 16);
     default_text_layout layout(text_justify::top_left, text_wrap::none);
     const srect16 r(int16_t(x), int16_t(y), int16_t(x + w - 1), int16_t(y + h - 1));
     if (m == mode::cached) {
@@ -127,8 +129,16 @@ void gfx3_begin() {
     (void)decoder.initialize();
     static const raster_font font(decoder);
     g_font = &font;
+    static const_buffer_stream file(test_fonts::poppins_ttf, sizeof(test_fonts::poppins_ttf));
+    static ttf_font_decoder outlines(file, 0, heap());
+    (void)outlines.initialize();
+    static const vector_font shapes(outlines);
+    g_outlines = &shapes;
 }
-void gfx3_window(const window& w) { g_view = new (static_cast<void*>(g_view_mem)) view(w); }
+void gfx3_window(const window& w) {
+    g_window = w;
+    g_view = new (static_cast<void*>(g_view_mem)) view(w);
+}
 size_t gfx3_live() { return heap().live(); }
 size_t gfx3_peak() { return heap().peak(); }
 void gfx3_reset_peak() { heap().reset_stats(); }
@@ -195,6 +205,7 @@ void gfx3_image_turned(mode m) {
 }
 void gfx3_label(mode m) { text(m, k_label, 110, 112, 200, 16, k_ink); }
 void gfx3_label4(mode m) { gfx3_label(m); }  // (against LVGL's usual font: gfx3's is the same)
+void gfx3_label_vector(mode m) { text(m, k_label, 110, 112, 200, 24, k_ink, true); }
 void gfx3_button(mode m) {
     box_shadow(m, k_button, 8, like_lvgl(12, 3));
     vertical(m, k_button, 8);
@@ -223,6 +234,42 @@ void gfx3_big_image(mode m) {
     else (void)draw::copy(screen(), spoint16(0, 0), sprite(), copy_mode::blend, fit, resample_mode::bilinear);
 }
 void gfx3_big_text(mode m) { text(m, k_lines, k_text_x, k_text_y, 240, 96, k_ink); }
+void gfx3_big_text_vector(mode m) { text(m, k_lines, k_text_x, k_text_y, 240, 150, k_ink, true); }
+namespace {
+// (a line of the vector font is taller: up a little, for its letters to be where the others are)
+void row_text(mode m, bool vector, const char* s, int x, int y, int w, uint32_t color) { text(m, s, x, vector ? y - 4 : y, w, vector ? 24 : 16, color, vector); }
+void list(mode m, bool vector) {
+    (void)draw::fast_filled_rectangle(screen(), srect16(0, 0, 319, 239), rgb(k_white));
+    each_row(k_list_row, g_window, [&](int i, int y) {
+        const list_row& r = row_at(i);
+        row_text(m, vector, r.title, 12, y + 7, 130, k_dark);
+        row_text(m, vector, r.detail, 146, y + 7, 170, k_ink);
+        (void)draw::fast_filled_rectangle(screen(), srect16(12, int16_t(y + k_list_row - 1), 307, int16_t(y + k_list_row - 1)), rgb(k_rule));
+    });
+}
+void cards(mode m, bool vector) {
+    (void)draw::fast_filled_rectangle(screen(), srect16(0, 0, 319, 239), rgb(k_page));
+    const bitmap<argb_pixel<32>> icon(size16(64, 40), reinterpret_cast<uint8_t*>(g_alpha));
+    each_row(k_card_row, g_window, [&](int i, int y) {
+        const list_row& r = row_at(i);
+        const box card = {8, int16_t(y + 4), 311, int16_t(y + 59)};
+        rounded(m, card, 8, rgb(k_white));
+        outline(m, card, 8, 1, k_rule);
+        (void)draw::copy(screen(), spoint16(16, int16_t(y + 12)), icon);
+        row_text(m, vector, r.title, 88, y + 14, 160, k_dark);
+        row_text(m, vector, r.detail, 88, y + 34, 160, k_ink);
+        rounded(m, box{260, int16_t(y + 21), 299, int16_t(y + 42)}, 11, rgb(r.on ? k_ink : k_gray));
+        const int16_t knob = int16_t(r.on ? 280 : 262);
+        const srect16 k(knob, int16_t(y + 23), int16_t(knob + 17), int16_t(y + 40));
+        if (m == mode::cached) (void)draw::filled_ellipse(screen(), k, rgb(k_white), cache());
+        else (void)draw::filled_ellipse(screen(), k, rgb(k_white));
+    });
+}
+}  // namespace
+void gfx3_scroll_list(mode m) { list(m, false); }
+void gfx3_scroll_list_vector(mode m) { list(m, true); }
+void gfx3_scroll_cards(mode m) { cards(m, false); }
+void gfx3_scroll_cards_vector(mode m) { cards(m, true); }
 void gfx3_big_card(mode m) {
     box_shadow(m, k_card, 16, like_lvgl(24, 6));
     rounded(m, k_card, 16, rgb(k_white));

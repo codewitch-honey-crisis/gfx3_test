@@ -23,7 +23,12 @@ To count instructions as Cortex-M7 code with no board: `qemu.sh` (what `cortex_m
 | strip | small shapes, whole, in a 320x48 strip (30 KB) of internal RAM |
 | strips | big shapes over a 320x240 screen in 5 such strips: a full redraw with no PSRAM |
 | corner, middle | the same shapes through one 48x48 window (4.6 KB), most of the shape outside it |
-| screen | the same into a whole 320x240 bitmap: PSRAM on an ESP32, RAM2 on a Teensy. Left out if there's no room |
+| scroll | a frame of a moving list, 5 pixels further each time, over the screen in 5 strips |
+| scroll-screen | the same into a whole 320x240 bitmap, as with an RGB or MIPI panel |
+| screen | the same shapes into a whole 320x240 bitmap: PSRAM on an ESP32, RAM2 on a Teensy. Left out if there's no room |
+
+**Can it scroll?** The scroll groups are the answer: two real lists (text rows with rules; cards with a border, a picture with alpha, two lines of text and a switch), redrawn whole each frame. LVGL redraws all of it too when it scrolls.
+The time is the drawing alone. A 320x240 rgb565 frame also takes 31 ms to send over 40 MHz SPI, or 15 ms at 80 MHz. With two strip buffers and DMA the two overlap, so the slower of them sets the frame rate.
 
 Both get the whole shape in screen coordinates and clip it to the window themselves.
 
@@ -40,5 +45,6 @@ Both get the whole shape in screen coordinates and clip it to the window themsel
 - **LVGL can cache a shadow**, and by default doesn't. `-DBENCH_LV_SHADOW_CACHE=48` turns it on, for about 2.3 KB. Give LVGL's best figure if you quote shadows, buttons or cards.
 - **Resized and turned pictures aren't the same filter.** LVGL mixes in one neighbor across and one down, and leaves the outline jagged. gfx3 is bilinear over four, with a smooth outline.
 - Text is the same glyphs, 8 bits a pixel (`tools/make_lv_font.py` makes LVGL's from the `.vlw`). LVGL's fonts are usually 4 bits, so there's a case for that.
-- LVGL's ram is its pool's peak in a draw. The pool itself is 48 KB here and 64 KB by default, always taken.
+- **The "gfx3 vector font" cases** draw gfx3's text from TrueType outlines (Poppins, 15 pixels an em) and LVGL's from its raster font, since that's what LVGL normally uses. The faces differ, so their letters don't cover quite the same pixels. In the cache column an outline is only worked out the first time it's drawn; the plain one does it every time, which is what a glyph costs when it first scrolls into view.
+- LVGL's ram is its pool's peak in a draw. The pool itself is 24 KB here, for a Teensy's sake, and 64 KB by default, always taken.
 - LVGL only dashes level and upright lines, so that's the dashed case. gfx3's dashes take any path.

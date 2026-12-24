@@ -1,229 +1,265 @@
 bench,lib,target,group,case,variant,ns_per_call,calls,ram,stack
-bench,lvgl,esp32s3@240MHz-psram,strip,rect 100x40,,28341.9,20475,176,727
-bench,gfx3,esp32s3@240MHz-psram,strip,rect 100x40,,23426.6,40955,0,219
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,rect 100x40,,23426.9,40955,0,219
-bench,lvgl,esp32s3@240MHz-psram,strip,rect 4x4 (per-call cost),,10678.0,61435,176,648
-bench,gfx3,esp32s3@240MHz-psram,strip,rect 4x4 (per-call cost),,2895.8,184315,0,219
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,rect 4x4 (per-call cost),,2895.8,184315,0,219
-bench,lvgl,esp32s3@240MHz-psram,strip,rect 100x40 50%,,194094.8,5115,176,727
-bench,gfx3,esp32s3@240MHz-psram,strip,rect 100x40 50%,,84928.2,10235,0,271
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,rect 100x40 50%,,84929.2,10235,0,243
-bench,lvgl,esp32s3@240MHz-psram,strip,rrect 100x40 r8,,100620.7,5115,276,648
-bench,gfx3,esp32s3@240MHz-psram,strip,rrect 100x40 r8,,85415.7,10235,0,1775
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,rrect 100x40 r8,,85176.8,10235,0,1919
-bench,lvgl,esp32s3@240MHz-psram,strip,rrect 100x40 r8 50%,,344956.9,2555,276,927
-bench,gfx3,esp32s3@240MHz-psram,strip,rrect 100x40 r8 50%,,117650.0,5115,0,1684
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,rrect 100x40 r8 50%,,117430.1,5115,0,1919
-bench,lvgl,esp32s3@240MHz-psram,strip,pill 50x24,,109696.0,5115,228,727
-bench,gfx3,esp32s3@240MHz-psram,strip,pill 50x24,,105077.2,5115,780,1091
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,pill 50x24,,91339.5,10235,780,1167
-bench,lvgl,esp32s3@240MHz-psram,strip,circle r8,,71430.4,10235,192,727
-bench,gfx3,esp32s3@240MHz-psram,strip,circle r8,,60934.5,10235,0,1715
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,circle r8,,60707.9,10235,0,1715
-bench,lvgl,esp32s3@240MHz-psram,strip,circle r20,,164756.6,5115,216,727
-bench,gfx3,esp32s3@240MHz-psram,strip,circle r20,,153840.7,5115,1848,1043
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,circle r20,,141033.2,5115,1848,1043
-bench,lvgl,esp32s3@240MHz-psram,strip,border 100x40 r8 w2,,182629.5,5115,236,775
-bench,gfx3,esp32s3@240MHz-psram,strip,border 100x40 r8 w2,,100593.4,5115,0,2179
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,border 100x40 r8 w2,,108898.3,5115,0,2179
-bench,lvgl,esp32s3@240MHz-psram,strip,ring r20 w3,,187200.4,5115,176,775
-bench,gfx3,esp32s3@240MHz-psram,strip,ring r20 w3,,192283.5,5115,1848,1235
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,ring r20 w3,,179467.3,5115,1848,1235
-bench,lvgl,esp32s3@240MHz-psram,strip,line level 200 w1,,11666.7,61435,164,1111
-bench,gfx3,esp32s3@240MHz-psram,strip,line level 200 w1,,2715.4,184315,0,163
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,line level 200 w1,,2715.4,184315,0,163
-bench,lvgl,esp32s3@240MHz-psram,strip,line 100x30 w1,,257307.2,2555,268,1111
-bench,gfx3,esp32s3@240MHz-psram,strip,line 100x30 w1,,174560.1,5115,0,1412
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,line 100x30 w1,,174306.9,5115,0,1491
-bench,lvgl,esp32s3@240MHz-psram,strip,line 100x30 w3,,291356.2,2555,272,1263
-bench,gfx3,esp32s3@240MHz-psram,strip,line 100x30 w3,,230745.6,2555,0,1412
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,line 100x30 w3,,230634.1,2555,0,1491
-bench,lvgl,esp32s3@240MHz-psram,strip,line 100x30 w3 round,,319035.2,2555,272,1351
-bench,gfx3,esp32s3@240MHz-psram,strip,line 100x30 w3 round,,197393.3,2555,0,1491
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,line 100x30 w3 round,,197146.8,2555,0,1615
-bench,lvgl,esp32s3@240MHz-psram,strip,line 20x6 w3 round,,127795.7,5115,192,1351
-bench,gfx3,esp32s3@240MHz-psram,strip,line 20x6 w3 round,,60869.1,10235,0,1412
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,line 20x6 w3 round,,60606.7,10235,0,1491
-bench,lvgl,esp32s3@240MHz-psram,strip,line level 200 w2 dashed 8 4,,34238.6,20475,364,1111
-bench,gfx3,esp32s3@240MHz-psram,strip,line level 200 w2 dashed 8 4,,50585.7,10235,0,1423
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,line level 200 w2 dashed 8 4,,50319.5,10235,0,1347
-bench,lvgl,esp32s3@240MHz-psram,strip,polyline 21pt w2 round,,2217365.1,315,356,1319
-bench,gfx3,esp32s3@240MHz-psram,strip,polyline 21pt w2 round,,788039.4,635,0,1552
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,polyline 21pt w2 round,,919393.7,635,3732,1471
-bench,lvgl,esp32s3@240MHz-psram,strip,triangle 40x36,,209086.1,2555,240,807
-bench,gfx3,esp32s3@240MHz-psram,strip,triangle 40x36,,186292.3,5115,512,787
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,triangle 40x36,,173480.0,5115,512,787
-bench,lvgl,esp32s3@240MHz-psram,strip,arc 270deg r20 w4,,262994.1,2555,192,1327
-bench,gfx3,esp32s3@240MHz-psram,strip,arc 270deg r20 w4,,611051.0,1275,1488,1128
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,arc 270deg r20 w4,,555462.7,1275,1488,1207
-bench,lvgl,esp32s3@240MHz-psram,strip,arc 270deg r20 w4 round,,282698.6,2555,208,1048
-bench,gfx3,esp32s3@240MHz-psram,strip,arc 270deg r20 w4 round,,733360.8,1275,1760,1264
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,arc 270deg r20 w4 round,,622737.3,1275,1760,1391
-bench,lvgl,esp32s3@240MHz-psram,strip,rrect 100x40 r8 vertical gradient,,181286.4,5115,448,680
-bench,gfx3,esp32s3@240MHz-psram,strip,rrect 100x40 r8 vertical gradient,,312731.9,2555,0,2591
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,rrect 100x40 r8 vertical gradient,,309628.2,2555,0,2512
-bench,lvgl,esp32s3@240MHz-psram,strip,rrect 100x40 r8 horizontal gradient,,446560.8,1275,688,767
-bench,gfx3,esp32s3@240MHz-psram,strip,rrect 100x40 r8 horizontal gradient,,439600.0,1275,0,2512
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,rrect 100x40 r8 horizontal gradient,,410317.6,1275,0,2591
-bench,lvgl,esp32s3@240MHz-psram,strip,shadow of 100x24 r8 width 12,,747290.2,1275,1064,863
-bench,gfx3,esp32s3@240MHz-psram,strip,shadow of 100x24 r8 width 12,,879606.3,635,1024,1343
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,shadow of 100x24 r8 width 12,,863771.7,635,1024,1203
-bench,lvgl,esp32s3@240MHz-psram,strip,image rgb565 64x40,,51646.3,10235,272,1264
-bench,gfx3,esp32s3@240MHz-psram,strip,image rgb565 64x40,,25542.4,20475,0,315
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,image rgb565 64x40,,25541.9,20475,0,315
-bench,lvgl,esp32s3@240MHz-psram,strip,image argb8888 64x40,,381309.2,2555,272,1343
-bench,gfx3,esp32s3@240MHz-psram,strip,image argb8888 64x40,,384238.7,2555,0,252
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,image argb8888 64x40,,384238.7,2555,0,331
-bench,lvgl,esp32s3@240MHz-psram,strip,image rgb565 32x32 turned 30deg,,1202354.3,635,2724,1771
-bench,gfx3,esp32s3@240MHz-psram,strip,image rgb565 32x32 turned 30deg,,2368603.2,315,512,1808
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,image rgb565 32x32 turned 30deg,,2292809.5,315,512,1776
-bench,lvgl,esp32s3@240MHz-psram,strip,label 14 chars 8bpp,,254246.6,2555,492,1112
-bench,gfx3,esp32s3@240MHz-psram,strip,label 14 chars 8bpp,,449466.7,1275,0,1376
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,label 14 chars 8bpp,,228281.8,2555,4659,1044
-bench,lvgl,esp32s3@240MHz-psram,strip,label 14 chars (LVGL 4bpp),,334604.7,2555,492,1128
-bench,gfx3,esp32s3@240MHz-psram,strip,label 14 chars (LVGL 4bpp),,449454.9,1275,0,1331
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,label 14 chars (LVGL 4bpp),,228285.7,2555,4659,1044
-bench,lvgl,esp32s3@240MHz-psram,strip,button: shadow gradient border label,,1999714.3,315,1592,1431
-bench,gfx3,esp32s3@240MHz-psram,strip,button: shadow gradient border label,,2570190.5,315,1024,2651
-bench,gfx3+cache,esp32s3@240MHz-psram,strip,button: shadow gradient border label,,2351301.6,315,5123,1900
-bench,lvgl,esp32s3@240MHz-psram,strips,rect 200x150,,157894.4,5115,176,727
-bench,gfx3,esp32s3@240MHz-psram,strips,rect 200x150,,128203.3,5115,0,219
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,rect 200x150,,128212.1,5115,0,383
-bench,lvgl,esp32s3@240MHz-psram,strips,rrect 200x150 r16,,454227.5,1275,696,991
-bench,gfx3,esp32s3@240MHz-psram,strips,rrect 200x150 r16,,397545.1,1275,1292,1103
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,rrect 200x150 r16,,333307.2,2555,1292,1103
-bench,lvgl,esp32s3@240MHz-psram,strips,rrect 200x150 r16 50%,,2019698.4,315,376,927
-bench,gfx3,esp32s3@240MHz-psram,strips,rrect 200x150 r16 50%,,626384.3,1275,1292,1091
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,rrect 200x150 r16 50%,,552980.4,1275,1292,1247
-bench,lvgl,esp32s3@240MHz-psram,strips,border 200x150 r16 w2,,617439.2,1275,612,935
-bench,gfx3,esp32s3@240MHz-psram,strips,border 200x150 r16 w2,,416729.4,1275,1292,1507
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,border 200x150 r16 w2,,361277.9,2555,1292,1507
-bench,lvgl,esp32s3@240MHz-psram,strips,rrect 200x150 r16 vertical gradient,,1134464.6,635,992,831
-bench,gfx3,esp32s3@240MHz-psram,strips,rrect 200x150 r16 vertical gradient,,1289834.6,635,1292,2111
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,rrect 200x150 r16 vertical gradient,,1125212.6,635,1292,1919
-bench,lvgl,esp32s3@240MHz-psram,strips,shadow of 200x150 r16 width 24,,7566200.0,75,3576,912
-bench,gfx3,esp32s3@240MHz-psram,strips,shadow of 200x150 r16 width 24,,3832935.5,155,1344,1407
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,shadow of 200x150 r16 width 24,,3629838.7,155,1344,1407
-bench,lvgl,esp32s3@240MHz-psram,strips,circle r70,,1011582.7,635,1776,943
-bench,gfx3,esp32s3@240MHz-psram,strips,circle r70,,1147086.6,635,1240,915
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,circle r70,,1004929.1,635,1240,836
-bench,lvgl,esp32s3@240MHz-psram,strips,arc 270deg r70 w12 round,,1228905.5,635,1360,1255
-bench,gfx3,esp32s3@240MHz-psram,strips,arc 270deg r70 w12 round,,2554984.1,315,1788,1343
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,arc 270deg r70 w12 round,,2142523.8,315,1452,1343
-bench,lvgl,esp32s3@240MHz-psram,strips,line 200x150 w3,,1268299.2,635,372,1136
-bench,gfx3,esp32s3@240MHz-psram,strips,line 200x150 w3,,787755.9,635,0,1412
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,line 200x150 w3,,786913.7,1275,0,1491
-bench,lvgl,esp32s3@240MHz-psram,strips,polyline 101pt w3 round,,10863600.0,75,984,1567
-bench,gfx3,esp32s3@240MHz-psram,strips,polyline 101pt w3 round,,5299516.1,155,0,1647
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,polyline 101pt w3 round,,5298161.3,155,0,1568
-bench,lvgl,esp32s3@240MHz-psram,strips,image rgb565 64x40 at 3x,,12477266.7,75,2552,1888
-bench,gfx3,esp32s3@240MHz-psram,strips,image rgb565 64x40 at 3x,,14914857.1,35,0,1791
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,image rgb565 64x40 at 3x,,14904000.0,35,0,1679
-bench,lvgl,esp32s3@240MHz-psram,strips,label 6 lines 8bpp,,2830444.4,315,524,1407
-bench,gfx3,esp32s3@240MHz-psram,strips,label 6 lines 8bpp,,6575709.7,155,0,1455
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,label 6 lines 8bpp,,3035142.9,315,8782,1123
-bench,lvgl,esp32s3@240MHz-psram,strips,card: shadow fill border text bar,,14243533.3,75,4588,1536
-bench,gfx3,esp32s3@240MHz-psram,strips,card: shadow fill border text bar,,16084285.7,35,1344,1668
-bench,gfx3+cache,esp32s3@240MHz-psram,strips,card: shadow fill border text bar,,11390400.0,75,10126,1539
-bench,lvgl,esp32s3@240MHz-psram,corner,rect 200x150,,20751.4,40955,176,727
-bench,gfx3,esp32s3@240MHz-psram,corner,rect 200x150,,15501.6,40955,0,219
-bench,gfx3+cache,esp32s3@240MHz-psram,corner,rect 200x150,,15501.9,40955,0,219
-bench,lvgl,esp32s3@240MHz-psram,corner,rrect 200x150 r16,,90790.9,10235,212,927
-bench,gfx3,esp32s3@240MHz-psram,corner,rrect 200x150 r16,,159080.2,5115,512,1263
-bench,gfx3+cache,esp32s3@240MHz-psram,corner,rrect 200x150 r16,,145162.3,5115,512,1263
-bench,lvgl,esp32s3@240MHz-psram,corner,rrect 200x150 r16 50%,,167463.3,5115,212,727
-bench,gfx3,esp32s3@240MHz-psram,corner,rrect 200x150 r16 50%,,160484.8,5115,512,1251
-bench,gfx3+cache,esp32s3@240MHz-psram,corner,rrect 200x150 r16 50%,,140934.5,5115,512,1251
+bench,lvgl,esp32s3@240MHz-psram,strip,rect 100x40,,28370.7,20475,176,648
+bench,gfx3,esp32s3@240MHz-psram,strip,rect 100x40,,23455.6,40955,0,219
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,rect 100x40,,23455.6,40955,0,219
+bench,lvgl,esp32s3@240MHz-psram,strip,rect 4x4 (per-call cost),,10707.7,61435,176,700
+bench,gfx3,esp32s3@240MHz-psram,strip,rect 4x4 (per-call cost),,2924.9,184315,0,140
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,rect 4x4 (per-call cost),,2924.9,184315,0,219
+bench,lvgl,esp32s3@240MHz-psram,strip,rect 100x40 50%,,194125.1,5115,176,727
+bench,gfx3,esp32s3@240MHz-psram,strip,rect 100x40 50%,,84960.4,10235,0,399
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,rect 100x40 50%,,84960.9,10235,0,243
+bench,lvgl,esp32s3@240MHz-psram,strip,rrect 100x40 r8,,100648.1,5115,276,648
+bench,gfx3,esp32s3@240MHz-psram,strip,rrect 100x40 r8,,87598.9,10235,0,1839
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,rrect 100x40 r8,,87370.3,10235,0,1839
+bench,lvgl,esp32s3@240MHz-psram,strip,rrect 100x40 r8 50%,,344986.3,2555,276,927
+bench,gfx3,esp32s3@240MHz-psram,strip,rrect 100x40 r8 50%,,128213.1,5115,0,1748
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,rrect 100x40 r8 50%,,119638.3,5115,0,1827
+bench,lvgl,esp32s3@240MHz-psram,strip,pill 50x24,,109721.4,5115,228,727
+bench,gfx3,esp32s3@240MHz-psram,strip,pill 50x24,,123072.3,5115,780,1139
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,pill 50x24,,101610.0,5115,780,1167
+bench,lvgl,esp32s3@240MHz-psram,strip,circle r8,,71442.6,10235,192,727
+bench,gfx3,esp32s3@240MHz-psram,strip,circle r8,,62017.6,10235,0,1811
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,circle r8,,61730.8,10235,0,1779
+bench,lvgl,esp32s3@240MHz-psram,strip,circle r20,,164783.0,5115,216,727
+bench,gfx3,esp32s3@240MHz-psram,strip,circle r20,,155446.7,5115,1848,1123
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,circle r20,,143841.6,5115,1848,1091
+bench,lvgl,esp32s3@240MHz-psram,strip,border 100x40 r8 w2,,182657.9,5115,236,775
+bench,gfx3,esp32s3@240MHz-psram,strip,border 100x40 r8 w2,,116519.1,5115,0,2243
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,border 100x40 r8 w2,,130459.4,5115,0,2243
+bench,lvgl,esp32s3@240MHz-psram,strip,ring r20 w3,,187231.7,5115,176,775
+bench,gfx3,esp32s3@240MHz-psram,strip,ring r20 w3,,242412.9,2555,1848,1283
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,ring r20 w3,,198923.7,2555,1848,1283
+bench,lvgl,esp32s3@240MHz-psram,strip,line level 200 w1,,11696.3,61435,164,1111
+bench,gfx3,esp32s3@240MHz-psram,strip,line level 200 w1,,2744.7,184315,0,163
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,line level 200 w1,,2744.6,184315,0,163
+bench,lvgl,esp32s3@240MHz-psram,strip,line 100x30 w1,,283773.0,2555,268,1111
+bench,gfx3,esp32s3@240MHz-psram,strip,line 100x30 w1,,174575.8,5115,0,1412
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,line 100x30 w1,,174351.9,5115,0,1491
+bench,lvgl,esp32s3@240MHz-psram,strip,line 100x30 w3,,310320.9,2555,272,1215
+bench,gfx3,esp32s3@240MHz-psram,strip,line 100x30 w3,,230816.0,2555,0,1412
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,line 100x30 w3,,230710.4,2555,0,1491
+bench,lvgl,esp32s3@240MHz-psram,strip,line 100x30 w3 round,,348420.7,2555,272,1351
+bench,gfx3,esp32s3@240MHz-psram,strip,line 100x30 w3 round,,197428.6,2555,0,1491
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,line 100x30 w3 round,,197205.5,2555,0,1491
+bench,lvgl,esp32s3@240MHz-psram,strip,line 20x6 w3 round,,137931.6,5115,192,1351
+bench,gfx3,esp32s3@240MHz-psram,strip,line 20x6 w3 round,,60890.6,10235,0,1491
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,line 20x6 w3 round,,60645.3,10235,0,1491
+bench,lvgl,esp32s3@240MHz-psram,strip,line level 200 w2 dashed 8 4,,34286.2,20475,364,1111
+bench,gfx3,esp32s3@240MHz-psram,strip,line level 200 w2 dashed 8 4,,50629.7,10235,0,1347
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,line level 200 w2 dashed 8 4,,50363.9,10235,0,1347
+bench,lvgl,esp32s3@240MHz-psram,strip,polyline 21pt w2 round,,2242730.2,315,356,1319
+bench,gfx3,esp32s3@240MHz-psram,strip,polyline 21pt w2 round,,788094.5,635,0,1428
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,polyline 21pt w2 round,,873212.6,635,3732,1247
+bench,lvgl,esp32s3@240MHz-psram,strip,triangle 40x36,,203442.3,2555,240,807
+bench,gfx3,esp32s3@240MHz-psram,strip,triangle 40x36,,187700.9,5115,512,787
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,triangle 40x36,,173513.2,5115,512,787
+bench,lvgl,esp32s3@240MHz-psram,strip,arc 270deg r20 w4,,280379.6,2555,192,1327
+bench,gfx3,esp32s3@240MHz-psram,strip,arc 270deg r20 w4,,610698.0,1275,1488,1128
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,arc 270deg r20 w4,,471027.5,1275,1488,1207
+bench,lvgl,esp32s3@240MHz-psram,strip,arc 270deg r20 w4 round,,298904.1,2555,208,1048
+bench,gfx3,esp32s3@240MHz-psram,strip,arc 270deg r20 w4 round,,738976.5,1275,1760,1264
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,arc 270deg r20 w4 round,,574262.7,1275,1760,1535
+bench,lvgl,esp32s3@240MHz-psram,strip,rrect 100x40 r8 vertical gradient,,165286.4,5115,448,680
+bench,gfx3,esp32s3@240MHz-psram,strip,rrect 100x40 r8 vertical gradient,,303565.6,2555,0,2655
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,rrect 100x40 r8 vertical gradient,,282737.8,2555,0,2576
+bench,lvgl,esp32s3@240MHz-psram,strip,rrect 100x40 r8 horizontal gradient,,446600.0,1275,688,767
+bench,gfx3,esp32s3@240MHz-psram,strip,rrect 100x40 r8 horizontal gradient,,476023.5,1275,0,2592
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,rrect 100x40 r8 horizontal gradient,,458592.2,1275,0,2655
+bench,lvgl,esp32s3@240MHz-psram,strip,shadow of 100x24 r8 width 12,,758592.2,1275,1064,863
+bench,gfx3,esp32s3@240MHz-psram,strip,shadow of 100x24 r8 width 12,,873330.7,635,1024,1407
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,shadow of 100x24 r8 width 12,,841590.6,635,1024,1343
+bench,lvgl,esp32s3@240MHz-psram,strip,image rgb565 64x40,,52891.1,10235,272,1264
+bench,gfx3,esp32s3@240MHz-psram,strip,image rgb565 64x40,,25572.6,20475,0,335
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,image rgb565 64x40,,25572.2,20475,0,315
+bench,lvgl,esp32s3@240MHz-psram,strip,image argb8888 64x40,,375800.4,2555,272,1343
+bench,gfx3,esp32s3@240MHz-psram,strip,image argb8888 64x40,,494517.6,1275,0,172
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,image argb8888 64x40,,494517.6,1275,0,251
+bench,lvgl,esp32s3@240MHz-psram,strip,image rgb565 32x32 turned 30deg,,1209779.5,635,2724,1967
+bench,gfx3,esp32s3@240MHz-psram,strip,image rgb565 32x32 turned 30deg,,2347920.6,315,512,1888
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,image rgb565 32x32 turned 30deg,,2331381.0,315,512,1696
+bench,lvgl,esp32s3@240MHz-psram,strip,label 14 chars 8bpp,,277166.3,2555,492,1160
+bench,gfx3,esp32s3@240MHz-psram,strip,label 14 chars 8bpp,,461098.0,1275,0,1252
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,label 14 chars 8bpp,,233048.9,2555,4659,1044
+bench,lvgl,esp32s3@240MHz-psram,strip,label 14 chars (LVGL 4bpp),,363142.9,2555,492,1128
+bench,gfx3,esp32s3@240MHz-psram,strip,label 14 chars (LVGL 4bpp),,461086.3,1275,0,1331
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,label 14 chars (LVGL 4bpp),,233056.8,2555,4659,1044
+bench,lvgl,esp32s3@240MHz-psram,strip,label 14 chars (gfx3 vector font),,269399.2,2555,492,1160
+bench,gfx3,esp32s3@240MHz-psram,strip,label 14 chars (gfx3 vector font),,5184516.1,155,1536,2500
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,label 14 chars (gfx3 vector font),,295594.9,2555,6168,2323
+bench,lvgl,esp32s3@240MHz-psram,strip,button: shadow gradient border label,,1999619.0,315,1592,1431
+bench,gfx3,esp32s3@240MHz-psram,strip,button: shadow gradient border label,,2532222.2,315,1024,2715
+bench,gfx3+cache,esp32s3@240MHz-psram,strip,button: shadow gradient border label,,2306825.4,315,5123,1948
+bench,lvgl,esp32s3@240MHz-psram,strips,rect 200x150,,157895.4,5115,176,727
+bench,gfx3,esp32s3@240MHz-psram,strips,rect 200x150,,128314.8,5115,0,219
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,rect 200x150,,128315.7,5115,0,351
+bench,lvgl,esp32s3@240MHz-psram,strips,rrect 200x150 r16,,454243.1,1275,696,863
+bench,gfx3,esp32s3@240MHz-psram,strips,rrect 200x150 r16,,488847.1,1275,1292,1343
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,rrect 200x150 r16,,376117.4,2555,1292,1151
+bench,lvgl,esp32s3@240MHz-psram,strips,rrect 200x150 r16 50%,,2019746.0,315,376,927
+bench,gfx3,esp32s3@240MHz-psram,strips,rrect 200x150 r16 50%,,714254.9,1275,1292,1279
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,rrect 200x150 r16 50%,,593843.1,1275,1292,1295
+bench,lvgl,esp32s3@240MHz-psram,strips,border 200x150 r16 w2,,617423.5,1275,612,935
+bench,gfx3,esp32s3@240MHz-psram,strips,border 200x150 r16 w2,,537741.2,1275,1292,1555
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,border 200x150 r16 w2,,446772.5,1275,1292,1615
+bench,lvgl,esp32s3@240MHz-psram,strips,rrect 200x150 r16 vertical gradient,,1079598.4,635,992,831
+bench,gfx3,esp32s3@240MHz-psram,strips,rrect 200x150 r16 vertical gradient,,1482204.7,635,1292,1967
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,rrect 200x150 r16 vertical gradient,,1215692.9,635,1292,1967
+bench,lvgl,esp32s3@240MHz-psram,strips,shadow of 200x150 r16 width 24,,7534733.3,75,3576,912
+bench,gfx3,esp32s3@240MHz-psram,strips,shadow of 200x150 r16 width 24,,3782612.9,155,1344,1327
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,shadow of 200x150 r16 width 24,,3576741.9,155,1344,1327
+bench,lvgl,esp32s3@240MHz-psram,strips,circle r70,,1011527.6,635,1776,903
+bench,gfx3,esp32s3@240MHz-psram,strips,circle r70,,1151283.5,635,1240,1071
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,circle r70,,999944.9,635,1240,976
+bench,lvgl,esp32s3@240MHz-psram,strips,arc 270deg r70 w12 round,,1257047.2,635,1360,1327
+bench,gfx3,esp32s3@240MHz-psram,strips,arc 270deg r70 w12 round,,2663444.4,315,1788,1343
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,arc 270deg r70 w12 round,,2048492.1,315,1452,1359
+bench,lvgl,esp32s3@240MHz-psram,strips,line 200x150 w3,,1397582.7,635,372,1136
+bench,gfx3,esp32s3@240MHz-psram,strips,line 200x150 w3,,787897.6,635,0,1491
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,line 200x150 w3,,787031.4,1275,0,1491
+bench,lvgl,esp32s3@240MHz-psram,strips,polyline 101pt w3 round,,10939666.7,75,984,1407
+bench,gfx3,esp32s3@240MHz-psram,strips,polyline 101pt w3 round,,5299419.4,155,0,1523
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,polyline 101pt w3 round,,5298290.3,155,0,1444
+bench,lvgl,esp32s3@240MHz-psram,strips,image rgb565 64x40 at 3x,,12357666.7,75,2552,1888
+bench,gfx3,esp32s3@240MHz-psram,strips,image rgb565 64x40 at 3x,,14862142.9,35,0,1807
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,image rgb565 64x40 at 3x,,14860142.9,35,0,1695
+bench,lvgl,esp32s3@240MHz-psram,strips,label 6 lines 8bpp,,2881666.7,315,524,1439
+bench,gfx3,esp32s3@240MHz-psram,strips,label 6 lines 8bpp,,6652645.2,155,0,1455
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,label 6 lines 8bpp,,3043206.3,315,8782,1123
+bench,lvgl,esp32s3@240MHz-psram,strips,label 6 lines (gfx3 vector font),,2872031.7,315,524,1439
+bench,gfx3,esp32s3@240MHz-psram,strips,label 6 lines (gfx3 vector font),,49899000.0,15,1536,2579
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,label 6 lines (gfx3 vector font),,4134451.6,155,10288,2323
+bench,lvgl,esp32s3@240MHz-psram,strips,card: shadow fill border text bar,,14335714.3,35,4588,1615
+bench,gfx3,esp32s3@240MHz-psram,strips,card: shadow fill border text bar,,16225714.3,35,1344,2015
+bench,gfx3+cache,esp32s3@240MHz-psram,strips,card: shadow fill border text bar,,11421266.7,75,10126,1508
+bench,lvgl,esp32s3@240MHz-psram,corner,rect 200x150,,20756.0,40955,176,727
+bench,gfx3,esp32s3@240MHz-psram,corner,rect 200x150,,15505.4,40955,0,219
+bench,gfx3+cache,esp32s3@240MHz-psram,corner,rect 200x150,,15505.3,40955,0,219
+bench,lvgl,esp32s3@240MHz-psram,corner,rrect 200x150 r16,,90794.8,10235,212,927
+bench,gfx3,esp32s3@240MHz-psram,corner,rrect 200x150 r16,,153241.4,5115,1292,1247
+bench,gfx3+cache,esp32s3@240MHz-psram,corner,rrect 200x150 r16,,128270.8,5115,1292,1247
+bench,lvgl,esp32s3@240MHz-psram,corner,rrect 200x150 r16 50%,,167469.2,5115,212,727
+bench,gfx3,esp32s3@240MHz-psram,corner,rrect 200x150 r16 50%,,140062.6,5115,1292,1235
+bench,gfx3+cache,esp32s3@240MHz-psram,corner,rrect 200x150 r16 50%,,117463.3,5115,1292,1279
 bench,lvgl,esp32s3@240MHz-psram,corner,border 200x150 r16 w2,,105704.8,5115,172,775
-bench,gfx3,esp32s3@240MHz-psram,corner,border 200x150 r16 w2,,192289.3,5115,512,1399
-bench,gfx3+cache,esp32s3@240MHz-psram,corner,border 200x150 r16 w2,,193473.1,5115,512,1320
-bench,lvgl,esp32s3@240MHz-psram,corner,rrect 200x150 r16 vertical gradient,,223726.0,2555,828,759
-bench,gfx3,esp32s3@240MHz-psram,corner,rrect 200x150 r16 vertical gradient,,512368.6,1275,512,2079
-bench,gfx3+cache,esp32s3@240MHz-psram,corner,rrect 200x150 r16 vertical gradient,,446176.5,1275,512,2079
-bench,lvgl,esp32s3@240MHz-psram,corner,shadow of 200x150 r16 width 24,,1370960.6,635,3576,863
-bench,gfx3,esp32s3@240MHz-psram,corner,shadow of 200x150 r16 width 24,,1193086.6,635,1344,1264
-bench,gfx3+cache,esp32s3@240MHz-psram,corner,shadow of 200x150 r16 width 24,,1143874.0,635,1344,1215
-bench,lvgl,esp32s3@240MHz-psram,corner,line 200x150 w3,,221002.0,2555,204,1111
-bench,gfx3,esp32s3@240MHz-psram,corner,line 200x150 w3,,160135.9,5115,0,1491
-bench,gfx3+cache,esp32s3@240MHz-psram,corner,line 200x150 w3,,159976.5,5115,0,1695
-bench,lvgl,esp32s3@240MHz-psram,corner,polyline 101pt w3 round,,739529.4,1275,984,1319
-bench,gfx3,esp32s3@240MHz-psram,corner,polyline 101pt w3 round,,232955.0,2555,0,1523
-bench,gfx3+cache,esp32s3@240MHz-psram,corner,polyline 101pt w3 round,,232700.6,2555,0,1523
-bench,lvgl,esp32s3@240MHz-psram,corner,image rgb565 64x40 at 3x,,649815.7,1275,2192,1771
-bench,gfx3,esp32s3@240MHz-psram,corner,image rgb565 64x40 at 3x,,439654.9,1275,0,1791
-bench,gfx3+cache,esp32s3@240MHz-psram,corner,image rgb565 64x40 at 3x,,436278.4,1275,0,1384
-bench,lvgl,esp32s3@240MHz-psram,corner,card: shadow fill border text bar,,2610793.7,315,4444,1336
-bench,gfx3,esp32s3@240MHz-psram,corner,card: shadow fill border text bar,,3251096.8,155,1344,1352
-bench,gfx3+cache,esp32s3@240MHz-psram,corner,card: shadow fill border text bar,,2664142.9,315,5288,1431
-bench,lvgl,esp32s3@240MHz-psram,middle,rect 200x150,,15198.4,40955,176,727
-bench,gfx3,esp32s3@240MHz-psram,middle,rect 200x150,,8030.7,81915,0,219
-bench,gfx3+cache,esp32s3@240MHz-psram,middle,rect 200x150,,8030.7,81915,0,219
-bench,lvgl,esp32s3@240MHz-psram,middle,rrect 200x150 r16,,20146.0,40955,224,727
-bench,gfx3,esp32s3@240MHz-psram,middle,rrect 200x150 r16,,15504.2,40955,0,671
-bench,gfx3+cache,esp32s3@240MHz-psram,middle,rrect 200x150 r16,,15246.9,40955,0,671
-bench,lvgl,esp32s3@240MHz-psram,middle,rrect 200x150 r16 50%,,125683.3,5115,224,927
-bench,gfx3,esp32s3@240MHz-psram,middle,rrect 200x150 r16 50%,,51719.1,10235,0,659
-bench,gfx3+cache,esp32s3@240MHz-psram,middle,rrect 200x150 r16 50%,,51443.6,10235,0,659
-bench,lvgl,esp32s3@240MHz-psram,middle,rrect 200x150 r16 vertical gradient,,185659.8,5115,840,680
-bench,gfx3,esp32s3@240MHz-psram,middle,rrect 200x150 r16 vertical gradient,,121437.0,5115,0,1487
-bench,gfx3+cache,esp32s3@240MHz-psram,middle,rrect 200x150 r16 vertical gradient,,121208.2,5115,0,1679
-bench,lvgl,esp32s3@240MHz-psram,middle,circle r70,,241630.1,2555,224,863
-bench,gfx3,esp32s3@240MHz-psram,middle,circle r70,,220119.4,2555,512,915
-bench,gfx3+cache,esp32s3@240MHz-psram,middle,circle r70,,204649.7,2555,512,915
-bench,lvgl,esp32s3@240MHz-psram,middle,arc 270deg r70 w12 round,,328117.4,2555,344,1327
-bench,gfx3,esp32s3@240MHz-psram,middle,arc 270deg r70 w12 round,,708415.7,1275,1024,1264
-bench,gfx3+cache,esp32s3@240MHz-psram,middle,arc 270deg r70 w12 round,,589219.6,1275,1024,1343
-bench,lvgl,esp32s3@240MHz-psram,middle,line 200x150 w3,,262759.3,2555,212,1111
-bench,gfx3,esp32s3@240MHz-psram,middle,line 200x150 w3,,205307.2,2555,0,1491
-bench,gfx3+cache,esp32s3@240MHz-psram,middle,line 200x150 w3,,205076.3,2555,0,1491
-bench,lvgl,esp32s3@240MHz-psram,middle,polyline 101pt w3 round,,1315763.8,635,984,1319
-bench,gfx3,esp32s3@240MHz-psram,middle,polyline 101pt w3 round,,505764.7,1275,0,1444
-bench,gfx3+cache,esp32s3@240MHz-psram,middle,polyline 101pt w3 round,,505498.0,1275,0,1444
-bench,lvgl,esp32s3@240MHz-psram,middle,image rgb565 64x40 at 3x,,1371850.4,635,2720,1807
-bench,gfx3,esp32s3@240MHz-psram,middle,image rgb565 64x40 at 3x,,1583031.5,635,0,1712
-bench,gfx3+cache,esp32s3@240MHz-psram,middle,image rgb565 64x40 at 3x,,1574716.5,635,0,1384
-bench,lvgl,esp32s3@240MHz-psram,middle,label 6 lines 8bpp,,476388.2,1275,524,1128
-bench,gfx3,esp32s3@240MHz-psram,middle,label 6 lines 8bpp,,1193771.7,635,0,1331
-bench,gfx3+cache,esp32s3@240MHz-psram,middle,label 6 lines 8bpp,,344906.1,2555,4523,1123
-bench,lvgl,esp32s3@240MHz-psram,middle,card: shadow fill border text bar,,2409698.4,315,4444,1415
-bench,gfx3,esp32s3@240MHz-psram,middle,card: shadow fill border text bar,,2028619.0,315,1344,1487
-bench,gfx3+cache,esp32s3@240MHz-psram,middle,card: shadow fill border text bar,,940157.5,635,6648,1155
-bench,lvgl,esp32s3@240MHz-psram,screen,rect 200x150,,1798619.0,315,176,927
-bench,gfx3,esp32s3@240MHz-psram,screen,rect 200x150,,1790968.3,315,0,304
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,rect 200x150,,1789730.2,315,0,383
-bench,lvgl,esp32s3@240MHz-psram,screen,rrect 200x150 r16,,1887809.5,315,376,927
-bench,gfx3,esp32s3@240MHz-psram,screen,rrect 200x150 r16,,1905523.8,315,1292,1327
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,rrect 200x150 r16,,1891619.0,315,1292,1327
-bench,lvgl,esp32s3@240MHz-psram,screen,rrect 200x150 r16 50%,,2541000.0,315,376,927
-bench,gfx3,esp32s3@240MHz-psram,screen,rrect 200x150 r16 50%,,1930190.5,315,1292,1247
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,rrect 200x150 r16 50%,,1900888.9,315,1292,1247
-bench,lvgl,esp32s3@240MHz-psram,screen,border 200x150 r16 w2,,542168.6,1275,336,975
-bench,gfx3,esp32s3@240MHz-psram,screen,border 200x150 r16 w2,,371142.9,2555,1292,1428
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,border 200x150 r16 w2,,364287.7,2555,1292,1507
-bench,lvgl,esp32s3@240MHz-psram,screen,rrect 200x150 r16 vertical gradient,,2136365.1,315,992,959
-bench,gfx3,esp32s3@240MHz-psram,screen,rrect 200x150 r16 vertical gradient,,2426206.3,315,1292,1967
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,rrect 200x150 r16 vertical gradient,,2386396.8,315,1292,1967
-bench,lvgl,esp32s3@240MHz-psram,screen,shadow of 200x150 r16 width 24,,4189871.0,155,3576,912
-bench,gfx3,esp32s3@240MHz-psram,screen,shadow of 200x150 r16 width 24,,3385612.9,155,1344,1343
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,shadow of 200x150 r16 width 24,,3342290.3,155,1344,1328
-bench,lvgl,esp32s3@240MHz-psram,screen,circle r70,,954496.1,635,316,863
-bench,gfx3,esp32s3@240MHz-psram,screen,circle r70,,1214401.6,635,2056,1071
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,circle r70,,1170661.4,635,2056,1119
-bench,lvgl,esp32s3@240MHz-psram,screen,arc 270deg r70 w12 round,,1111362.2,635,436,1327
-bench,gfx3,esp32s3@240MHz-psram,screen,arc 270deg r70 w12 round,,1593381.0,315,3132,1343
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,arc 270deg r70 w12 round,,1447283.5,635,3132,1343
-bench,lvgl,esp32s3@240MHz-psram,screen,line 200x150 w3,,1181181.1,635,372,1167
-bench,gfx3,esp32s3@240MHz-psram,screen,line 200x150 w3,,746023.5,1275,0,1615
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,line 200x150 w3,,745768.6,1275,0,1616
-bench,lvgl,esp32s3@240MHz-psram,screen,polyline 101pt w3 round,,10522466.7,75,984,1519
-bench,gfx3,esp32s3@240MHz-psram,screen,polyline 101pt w3 round,,5719064.5,155,0,1647
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,polyline 101pt w3 round,,5716225.8,155,0,1523
-bench,lvgl,esp32s3@240MHz-psram,screen,image rgb565 64x40 at 3x,,12632533.3,75,2552,1967
-bench,gfx3,esp32s3@240MHz-psram,screen,image rgb565 64x40 at 3x,,15626428.6,35,0,1712
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,image rgb565 64x40 at 3x,,15618000.0,35,0,1679
-bench,lvgl,esp32s3@240MHz-psram,screen,label 6 lines 8bpp,,2261127.0,315,524,1407
-bench,gfx3,esp32s3@240MHz-psram,screen,label 6 lines 8bpp,,4540774.2,155,0,1456
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,label 6 lines 8bpp,,2340047.6,315,8782,1151
-bench,lvgl,esp32s3@240MHz-psram,screen,card: shadow fill border text bar,,10117200.0,75,4444,1615
-bench,gfx3,esp32s3@240MHz-psram,screen,card: shadow fill border text bar,,11702066.7,75,1344,1935
-bench,gfx3+cache,esp32s3@240MHz-psram,screen,card: shadow fill border text bar,,9421066.7,75,10126,1539
+bench,gfx3,esp32s3@240MHz-psram,corner,border 200x150 r16 w2,,188581.6,5115,1292,1555
+bench,gfx3+cache,esp32s3@240MHz-psram,corner,border 200x150 r16 w2,,167655.9,5115,1292,1555
+bench,lvgl,esp32s3@240MHz-psram,corner,rrect 200x150 r16 vertical gradient,,207624.3,2555,828,759
+bench,gfx3,esp32s3@240MHz-psram,corner,rrect 200x150 r16 vertical gradient,,395713.7,1275,1292,2063
+bench,gfx3+cache,esp32s3@240MHz-psram,corner,rrect 200x150 r16 vertical gradient,,333434.4,2555,1292,1984
+bench,lvgl,esp32s3@240MHz-psram,corner,shadow of 200x150 r16 width 24,,1369732.3,635,3576,911
+bench,gfx3,esp32s3@240MHz-psram,corner,shadow of 200x150 r16 width 24,,1165196.9,635,1344,1136
+bench,gfx3+cache,esp32s3@240MHz-psram,corner,shadow of 200x150 r16 width 24,,1126315.0,635,1344,1215
+bench,lvgl,esp32s3@240MHz-psram,corner,line 200x150 w3,,239778.9,2555,204,1111
+bench,gfx3,esp32s3@240MHz-psram,corner,line 200x150 w3,,160145.7,5115,0,1491
+bench,gfx3+cache,esp32s3@240MHz-psram,corner,line 200x150 w3,,159975.6,5115,0,1491
+bench,lvgl,esp32s3@240MHz-psram,corner,polyline 101pt w3 round,,753388.2,1275,984,1319
+bench,gfx3,esp32s3@240MHz-psram,corner,polyline 101pt w3 round,,232968.7,2555,0,1523
+bench,gfx3+cache,esp32s3@240MHz-psram,corner,polyline 101pt w3 round,,232729.9,2555,0,1523
+bench,lvgl,esp32s3@240MHz-psram,corner,image rgb565 64x40 at 3x,,636427.5,1275,2192,1771
+bench,gfx3,esp32s3@240MHz-psram,corner,image rgb565 64x40 at 3x,,429337.3,1275,0,1727
+bench,gfx3+cache,esp32s3@240MHz-psram,corner,image rgb565 64x40 at 3x,,428851.0,1275,0,1400
+bench,lvgl,esp32s3@240MHz-psram,corner,card: shadow fill border text bar,,2638825.4,315,4444,1415
+bench,gfx3,esp32s3@240MHz-psram,corner,card: shadow fill border text bar,,3127634.9,315,1344,1587
+bench,gfx3+cache,esp32s3@240MHz-psram,corner,card: shadow fill border text bar,,2492381.0,315,5288,1587
+bench,lvgl,esp32s3@240MHz-psram,middle,rect 200x150,,15201.9,40955,176,727
+bench,gfx3,esp32s3@240MHz-psram,middle,rect 200x150,,8034.2,81915,0,219
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,rect 200x150,,8034.1,81915,0,219
+bench,lvgl,esp32s3@240MHz-psram,middle,rrect 200x150 r16,,20148.8,40955,224,727
+bench,gfx3,esp32s3@240MHz-psram,middle,rrect 200x150 r16,,15453.4,40955,0,783
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,rrect 200x150 r16,,15210.0,40955,0,783
+bench,lvgl,esp32s3@240MHz-psram,middle,rrect 200x150 r16 50%,,125686.2,5115,224,927
+bench,gfx3,esp32s3@240MHz-psram,middle,rrect 200x150 r16 50%,,51664.4,10235,0,771
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,rrect 200x150 r16 50%,,51404.0,10235,0,771
+bench,lvgl,esp32s3@240MHz-psram,middle,rrect 200x150 r16 vertical gradient,,185666.7,5115,840,680
+bench,gfx3,esp32s3@240MHz-psram,middle,rrect 200x150 r16 vertical gradient,,159295.2,5115,0,1599
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,rrect 200x150 r16 vertical gradient,,159143.7,5115,0,1647
+bench,lvgl,esp32s3@240MHz-psram,middle,circle r70,,241622.3,2555,224,767
+bench,gfx3,esp32s3@240MHz-psram,middle,circle r70,,210514.7,2555,512,947
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,circle r70,,198003.9,2555,512,915
+bench,lvgl,esp32s3@240MHz-psram,middle,arc 270deg r70 w12 round,,340825.8,2555,344,1247
+bench,gfx3,esp32s3@240MHz-psram,middle,arc 270deg r70 w12 round,,717972.5,1275,1024,1264
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,arc 270deg r70 w12 round,,548054.9,1275,1024,1391
+bench,lvgl,esp32s3@240MHz-psram,middle,line 200x150 w3,,279274.0,2555,212,1111
+bench,gfx3,esp32s3@240MHz-psram,middle,line 200x150 w3,,205303.3,2555,0,1491
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,line 200x150 w3,,205097.8,2555,0,1615
+bench,lvgl,esp32s3@240MHz-psram,middle,polyline 101pt w3 round,,1331858.3,635,984,1519
+bench,gfx3,esp32s3@240MHz-psram,middle,polyline 101pt w3 round,,505780.4,1275,0,1444
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,polyline 101pt w3 round,,505541.2,1275,0,1444
+bench,lvgl,esp32s3@240MHz-psram,middle,image rgb565 64x40 at 3x,,1341976.4,635,2720,1935
+bench,gfx3,esp32s3@240MHz-psram,middle,image rgb565 64x40 at 3x,,1557590.6,635,0,1728
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,image rgb565 64x40 at 3x,,1557133.9,635,0,1536
+bench,lvgl,esp32s3@240MHz-psram,middle,label 6 lines 8bpp,,493486.3,1275,524,1160
+bench,gfx3,esp32s3@240MHz-psram,middle,label 6 lines 8bpp,,1196881.9,635,0,1331
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,label 6 lines 8bpp,,344976.5,2555,4523,1123
+bench,lvgl,esp32s3@240MHz-psram,middle,label 6 lines (gfx3 vector font),,493827.5,1275,524,1239
+bench,gfx3,esp32s3@240MHz-psram,middle,label 6 lines (gfx3 vector font),,5286032.3,155,1536,2495
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,label 6 lines (gfx3 vector font),,318203.5,2555,6023,2223
+bench,lvgl,esp32s3@240MHz-psram,middle,card: shadow fill border text bar,,2447968.3,315,4444,1439
+bench,gfx3,esp32s3@240MHz-psram,middle,card: shadow fill border text bar,,2047523.8,315,1344,1408
+bench,gfx3+cache,esp32s3@240MHz-psram,middle,card: shadow fill border text bar,,952559.1,635,6648,1155
+bench,lvgl,esp32s3@240MHz-psram,scroll,settings list,,5486838.7,155,2112,1471
+bench,gfx3,esp32s3@240MHz-psram,scroll,settings list,,9179000.0,75,0,1535
+bench,gfx3+cache,esp32s3@240MHz-psram,scroll,settings list,,4790580.6,155,8101,1215
+bench,lvgl,esp32s3@240MHz-psram,scroll,settings list (gfx3 vector font),,5491290.3,155,2112,1471
+bench,gfx3,esp32s3@240MHz-psram,scroll,settings list (gfx3 vector font),,81205000.0,15,1536,2607
+bench,gfx3+cache,esp32s3@240MHz-psram,scroll,settings list (gfx3 vector font),,6333193.5,155,9654,2303
+bench,lvgl,esp32s3@240MHz-psram,scroll,cards,,10683800.0,75,2776,1791
+bench,gfx3,esp32s3@240MHz-psram,scroll,cards,,13451466.7,75,672,2339
+bench,gfx3+cache,esp32s3@240MHz-psram,scroll,cards,,10899666.7,75,7897,2339
+bench,lvgl,esp32s3@240MHz-psram,scroll,cards (gfx3 vector font),,10675133.3,75,2856,1791
+bench,gfx3,esp32s3@240MHz-psram,scroll,cards (gfx3 vector font),,47762000.0,15,1536,2575
+bench,gfx3+cache,esp32s3@240MHz-psram,scroll,cards (gfx3 vector font),,11970133.3,75,9407,2339
+bench,lvgl,esp32s3@240MHz-psram,screen,rect 200x150,,1798507.9,315,176,927
+bench,gfx3,esp32s3@240MHz-psram,screen,rect 200x150,,1790777.8,315,0,304
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,rect 200x150,,1790730.2,315,0,383
+bench,lvgl,esp32s3@240MHz-psram,screen,rrect 200x150 r16,,1888603.2,315,376,927
+bench,gfx3,esp32s3@240MHz-psram,screen,rrect 200x150 r16,,1930603.2,315,1292,1375
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,rrect 200x150 r16,,1906746.0,315,1292,1375
+bench,lvgl,esp32s3@240MHz-psram,screen,rrect 200x150 r16 50%,,2540968.3,315,376,927
+bench,gfx3,esp32s3@240MHz-psram,screen,rrect 200x150 r16 50%,,1945634.9,315,1292,1295
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,rrect 200x150 r16 50%,,1909063.5,315,1292,1295
+bench,lvgl,esp32s3@240MHz-psram,screen,border 200x150 r16 w2,,542015.7,1275,336,975
+bench,gfx3,esp32s3@240MHz-psram,screen,border 200x150 r16 w2,,407498.0,1275,1292,1476
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,border 200x150 r16 w2,,389338.6,2555,1292,1555
+bench,lvgl,esp32s3@240MHz-psram,screen,rrect 200x150 r16 vertical gradient,,2117746.0,315,992,959
+bench,gfx3,esp32s3@240MHz-psram,screen,rrect 200x150 r16 vertical gradient,,2324539.7,315,1292,2015
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,rrect 200x150 r16 vertical gradient,,2276650.8,315,1292,2015
+bench,lvgl,esp32s3@240MHz-psram,screen,shadow of 200x150 r16 width 24,,4190709.7,155,3576,991
+bench,gfx3,esp32s3@240MHz-psram,screen,shadow of 200x150 r16 width 24,,3358967.7,155,1344,1343
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,shadow of 200x150 r16 width 24,,3322161.3,155,1344,1264
+bench,lvgl,esp32s3@240MHz-psram,screen,circle r70,,956779.5,635,316,943
+bench,gfx3,esp32s3@240MHz-psram,screen,circle r70,,1193582.7,635,2056,1151
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,circle r70,,1159070.9,635,2056,1071
+bench,lvgl,esp32s3@240MHz-psram,screen,arc 270deg r70 w12 round,,1120921.3,635,436,1327
+bench,gfx3,esp32s3@240MHz-psram,screen,arc 270deg r70 w12 round,,1590301.6,315,3132,1343
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,arc 270deg r70 w12 round,,1384417.3,635,3132,1343
+bench,lvgl,esp32s3@240MHz-psram,screen,line 200x150 w3,,1201503.9,635,372,1215
+bench,gfx3,esp32s3@240MHz-psram,screen,line 200x150 w3,,746035.3,1275,0,1491
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,line 200x150 w3,,745764.7,1275,0,1536
+bench,lvgl,esp32s3@240MHz-psram,screen,polyline 101pt w3 round,,10489933.3,75,984,1471
+bench,gfx3,esp32s3@240MHz-psram,screen,polyline 101pt w3 round,,5716580.6,155,0,1647
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,polyline 101pt w3 round,,5716064.5,155,0,1647
+bench,lvgl,esp32s3@240MHz-psram,screen,image rgb565 64x40 at 3x,,12609466.7,75,2552,1967
+bench,gfx3,esp32s3@240MHz-psram,screen,image rgb565 64x40 at 3x,,15595142.9,35,0,1728
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,image rgb565 64x40 at 3x,,15594571.4,35,0,1695
+bench,lvgl,esp32s3@240MHz-psram,screen,label 6 lines 8bpp,,2323444.4,315,524,1239
+bench,gfx3,esp32s3@240MHz-psram,screen,label 6 lines 8bpp,,4573322.6,155,0,1376
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,label 6 lines 8bpp,,2348317.5,315,8782,1044
+bench,lvgl,esp32s3@240MHz-psram,screen,label 6 lines (gfx3 vector font),,2323476.2,315,524,1439
+bench,gfx3,esp32s3@240MHz-psram,screen,label 6 lines (gfx3 vector font),,39773000.0,15,1536,2500
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,label 6 lines (gfx3 vector font),,2582000.0,315,10288,2323
+bench,lvgl,esp32s3@240MHz-psram,screen,card: shadow fill border text bar,,10154600.0,75,4444,1615
+bench,gfx3,esp32s3@240MHz-psram,screen,card: shadow fill border text bar,,11797733.3,75,1344,1811
+bench,gfx3+cache,esp32s3@240MHz-psram,screen,card: shadow fill border text bar,,9447733.3,75,10126,1508
+bench,lvgl,esp32s3@240MHz-psram,scroll-screen,settings list,,9462733.3,75,4928,1471
+bench,gfx3,esp32s3@240MHz-psram,scroll-screen,settings list,,12867266.7,75,0,1535
+bench,gfx3+cache,esp32s3@240MHz-psram,scroll-screen,settings list,,9045933.3,75,8101,1439
+bench,lvgl,esp32s3@240MHz-psram,scroll-screen,settings list (gfx3 vector font),,9470066.7,75,4928,1471
+bench,gfx3,esp32s3@240MHz-psram,scroll-screen,settings list (gfx3 vector font),,74812333.3,15,1536,2591
+bench,gfx3+cache,esp32s3@240MHz-psram,scroll-screen,settings list (gfx3 vector font),,10241800.0,75,9654,2303
+bench,lvgl,esp32s3@240MHz-psram,scroll-screen,cards,,15700000.0,35,5408,1791
+bench,gfx3,esp32s3@240MHz-psram,scroll-screen,cards,,18466571.4,35,672,2399
+bench,gfx3+cache,esp32s3@240MHz-psram,scroll-screen,cards,,16357000.0,35,7897,2339
+bench,lvgl,esp32s3@240MHz-psram,scroll-screen,cards (gfx3 vector font),,15702571.4,35,5408,1791
+bench,gfx3,esp32s3@240MHz-psram,scroll-screen,cards (gfx3 vector font),,47699666.7,15,1536,2575
+bench,gfx3+cache,esp32s3@240MHz-psram,scroll-screen,cards (gfx3 vector font),,17210428.6,35,9407,2463

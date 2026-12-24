@@ -645,6 +645,18 @@ template <typename T>
 struct has_dense_row<T, enable_if_t<T::draws_rows>> {
     static constexpr bool value = true;
 };
+// a row that reads the same from both ends: coverages in from each, and one coverage
+// between them. It's drawn at one y, or at two. As much of each as is wanted: the pixels from an end, up to, not into
+struct raster_mirrored_row final {
+    int x, w;             // the row, wanted or not
+    const uint8_t* cov;   // in from either end
+    int left1, left2;     // the ones from the left end
+    int right1, right2;   // the ones from the right end, counted from it
+    int mid1, mid2;       // the ones between, from the left end
+    uint8_t a;            // and their coverage
+    uint8_t count;        // how many ys
+    int ys[2];
+};
 // any span renderer
 struct raster_renderer_ref final {
     void* ctx;
@@ -655,6 +667,7 @@ struct raster_renderer_ref final {
     gfx_result (*f_rect)(void* ctx, int x, int y, int w, int h, uint8_t a);  // or null
     gfx_result solid(int x, int y, int len, uint8_t a) const { return f_solid(ctx, x, y, len, a); }
     bool (*f_mirrored)(void* ctx, int x, int y, int w, const uint8_t* cov, int n, uint8_t a);  // or null
+    bool (*f_cropped)(void* ctx, const raster_mirrored_row& row);                              // or null
     // w by h pixels from (x, y), all at one coverage
     gfx_result rect(int x, int y, int w, int h, uint8_t a) const {
         if (f_rect != nullptr) return f_rect(ctx, x, y, w, h, a);
@@ -684,7 +697,8 @@ constexpr auto raster_rect_function() -> gfx_result (*)(void*, int, int, int, in
 }
 // true for a renderer with bool mirrored(x, y, w, cov, n, a): a row w wide whose first n
 // pixels have coverages cov, whose last n have them backward, and whose middle is all at a.
-// (It can say no, having drawn nothing)
+// And with bool cropped(row), for as much of one as is wanted. (They can say no, having
+// drawn nothing)
 template <typename T, typename = void>
 struct has_mirrored_run {
     static constexpr bool value = false;
@@ -704,6 +718,14 @@ constexpr auto raster_mirrored_function() -> bool (*)(void*, int, int, int, cons
     }
 }
 template <typename Renderer>
+constexpr auto raster_cropped_function() -> bool (*)(void*, const raster_mirrored_row&) {
+    if constexpr (has_mirrored_run_v<Renderer>) {
+        return [](void* c, const raster_mirrored_row& row) { return ((Renderer*)c)->cropped(row); };
+    } else {
+        return nullptr;
+    }
+}
+template <typename Renderer>
 constexpr auto raster_row_function() -> bool (*)(void*, raster_dense_row&, int) {
     if constexpr (has_dense_row_v<Renderer>) {
         return [](void* c, raster_dense_row& d, int y) { return ((Renderer*)c)->row(d, y); };
@@ -715,7 +737,7 @@ template <typename Renderer>
 raster_renderer_ref make_raster_renderer(Renderer& r) {
     return raster_renderer_ref{&r, [](void* c, int x, int y, int len, const uint8_t* cov) { return ((Renderer*)c)->cover(x, y, len, cov); },
                                [](void* c, int x, int y, int len, uint8_t a) { return ((Renderer*)c)->solid(x, y, len, a); }, raster_row_function<Renderer>(),
-                               raster_rect_function<Renderer>(), raster_mirrored_function<Renderer>()};
+                               raster_rect_function<Renderer>(), raster_mirrored_function<Renderer>(), raster_cropped_function<Renderer>()};
 }
 inline raster_renderer_ref make_raster_renderer(raster_renderer_ref& r) { return r; }
 
@@ -1875,7 +1897,7 @@ class raster_squeeze final {
             *out_result = sides.middle == 0 ? gfx_result::success : renderer.rect(area.x1, area.y1, int(area.x2) - area.x1 + 1, int(area.y2) - area.y1 + 1, sides.middle);
             return true;
         }
-        const raster_renderer_ref to{&s, &raster_squeeze::cover, &raster_squeeze::solid, renderer.f_row != nullptr ? &raster_squeeze::row : nullptr, nullptr, nullptr};
+        const raster_renderer_ref to{&s, &raster_squeeze::cover, &raster_squeeze::solid, renderer.f_row != nullptr ? &raster_squeeze::row : nullptr, nullptr, nullptr, nullptr};
         *out_result = raster_rasterize_core(raster_source_ref{&s, &raster_squeeze::walk, &raster_squeeze::estimate},
                                             srect16(area.x1, int16_t(s.in(area.y1)), area.x2, int16_t(s.in(area.y2))), rule, cache, to);
         return true;
@@ -1906,8 +1928,8 @@ class raster_mirror final {
         raster_dense_band d;
         d.w = w;
         d.words = (w + 31) / 32;
-        d.x1 = m_x;
-        d.x2 = m_x + w - 1;
+        d.x1 = m_x + m_skip;
+        d.x2 = d.x1 + w - 1;
         d.left = d.x1 * raster_one;
         d.right = (d.x2 + 1) * raster_one;
         int32_t hmax = raster_dense_rows(w, bytes);
@@ -1933,7 +1955,8 @@ class raster_mirror final {
     // one row and its mirror image, full pixels wide in all. The sums become coverages in
     // the same memory: a byte is never ahead of the sum it comes from
     gfx_result sweep(int32_t* acc, const uint32_t* mask, int32_t y, const raster_renderer_ref& renderer) const {
-        const int32_t x = m_x, w = m_w, full = m_full;
+        // (the columns out of sight on the left are out of sight on the right as well)
+        const int32_t x = m_x + m_skip, w = m_w, full = m_full - 2 * m_skip;
         int32_t i = 0, end = 0;
         for (int32_t k = 0, words = (w + 31) / 32; k < words; ++k) {
             if (mask[k] == 0) continue;
@@ -1956,7 +1979,7 @@ class raster_mirror final {
             last = a;
             cov[i - first] = uint8_t(a);
         }
-        if (end == w) {
+        if (end == w && m_halves) {
             const int32_t whole = sum + acc[w];
             if (w * 2 > full) {
                 // the middle column has both halves' edges in it: what the left's leave
@@ -1980,6 +2003,7 @@ class raster_mirror final {
     // row y, w wide, and its image below, those of them that are wanted: cov, a in the
     // middle, and cov backward. The sides can share a column
     gfx_result draw(int32_t x, int32_t y, int32_t w, uint8_t* cov, int32_t n, uint8_t a, const raster_renderer_ref& renderer) const {
+        if (x < m_from_x || x + w - 1 > m_to_x) return crop(x, y, w, cov, n, a, renderer);
         int32_t ys[2];
         int count = 0;
         if (y >= m_y1 && y <= m_y2) ys[count++] = y;
@@ -2010,12 +2034,60 @@ class raster_mirror final {
         }
         return gfx_result::success;
     }
+    // draw(), where some of the row's columns are out of sight
+    GFX_NOINLINE gfx_result crop(int32_t x, int32_t y, int32_t w, uint8_t* cov, int32_t n, uint8_t a, const raster_renderer_ref& renderer) const {
+        raster_mirrored_row d;
+        int count = 0;
+        if (y >= m_y1 && y <= m_y2) d.ys[count++] = int(y);
+        const int32_t image = m_flip - y;
+        if (m_flips && image > y && image >= m_y1 && image <= m_y2) d.ys[count++] = int(image);
+        d.count = uint8_t(count);
+        const int32_t m = 2 * n > w ? w - n : n;  // the right side, less a shared column
+        d.x = x;
+        d.w = w;
+        d.cov = cov;
+        d.a = a;
+        d.left1 = d.right1 = 0;
+        d.left2 = d.mid1 = n;
+        d.right2 = m;
+        d.mid2 = a != 0 ? w - n : 0;
+        if (x < m_from_x) {
+            // columns out of sight at the left
+            const int32_t from = m_from_x - x;
+            d.left1 = from;
+            if (d.mid1 < from) d.mid1 = from;
+            if (d.right2 > w - from) d.right2 = w - from;
+        }
+        if (x + w - 1 > m_to_x) {
+            const int32_t to = m_to_x - x + 1;
+            d.right1 = w - to;
+            if (d.mid2 > to) d.mid2 = to;
+            if (d.left2 > to) d.left2 = to;
+        }
+        if (renderer.f_cropped != nullptr && renderer.f_cropped(renderer.ctx, d)) return gfx_result::success;
+        gfx_result r = gfx_result::success;
+        for (int k = 0; k < count && r == gfx_result::success; ++k) {
+            if (d.left1 < d.left2) r = renderer.cover(x + d.left1, d.ys[k], d.left2 - d.left1, cov + d.left1);
+            if (r == gfx_result::success && d.mid1 < d.mid2) r = renderer.solid(x + d.mid1, d.ys[k], d.mid2 - d.mid1, a);
+        }
+        if (d.right1 >= d.right2) return r;
+        for (int32_t i = d.right1, j = d.right2 - 1; i < j; ++i, --j) {
+            const uint8_t t = cov[i];
+            cov[i] = cov[j];
+            cov[j] = t;
+        }
+        for (int k = 0; k < count && r == gfx_result::success; ++k) r = renderer.cover(x + w - d.right2, d.ys[k], d.right2 - d.right1, cov + d.right1);
+        return r;
+    }
     GFX_NOINLINE static gfx_result on_stack(const raster_source_ref& source, const raster_mirror& s, const raster_renderer_ref& renderer) {
         alignas(max_align) uint8_t stack[GFX_DRAW_CACHE_STACK_SIZE];
         return s.in(source, stack, sizeof(stack), renderer);
     }
-    int32_t m_x, m_y1, m_y2;   // the first column, and the rows to draw
-    int32_t m_w, m_full;       // the columns of a half, and of the whole
+    int32_t m_x, m_y1, m_y2;     // the shape's first column, and the rows to draw
+    int32_t m_from_x, m_to_x;    // the columns to draw
+    int32_t m_w, m_full;         // the columns of a half to work out, and the whole's
+    int32_t m_skip;              // the columns before them in the half
+    bool m_halves;               // whether they go all the way to the half's end
     int32_t m_top, m_bottom;   // the first and last of the rows that are alike
     int32_t m_from, m_to;      // where the sides start and end, 24.8
     int32_t m_flip;            // a row and its image below add up to this
@@ -2074,7 +2146,7 @@ class raster_mirror final {
                 return s.to.rect(x, s.y, len, s.h, a);
             }
         } s{renderer, t, b - t + 1};
-        const raster_renderer_ref to{&s, &rects::cover, &rects::solid, nullptr, nullptr, nullptr};
+        const raster_renderer_ref to{&s, &rects::cover, &rects::solid, nullptr, nullptr, nullptr, nullptr};
         raster_mirror one = *this;  // (one row, wherever its image is)
         one.m_flips = false;
         return one.rows(source, t, t, mem, bytes, to);
@@ -2085,16 +2157,17 @@ class raster_mirror final {
     GFX_NOINLINE static bool run(const raster_source_ref& source, const raster_sides& sides, const srect16& area, draw_cache* cache,
                                  const raster_renderer_ref& renderer, gfx_result* out_result) {
         // its middle has to be a column's, or between two, for the images to land on pixels
-        // (The area can be wider: a stroke's bounds have some room in them)
         const int32_t left = sides.x1 >> raster_shift, right = (sides.x2 - 1) >> raster_shift;
-        if (sides.cx == 0 || area.x1 > left || area.x2 < right || ((sides.x1 + sides.x2) & (raster_one - 1)) != 0) return false;
+        if (sides.cx == 0 || ((sides.x1 + sides.x2) & (raster_one - 1)) != 0) return false;
         raster_mirror s;
         // (an outline whose hole is all corner, or that hasn't one)
         if (sides.middle == 0 && (2 * sides.cx > sides.x2 - sides.x1 || 2 * sides.cy > sides.y2 - sides.y1)) return false;
         s.m_x = left;
+        s.m_from_x = area.x1 > left ? area.x1 : left;
+        s.m_to_x = area.x2 < right ? area.x2 : right;
         s.m_y1 = area.y1 > (sides.y1 >> raster_shift) ? area.y1 : sides.y1 >> raster_shift;
         s.m_y2 = area.y2 < (sides.y2 - 1) >> raster_shift ? area.y2 : (sides.y2 - 1) >> raster_shift;
-        if (s.m_y1 > s.m_y2) {
+        if (s.m_y1 > s.m_y2 || s.m_from_x > s.m_to_x) {
             *out_result = gfx_result::success;
             return true;
         }
@@ -2110,7 +2183,33 @@ class raster_mirror final {
         s.m_to = sides.y2 - sides.cy;
         s.m_top = (s.m_from + raster_one - 1) >> raster_shift;
         s.m_bottom = (s.m_to >> raster_shift) - 1;
-        if (s.m_w < 1 || s.m_w > k_most || s.m_top - (sides.y1 >> raster_shift) > k_most) return false;
+        if (s.m_w < 1) return false;
+        if (s.m_from_x >= left + s.m_w && s.m_to_x <= right - s.m_w && s.m_y1 >= s.m_top && s.m_y2 <= s.m_bottom) {
+            // nowhere near a corner or a side
+            *out_result = sides.middle == 0 ? gfx_result::success
+                                            : renderer.rect(s.m_from_x, s.m_y1, s.m_to_x - s.m_from_x + 1, s.m_y2 - s.m_y1 + 1, sides.middle);
+            return true;
+        }
+        {
+            // The half's columns that show, as themselves or in the image. If both do, the
+            // window has the middle in it. If neither does, the last one says what the
+            // middle is
+            const int32_t end = s.m_w - 1;
+            int32_t c1 = s.m_from_x - left, c2 = s.m_to_x - left;
+            const int32_t i1 = right - s.m_to_x, i2 = right - s.m_from_x;
+            if (c1 > end) {
+                c1 = i1;
+                c2 = i2;
+            } else if (i1 < c1) {
+                c1 = i1;
+            }
+            if (c1 > end) c1 = end;
+            if (c2 > end || i1 <= end) c2 = end > i2 && s.m_from_x - left > end ? i2 : end;
+            s.m_skip = c1;
+            s.m_halves = c2 == end;
+            s.m_w = c2 - c1 + 1;
+        }
+        if (s.m_w > k_most || s.m_top - (sides.y1 >> raster_shift) > k_most) return false;
         // (no row is without a corner: the halves meet at one)
         if (s.m_bottom < s.m_top) {
             s.m_top = (sides.y1 + sides.y2) >> (raster_shift + 1);
@@ -2499,6 +2598,95 @@ class polygon_edges final {
     }
 };
 
+// a row w wide in one color, straight into memory: n pixels at coverages cov, a in the
+// middle, and cov backward. (The sides can share a column.) False, with nothing drawn,
+// where the memory can't be had
+template <typename Destination, typename W>
+GFX_FORCE_INLINE bool blend_mirrored(Destination& dst, int x, int y, int w, const uint8_t* cov, int n, uint8_t a, W color, uint32_t alpha) {
+    using blender = mem_blender_t<Destination>;
+    constexpr size_t ps = Destination::pixel_type::packed_size;
+    const gfx_span s = dst.span(point16(uint16_t(x), uint16_t(y)));
+    if (s.data == nullptr || s.length < uint32_t(w) || !blender::ok(s.data)) return false;
+    blender b(color);
+    uint8_t *p = s.data, *q = p + size_t(w) * ps;
+    if (w > 2 * n && a != 0) {
+        const uint32_t al = alpha == 255 ? a : div255(a * alpha);
+        uint8_t* const m = p + size_t(n) * ps;
+        if (al == 255) fill_packed(m, size_t(w - 2 * n), color);
+        else if (al != 0) b.put_run(m, w - 2 * n, al);
+    }
+    for (int i = 0; i < n; ++i, p += ps) {
+        q -= ps;
+        uint32_t v = cov[i];
+        if (alpha != 255) v = div255(v * alpha);
+        if (v == 0) continue;
+        if (v == 255) {
+            blender::store(p, b.solid);
+            blender::store(q, b.solid);
+        } else {
+            b.put(p, v);
+            if (q != p) b.put(q, v);
+        }
+    }
+    return true;
+}
+// n pixels at coverages cov, step bytes from each to the next. (Not in blend_cropped(),
+// which is the quicker for having its blender to itself)
+template <typename Destination>
+GFX_NOINLINE void blend_end(const uint8_t* cov, int n, uint8_t* p, ptrdiff_t step, const mem_blender_t<Destination>& from, uint32_t alpha) {
+    mem_blender_t<Destination> b(from);
+    for (; n > 0; --n, ++cov, p += step) {
+        uint32_t v = *cov;
+        if (alpha != 255) v = div255(v * alpha);
+        if (v == 255) b.store(p, b.solid);
+        else if (v != 0) b.put(p, v);
+    }
+}
+// as much of a mirrored row as is in sight, at one of its ys. False, with nothing drawn,
+// where the memory can't be had
+template <typename Destination, typename W>
+inline bool blend_cropped(Destination& dst, const raster_mirrored_row& d, int y, mem_blender_t<Destination>& to, W color, uint32_t alpha) {
+    using blender = mem_blender_t<Destination>;
+    constexpr size_t ps = Destination::pixel_type::packed_size;
+    // from the first pixel that's wanted, to the last
+    const int first = d.left1, len = d.w - d.right1 - first;
+    if (len <= 0) return true;
+    const gfx_span s = dst.span(point16(uint16_t(d.x + first), uint16_t(y)));
+    if (s.data == nullptr || s.length < uint32_t(len) || !blender::ok(s.data)) return false;
+    if (d.mid1 < d.mid2) {
+        const uint32_t al = alpha == 255 ? d.a : div255(d.a * alpha);
+        uint8_t* const m = s.data + size_t(d.mid1 - first) * ps;
+        if (al == 255) fill_packed(m, size_t(d.mid2 - d.mid1), color);
+        else if (al != 0) to.put_run(m, d.mid2 - d.mid1, al);
+    }
+    uint8_t *p = s.data, *q = p + size_t(len) * ps;
+    // (in locals: the pixels could be the row's members, for all the compiler knows)
+    const uint8_t* const cov = d.cov;
+    int i = d.left1, j = d.right1;
+    const int left = d.left2, right = d.right2;
+    if (i == j) {
+        // both ends at once, as far as they both go
+        blender b(to);
+        for (const int n = left < right ? left : right; i < n; ++i, p += ps) {
+            q -= ps;
+            uint32_t v = cov[i];
+            if (alpha != 255) v = div255(v * alpha);
+            if (v == 0) continue;
+            if (v == 255) {
+                blender::store(p, b.solid);
+                blender::store(q, b.solid);
+            } else {
+                b.put(p, v);
+                b.put(q, v);
+            }
+        }
+        j = i;
+    }
+    if (i < left) blend_end<Destination>(cov + i, left - i, p, ptrdiff_t(ps), to, alpha);
+    if (j < right) blend_end<Destination>(cov + j, right - j, q - ps, -ptrdiff_t(ps), to, alpha);
+    return true;
+}
+
 // Draws coverage runs in one solid color. Destinations that can be read are
 // blended by coverage; write-only destinations get the pixels at least half
 // covered, opaque.
@@ -2670,35 +2858,22 @@ class solid_span_renderer final {
     static constexpr bool draws_mirrored = draws_rows;
     bool mirrored(int x, int y, int w, const uint8_t* cov, int n, uint8_t a) {
         if constexpr (draws_rows) {
-            using blender = mem_blender_t<Destination>;
-            constexpr size_t ps = Destination::pixel_type::packed_size;
-            const gfx_span s = m_dst.span(point16(uint16_t(x), uint16_t(y)));
-            if (s.data == nullptr || s.length < uint32_t(w) || !blender::ok(s.data)) return false;
-            const uint32_t alpha = m_w.alpha();
-            blender b(m_w.color());
-            uint8_t *p = s.data, *q = p + size_t(w) * ps;
-            if (w > 2 * n && a != 0) {
-                const uint32_t al = alpha == 255 ? a : div255(a * alpha);
-                uint8_t* const m = p + size_t(n) * ps;
-                if (al == 255) fill_packed(m, size_t(w - 2 * n), m_w.color());
-                else if (al != 0) b.put_run(m, w - 2 * n, al);
-            }
-            for (int i = 0; i < n; ++i, p += ps) {
-                q -= ps;
-                uint32_t v = cov[i];
-                if (alpha != 255) v = div255(v * alpha);
-                if (v == 0) continue;
-                if (v == 255) {
-                    blender::store(p, b.solid);
-                    blender::store(q, b.solid);
-                } else {
-                    b.put(p, v);
-                    if (q != p) b.put(q, v);
-                }
-            }
-            return true;
+            return blend_mirrored(m_dst, x, y, w, cov, n, a, m_w.color(), m_w.alpha());
         } else {
             (void)x, (void)y, (void)w, (void)cov, (void)n, (void)a;
+            return false;
+        }
+    }
+    // and as much of one as is in sight
+    bool cropped(const raster_mirrored_row& d) {
+        if constexpr (draws_rows) {
+            mem_blender_t<Destination> b(m_w.color());
+            // (one row's memory is like another's: if the first can be had, so can the next)
+            for (int k = 0; k < d.count; ++k)
+                if (!blend_cropped(m_dst, d, d.ys[k], b, m_w.color(), m_w.alpha())) return false;
+            return true;
+        } else {
+            (void)d;
             return false;
         }
     }

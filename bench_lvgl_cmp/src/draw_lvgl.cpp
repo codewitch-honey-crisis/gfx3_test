@@ -260,6 +260,7 @@ void lvgl_label() {
 void lvgl_label4() {
     draw([](lv_layer_t* l) { text(l, k_label, &noto_sans_bold_15_lv4, 110, 112, 200, 16, k_ink); });
 }
+void lvgl_label_vector() { lvgl_label(); }  // (LVGL's font is a raster one)
 void lvgl_button() {
     draw([](lv_layer_t* l) {
         lv_draw_rect_dsc_t d;
@@ -301,6 +302,62 @@ void lvgl_big_image() { picture(&g_sprite_dsc, 64, 60, 0, 768); }
 void lvgl_big_text() {
     draw([](lv_layer_t* l) { text(l, k_lines, &noto_sans_bold_15_lv8, k_text_x, k_text_y, 240, 96, k_ink); });
 }
+void lvgl_big_text_vector() { lvgl_big_text(); }
+namespace {
+void lay_fill(lv_layer_t* l, const box& b, int radius, uint32_t color) {
+    lv_draw_fill_dsc_t d;
+    lv_draw_fill_dsc_init(&d);
+    d.color = rgb(color);
+    d.radius = radius;
+    const lv_area_t a = area(b);
+    lv_draw_fill(l, &d, &a);
+}
+const window& seen() {
+    static window w;
+    w = window{nullptr, int16_t(g_window.x1), int16_t(g_window.y1), int16_t(lv_area_get_width(&g_window)), int16_t(lv_area_get_height(&g_window))};
+    return w;
+}
+}  // namespace
+void lvgl_scroll_list() {
+    draw([](lv_layer_t* l) {
+        lay_fill(l, box{0, 0, 319, 239}, 0, k_white);
+        each_row(k_list_row, seen(), [&](int i, int y) {
+            const list_row& r = row_at(i);
+            text(l, r.title, &noto_sans_bold_15_lv8, 12, y + 7, 130, 16, k_dark);
+            text(l, r.detail, &noto_sans_bold_15_lv8, 146, y + 7, 170, 16, k_ink);
+            lay_fill(l, box{12, int16_t(y + k_list_row - 1), 307, int16_t(y + k_list_row - 1)}, 0, k_rule);
+        });
+    });
+}
+void lvgl_scroll_list_vector() { lvgl_scroll_list(); }
+void lvgl_scroll_cards() {
+    draw([](lv_layer_t* l) {
+        lay_fill(l, box{0, 0, 319, 239}, 0, k_page);
+        each_row(k_card_row, seen(), [&](int i, int y) {
+            const list_row& r = row_at(i);
+            // the card, its picture, its two lines, and a switch
+            lv_draw_rect_dsc_t d;
+            lv_draw_rect_dsc_init(&d);
+            d.radius = 8;
+            d.bg_color = rgb(k_white);
+            d.border_color = rgb(k_rule);
+            d.border_width = 1;
+            lv_area_t a = {8, y + 4, 311, y + 59};
+            lv_draw_rect(l, &d, &a);
+            lv_draw_image_dsc_t m;
+            lv_draw_image_dsc_init(&m);
+            m.src = &g_alpha_dsc;
+            a = lv_area_t{16, y + 12, 79, y + 51};
+            lv_draw_image(l, &m, &a);
+            text(l, r.title, &noto_sans_bold_15_lv8, 88, y + 14, 160, 16, k_dark);
+            text(l, r.detail, &noto_sans_bold_15_lv8, 88, y + 34, 160, 16, k_ink);
+            lay_fill(l, box{260, int16_t(y + 21), 299, int16_t(y + 42)}, LV_RADIUS_CIRCLE, r.on ? k_ink : k_gray);
+            const int16_t knob = int16_t(r.on ? 280 : 262);
+            lay_fill(l, box{knob, int16_t(y + 23), int16_t(knob + 17), int16_t(y + 40)}, LV_RADIUS_CIRCLE, k_white);
+        });
+    });
+}
+void lvgl_scroll_cards_vector() { lvgl_scroll_cards(); }
 void lvgl_big_card() {
     draw([](lv_layer_t* l) {
         lv_draw_rect_dsc_t d;

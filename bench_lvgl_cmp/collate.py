@@ -18,6 +18,8 @@ GROUPS = {
     "strips": "Big shapes over a 320x240 screen, in 5 strips of 48 rows",
     "corner": "Big shapes through a 48x48 window at their corner",
     "middle": "Big shapes through a 48x48 window inside them",
+    "scroll": "A frame of a moving list, over a 320x240 screen in 5 strips of 48 rows: the drawing alone",
+    "scroll-screen": "A frame of a moving list into a whole 320x240 bitmap",
     "screen": "Big shapes into a whole 320x240 bitmap (PSRAM on an ESP32, RAM2 on a Teensy)",
 }
 LIBS = ("lvgl", "gfx3", "gfx3+cache")

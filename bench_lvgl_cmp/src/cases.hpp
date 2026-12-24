@@ -9,6 +9,7 @@
 #define BENCH_LVGL_CASES_HPP
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 namespace cmp {
 struct window {
@@ -52,6 +53,7 @@ enum struct mode : uint8_t {
     X(image_turned, "image rgb565 32x32 turned 30deg")\
     X(label, "label 14 chars 8bpp")                   \
     X(label4, "label 14 chars (LVGL 4bpp)")           \
+    X(label_vector, "label 14 chars (gfx3 vector font)") \
     X(button, "button: shadow gradient border label")
 // big: most of the screen, so it's drawn a strip or a tile at a time
 #define CMP_BIG_CASES(X)                              \
@@ -67,7 +69,16 @@ enum struct mode : uint8_t {
     X(big_graph, "polyline 101pt w3 round")           \
     X(big_image, "image rgb565 64x40 at 3x")          \
     X(big_text, "label 6 lines 8bpp")                 \
+    X(big_text_vector, "label 6 lines (gfx3 vector font)") \
     X(big_card, "card: shadow fill border text bar")
+
+// scroll: a frame of a list that's moving, 5 pixels a frame. All of the screen's redrawn, as
+// LVGL does when it scrolls. A row that isn't in the window is skipped, by both
+#define CMP_SCROLL_CASES(X)                                        \
+    X(scroll_list, "settings list")                                \
+    X(scroll_list_vector, "settings list (gfx3 vector font)")      \
+    X(scroll_cards, "cards")                                       \
+    X(scroll_cards_vector, "cards (gfx3 vector font)")
 
 struct draw_case {
     const char* name;
@@ -79,10 +90,12 @@ struct draw_case {
     void gfx3_##fn(mode m);
 CMP_SMALL_CASES(CMP_DECLARE)
 CMP_BIG_CASES(CMP_DECLARE)
+CMP_SCROLL_CASES(CMP_DECLARE)
 #undef CMP_DECLARE
 #define CMP_ROW(fn, name) {name, lvgl_##fn, gfx3_##fn},
 static const draw_case k_small[] = {CMP_SMALL_CASES(CMP_ROW)};
 static const draw_case k_big[] = {CMP_BIG_CASES(CMP_ROW)};
+static const draw_case k_scroll[] = {CMP_SCROLL_CASES(CMP_ROW)};
 #undef CMP_ROW
 
 // ---- what both libraries need setting up ----
@@ -127,6 +140,35 @@ static constexpr const char* k_lines =
     "liquor jugs! 0123456789\n"
     "Heater: 72.5 F  Fan: 40%\n"
     "Pump: on (since 12:45)";
+
+// ---- the scrolling lists ----
+static constexpr int k_rows = 40, k_list_row = 32, k_card_row = 64;
+static constexpr uint32_t k_page = 0xE8EBF0, k_rule = 0xC8CCD4;
+inline int g_scroll = 0;  // how far down the list the top of the screen is
+struct list_row {
+    char title[20], detail[28];
+    bool on;
+};
+inline const list_row& row_at(int i) {
+    static list_row rows[k_rows];
+    if (rows[0].title[0] == 0) {
+        static const char* const names[] = {"Living room", "Kitchen", "Heat pump", "Water tank", "Greenhouse", "Workshop", "Garage door", "Solar array"};
+        for (int k = 0; k < k_rows; ++k) {
+            (void)snprintf(rows[k].title, sizeof(rows[k].title), "%s %d", names[k % 8], k / 8 + 1);
+            (void)snprintf(rows[k].detail, sizeof(rows[k].detail), "%d.%d C, %d%%, %d W", 15 + k * 7 % 20, k * 3 % 10, 30 + k * 11 % 60, k * 137 % 2000);
+            rows[k].on = k % 3 != 0;
+        }
+    }
+    return rows[i];
+}
+// calls fn(i, y) for each row that's in the window, its top at y
+template <typename Fn>
+void each_row(int height, const window& w, Fn fn) {
+    for (int i = 0; i < k_rows; ++i) {
+        const int y = i * height - g_scroll;
+        if (y <= w.y + w.h - 1 && y + height > w.y) fn(i, y);
+    }
+}
 
 // ---- colors, 0xRRGGBB ----
 static constexpr uint32_t k_ink = 0x4169E1, k_dark = 0x1E3264, k_light = 0xA0C0FF, k_white = 0xFFFFFF, k_black = 0x000000, k_gray = 0xD0D4DC;

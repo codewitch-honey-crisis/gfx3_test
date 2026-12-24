@@ -741,3 +741,53 @@ TEST(whole_rectangles) {
     }
     CHECK_EQ(bad, 0);
 }
+
+// A window onto a small round shape: only the corner that shows is worked out, and it has
+// to be the whole shape's, wherever the window's edges fall
+template <typename P>
+static int windows_onto_shapes(int count) {
+    const size16 size(70, 50);
+    static uint8_t m1[70 * 50 * 4], m2[70 * 50 * 4];
+    bitmap<P> whole(size, m1), tiled(size, m2);
+    uint32_t seed = 7;
+    const auto pick = [&](int from, int to) {
+        seed = seed * 1103515245u + 12345u;
+        return from + int((seed >> 16) % uint32_t(to - from + 1));
+    };
+    int bad = 0;
+    for (int i = 0; i < count; ++i) {
+        memset(m1, 0x55, sizeof(m1));
+        memset(m2, 0x55, sizeof(m2));
+        const int x = pick(-10, 30), y = pick(-10, 25), w = pick(0, 60), h = pick(0, 45), r = pick(1, 24), what = pick(0, 7);
+        const srect16 box(int16_t(x), int16_t(y), int16_t(x + w), int16_t(y + h));
+        const rgba_pixel<32> color(230, 90, 20, uint8_t(pick(0, 1) != 0 ? 255 : 140));
+        const gradient_stop<rgba_pixel<32>> stops[] = {{0, rgba_pixel<32>(255, 0, 0, 255)}, {1, rgba_pixel<32>(0, 0, 255, 120)}};
+        const linear_gradient upright(spoint16(0, int16_t(y)), spoint16(0, int16_t(y + h + 1)), stops);
+        const auto shape = [&](bitmap<P>& to, const srect16& clip) {
+            switch (what) {
+                case 0: case 1: return draw::filled_rounded_rectangle(to, box, color, int16_t(r), draw_cache_none, clip);
+                case 2: return draw::filled_ellipse(to, box, color, draw_cache_none, clip);
+                case 3: return draw::rounded_rectangle(to, box, color, int16_t(r), 1 + r % 5, draw_cache_none, clip);
+                case 4: return draw::ellipse(to, box, color, 1 + r % 5, draw_cache_none, clip);
+                case 5: return draw::filled_ellipse(to, box, upright, draw_cache_none, clip);
+                default: return draw::filled_rounded_rectangle(to, box, upright, int16_t(r), draw_cache_none, clip);
+            }
+        };
+        if (shape(whole, srect16(0, 0, 69, 49)) != gfx_result::success) ++bad;
+        const int tw = pick(1, 40), th = pick(1, 30);
+        for (int ty = 0; ty < 50; ty += th) {
+            for (int tx = 0; tx < 70; tx += tw) {
+                const srect16 tile(int16_t(tx), int16_t(ty), int16_t(tx + tw > 70 ? 69 : tx + tw - 1), int16_t(ty + th > 50 ? 49 : ty + th - 1));
+                if (shape(tiled, tile) != gfx_result::success) ++bad;
+            }
+        }
+        if (!test::near_pixels(whole, tiled)) ++bad;
+    }
+    return bad;
+}
+TEST(shapes_windows_match_the_whole) {
+    CHECK_EQ(windows_onto_shapes<rgb_pixel<16>>(1500), 0);
+    CHECK_EQ(windows_onto_shapes<gsc_pixel<8>>(1500), 0);
+    // (not straight into memory)
+    CHECK_EQ(windows_onto_shapes<gsc_pixel<4>>(500), 0);
+}

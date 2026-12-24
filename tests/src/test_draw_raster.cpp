@@ -445,7 +445,8 @@ TEST(ellipse_covers_window) {
         const rgba_pixel<32> ink(200, 90, 30, k % 2 ? 255 : 120);
         CHECK(draw::rasterize(a, e, ink, fill_rule::non_zero, clip) == gfx_result::success);
         CHECK(draw::rasterize(b, plain{e}, ink, fill_rule::non_zero, clip) == gfx_result::success);
-        CHECK(memcmp(am, bm, sizeof(am)) == 0);
+        // (a window onto a small one's edge is drawn from its mirror image: see test_near.hpp)
+        CHECK(e.covers(clip) ? memcmp(am, bm, sizeof(am)) == 0 : test::near_pixels(a, b));
     }
     printf("    windows inside an ellipse: %d of 6000\n", inside);
     CHECK(inside > 1000);

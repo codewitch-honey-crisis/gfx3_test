@@ -10,6 +10,26 @@ TEST(core_version) {
     CHECK_EQ(gfx::version().major, 3);
 }
 
+// uix's names for gfx's types are the same types, and both namespaces can be used at once
+namespace both {
+using namespace gfx;
+using namespace uix;
+static_assert(gfx::helpers::is_same_v<srect16, gfx::srect16>);
+static_assert(gfx::helpers::is_same_v<uix_result, gfx_result>);
+static_assert(gfx::helpers::is_same_v<text_encoder, gfx::text_encoder>);
+}  // namespace both
+TEST(core_aliases) {
+    const uix::srect16 r(uix::spoint16(-4, 2), uix::ssize16(10, 5));
+    CHECK_EQ(r.x2, 5);
+    static const uix::spoint16 points[] = {{0, 0}, {9, 0}, {4, 7}};
+    CHECK_EQ(uix::const_spath16(points).size(), size_t(3));
+#ifndef GFX_NO_FLOATING_POINT
+    CHECK(uix::pointr(1.5f, 2).x == 1.5f);
+#endif
+    const uix::uix_result res = gfx::gfx_result::out_of_memory;
+    CHECK(res != uix::uix_result::success);
+}
+
 // what a control draws on: a surface of the frame at any depth, always one type
 TEST(core_nested_controls_share_a_type) {
     using frame_type = gfx::static_bitmap<gfx::rgb_pixel<16>, 40, 30>;

@@ -1,4 +1,4 @@
-# gfx 3.0 handoff (2026-12-23, sessions 2-30)
+# gfx 3.0 handoff (2026-12-24, sessions 2-31)
 
 
 ## New user notes (remove as necessary in successive handoffs)
@@ -1262,7 +1262,46 @@ Everything on the list was done or answered. **gfx needs htcw_io 2.1.0** now (pi
 - **Pixels can be a step or two of 255 off** what they were, in about a third of 100,000 random shapes (a few pixels of each). Across, an edge's image is exact. Upside down it can round the other way, as edges are cut into rows from their upper end. (Taking both ends from the shape was exact, and about 30% slower. The user chose the image.) So a shape drawn by two routes (a transform, a clip shape, a window that cuts it upright) can differ that much, and the tests that compare routes use `test_near.hpp`. Horizontal strips still match exactly.
 - **Whole-pixel rectangles** (`raster_square`): `filled_rectangle` and mitered `rectangle` outlines on whole pixels are one or four fills, clipped or not and in any paint. A 1 pixel outline: 578 to 56 ns on the desktop for 4x4, 1037 to about 125 for 60x60. Not under `GFX_RASTER_SMALL`: the AVR paint program has no room for it.
 - **Would edges that know they're curves help?** (The user's question.) They're lines by the time the rasterizer sees them. In the 100x40 r8 case, making the chords and cutting them into rows is 23% of what's left, so a curve that cost nothing would save that much, and a real one perhaps half of it. Every sink, transform, clip and stroke would have to know about them. Not worth it now.
-- **Not run on hardware**, any of it.
+- **On the boards** (the user's runs, Dec 23; `*_lvgl_gfx3_bench_new.md`). gfx3 before and after, then LVGL, with caches:
+
+  | | Core2 | S3 | Teensy 4.1 |
+  | --- | --- | --- | --- |
+  | rrect 100x40 r8 | 338 to 197 us (145) | 303 to 85 us (101) | 44 to 25 us (34) |
+  | circle r20 | 375 to 224 us (231) | 258 to 141 us (165) | 78 to 41 us (62) |
+  | border 100x40 r8 w2 | 409 to 194 us (286) | 341 to 109 us (183) | 55 to 27 us (66) |
+  | strip group against LVGL, mean | 1.25x | 1.27x | 1.48x |
+
+  - **Still behind LVGL:** the 100x40 r8 rrect on the Core2 (0.74x). Upright gradients in small shapes (0.59x to 0.81x). **A 48x48 window on a big rounded rectangle's corner: 0.38x on the Core2 and 0.63x on the S3.** That one is what redrawing a dirty area is, so uix needs it. `raster_mirror` won't take a window narrower than the shape: it could draw just the corner that shows. Arcs on the ESP32s (about 0.5x).
+  - **Tiny draws got slower on the Core2** by about 6 us: rect 4x4 from 3.7 to 10 us, and to 6.9 in the cache column, which runs the same code. A 1 pixel level line, whose code didn't change, went from 3.4 to 9.7. So it looks like the flash cache rather than the work, but that isn't confirmed. The Teensy is 5 to 7% slower at shapes this didn't touch (lines, arcs, big circles), and QEMU's counts for those are within 1.5%, so that's probably how the code is laid out. Not confirmed either.
+
+## Can it scroll? (session 31)
+
+The user wants scrolling proven before the serious uix work, and gfx3 tested against LVGL with raster and vector fonts.
+
+- **`bench_lvgl_cmp` has scroll groups:** two lists (settings rows, and cards with a border, an alpha picture, two lines of text and a switch), redrawn whole each frame and 5 pixels further each time, in five strips and into a whole bitmap. Each with gfx3's raster font and with TrueType outlines. LVGL draws its raster font in both.
+- **Gradients that are level along a row keep the row's color** (`paint_span_renderer::find_row`), where each piece of a row worked it out again, and are drawn mirrored like solid colors.
+- **`raster_mirror` takes windows narrower than the shape.** It works out only the columns that show, and hands the renderer the part of the row that's in sight (`raster_mirrored_row`, `cropped()`). Whole rows still go by `mirrored()`: one function for both cost whole shapes 5 to 10%.
+
+Cortex-M7 instructions in QEMU, with caches (before, now, LVGL):
+
+| | before | now | LVGL |
+| --- | ---: | ---: | ---: |
+| strip: rrect 100x40 r8 vertical gradient | 36.6 k | 25.2 k | 27.2 k |
+| strips: rrect 200x150 r16 vertical gradient | 127.5 k | 104.9 k | 182.0 k |
+| corner: rrect 200x150 r16 vertical gradient | 39.4 k | 27.6 k | 34.1 k |
+| corner: rrect 200x150 r16 50% | 22.0 k | 21.1 k | 27.0 k |
+| corner: rrect 200x150 r16 | 18.5 k | 18.4 k | 14.6 k |
+| strip: rrect 100x40 r8 | 14.3 k | 14.5 k | 16.7 k |
+| scroll: settings list | 694.3 k | 694.2 k | 698.8 k |
+| scroll: settings list (gfx3 vector font) | 791.7 k | 791.7 k | 698.8 k |
+| scroll: cards | 984.6 k | 990.2 k | 1056.8 k |
+| scroll: cards (gfx3 vector font) | 1039.0 k | 1044.4 k | 1056.8 k |
+
+- **The solid corner window is no better in instructions.** The Core2 took about 4 cycles for each of those, and about 2 for most cases, so the time was going somewhere a count doesn't show (flash cache misses, probably). The new path is different code, so it may do better or not: **only the boards can say.** If it doesn't, the next thing to try is keeping small corners' coverage between draws, as LVGL does with its circle cache. A list's rows all have the same corners.
+- **A vector glyph costs about 27 k instructions the first time**, and about 3 k from the glyph cache. Without a cache, vector text can't scroll.
+- What's left in a scroll frame is mostly blending: half of the settings list is glyph pixels, and the picture is the biggest thing in the cards. Neither loop has slack that I could see.
+- **The vector font cases overflowed a Teensy's RAM1** (its code, and constants that aren't PROGMEM, are there, and code takes it 32 KB at a time). LVGL's pool went from 48 to 24 KB (it uses about 10 at most) and its unused Montserrat font was left out: 38 KB back, and nothing that's timed moved. QEMU's counts are the same. Linked against Teensy's own core and linker script with GCC 13, it now has room for one more 32 KB block of code than it needs. If it fills up again, make the vector font cases a project of their own.
+- The Core2 and S3 haven't reported on this yet.
 
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 

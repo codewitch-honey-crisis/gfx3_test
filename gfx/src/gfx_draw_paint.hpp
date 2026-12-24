@@ -2017,6 +2017,16 @@ class paint_span_renderer final {
     // what the context said of its rows, and the last solid run it filled
     bool m_level, m_alike, m_opaque;
     int m_last_x, m_last_y, m_last_n;
+    // where rows are level, the last one's color: a row is drawn in up to three pieces
+    int m_row;
+    W m_row_color;
+    uint8_t m_row_alpha;
+
+    void find_row(int x, int y) {
+        if (y == m_row) return;
+        m_ctx.fill(x, y, 1, &m_row_color, &m_row_alpha);
+        m_row = y;
+    }
 
     // A solid run without working out each pixel, where the paint allows it: one
     // color along the row, or the row above over again. False when it doesn't
@@ -2028,14 +2038,12 @@ class paint_span_renderer final {
             const gfx_span s = m_dst.span(point16(uint16_t(x), uint16_t(y)));
             if (s.data == nullptr || s.length < uint32_t(len) || !blender::ok(s.data)) return false;
             if (m_level) {
-                W px;
-                uint8_t al;
-                m_ctx.fill(x, y, 1, &px, &al);
-                const uint32_t a = uni == 255 ? al : div255(uint32_t(al) * uni);
+                find_row(x, y);
+                const uint32_t a = uni == 255 ? m_row_alpha : div255(uint32_t(m_row_alpha) * uni);
                 if (a >= 255) {
-                    fill_packed(s.data, size_t(len), px);
+                    fill_packed(s.data, size_t(len), m_row_color);
                 } else if (a != 0) {
-                    blender b(px);
+                    blender b(m_row_color);
                     b.put_run(s.data, len, a);
                 }
                 return true;
@@ -2064,10 +2072,8 @@ class paint_span_renderer final {
             if (cov == nullptr && (m_level || m_alike) && easy_run(x, y, len, uni)) return gfx_result::success;
             if constexpr (readable) {
                 if (cov != nullptr && m_level) {
-                    W px;
-                    uint8_t al;
-                    m_ctx.fill(x, y, 1, &px, &al);
-                    return al == 0 ? gfx_result::success : blend_row(m_dst, x, y, len, px, cov, al);
+                    find_row(x, y);
+                    return m_row_alpha == 0 ? gfx_result::success : blend_row(m_dst, x, y, len, m_row_color, cov, m_row_alpha);
                 }
             }
         }
@@ -2142,7 +2148,7 @@ class paint_span_renderer final {
    public:
     template <typename Transform>
     paint_span_renderer(Destination& dst, const Paint& paint, const srect16* clip, const Transform& xform, draw_cache* cache)
-        : m_dst(dst), m_ctx(select::make(paint, xform, cache, readable && mem_blender_t<Destination>::available)), m_clip(), m_visible(false), m_level(false), m_alike(false), m_opaque(false), m_last_x(0), m_last_y(-2), m_last_n(0) {
+        : m_dst(dst), m_ctx(select::make(paint, xform, cache, readable && mem_blender_t<Destination>::available)), m_clip(), m_visible(false), m_level(false), m_alike(false), m_opaque(false), m_last_x(0), m_last_y(-2), m_last_n(0), m_row(-1), m_row_color(), m_row_alpha(0) {
         m_visible = m_ctx.valid() && draw_clip(dst, clip, &m_clip);
         if constexpr (paint_knows_rows_v<context> && mem_blender_t<Destination>::available) {
             m_level = m_visible && m_ctx.level();
@@ -2157,6 +2163,33 @@ class paint_span_renderer final {
     gfx_result cover(int x, int y, int len, const uint8_t* cov) { return run(x, y, len, cov, 255); }
     // len pixels from x, all at coverage a (1..255)
     gfx_result solid(int x, int y, int len, uint8_t a) { return run(x, y, len, nullptr, a); }
+    // a row and its mirror image, where it's one color
+    static constexpr bool draws_mirrored = readable && mem_blender_t<Destination>::available;
+    bool mirrored(int x, int y, int w, const uint8_t* cov, int n, uint8_t a) {
+        if constexpr (draws_mirrored) {
+            if (!m_level) return false;
+            find_row(x, y);
+            return m_row_alpha == 0 || blend_mirrored(m_dst, x, y, w, cov, n, a, m_row_color, m_row_alpha);
+        } else {
+            (void)x, (void)y, (void)w, (void)cov, (void)n, (void)a;
+            return false;
+        }
+    }
+    bool cropped(const raster_mirrored_row& d) {
+        if constexpr (draws_mirrored) {
+            if (!m_level) return false;
+            for (int k = 0; k < d.count; ++k) {
+                find_row(d.x, d.ys[k]);
+                if (m_row_alpha == 0) continue;
+                mem_blender_t<Destination> b(m_row_color);
+                if (!blend_cropped(m_dst, d, d.ys[k], b, m_row_color, m_row_alpha)) return false;
+            }
+            return true;
+        } else {
+            (void)d;
+            return false;
+        }
+    }
 };
 
 // paints (and draw sources passed as paints) take the paint renderer

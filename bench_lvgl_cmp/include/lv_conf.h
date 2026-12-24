@@ -9,7 +9,8 @@
 
 /* LVGL's own heap, as by default: it has no locks, so it's quicker than an ESP32's malloc() */
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_BUILTIN
-#define LV_MEM_SIZE (48 * 1024U)
+/* (LVGL's default is 64 KB. The bench uses under 16, and a Teensy's RAM1 has none to spare) */
+#define LV_MEM_SIZE (24 * 1024U)
 /* memcpy() and memset() from the toolchain: quicker than LVGL's own */
 #define LV_USE_STDLIB_STRING LV_STDLIB_CLIB
 #define LV_USE_STDLIB_SPRINTF LV_STDLIB_BUILTIN
@@ -49,8 +50,10 @@
 #define LV_USE_ASSERT_MALLOC 1
 
 /* no widgets, themes or layouts: only primitives are drawn */
-#define LV_FONT_MONTSERRAT_14 1
-#define LV_FONT_DEFAULT &lv_font_montserrat_14
+/* (its own font isn't drawn, and would take 13 KB of a Teensy's RAM1) */
+#define LV_FONT_MONTSERRAT_14 0
+#define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(noto_sans_bold_15_lv8)
+#define LV_FONT_DEFAULT &noto_sans_bold_15_lv8
 #define LV_USE_ANIMIMG 0
 #define LV_USE_ARC 0
 #define LV_USE_ARCLABEL 0
