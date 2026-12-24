@@ -58,11 +58,13 @@ using rect_orientation = gfx::rect_orientation;
 using text_encoder = gfx::text_encoder;
 /// @brief The encodings that come with gfx.
 using text_encoding = gfx::text_encoding;
-
+/// @brief The standard UIX pixel type
+using uix_pixel = gfx::rgba_pixel<32>;
+using uix_version = gfx::gfx_version;
 /// @brief The version of uix that was compiled (rather than the headers', which are the
 /// UIX_VERSION_ macros). They differ if a build has two copies of the library in it.
 /// @return the version
-gfx::gfx_version version();
+uix_version version();
 /// @brief The clock: milliseconds, from any time, that never jump. It's Arduino's millis(), ESP-IDF's
 /// esp_timer or Zephyr's uptime. Define UIX_MILLISECONDS() to be something else.
 /// @return the time
