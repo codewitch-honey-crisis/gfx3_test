@@ -47,12 +47,12 @@ run() {
 dep2=$root/bench/build/_deps
 dep3=$root/bench/build/gfx3/_deps
 if [ -z "$GFX3_ONLY" ]; then
-    flags="-I$root/gfx2/src -I$dep2/htcw_io-src/src -I$dep2/htcw_bits-src -I$dep2/htcw_data-src -I$dep2/htcw_ml-src/src"
+    flags="-I$dep2/htcw_gfx2-src/src -I$dep2/htcw_io-src/src -I$dep2/htcw_bits-src -I$dep2/htcw_data-src -I$dep2/htcw_ml-src/src"
     deps=
-    objects "$build/gfx2" "$flags" "$root"/gfx2/src/source/*.cpp "$root"/gfx2/src/source/*.c "$dep2"/htcw_*-src/src/source/*.cpp
+    objects "$build/gfx2" "$flags" "$dep2"/htcw_gfx2-src/src/source/*.cpp "$dep2"/htcw_gfx2-src/src/source/*.c "$dep2"/htcw_io-src/src/source/*.cpp "$dep2"/htcw_ml-src/src/source/*.cpp
     run gfx2 "$inc2 -I$root/bench/common $flags" "$build/gfx2/*.o"
 fi
-flags="-I$root/gfx/include -I$dep3/htcw_io-src/src -I$dep3/htcw_bits-src -I$dep3/htcw_ml-src/src"
-deps=$root/gfx/include
-objects "$build/gfx3" "$flags" "$root"/gfx/source/*.cpp "$dep3"/htcw_*-src/src/source/*.cpp
+flags="-I$root/gfx/src -I$dep3/htcw_io-src/src -I$dep3/htcw_bits-src -I$dep3/htcw_ml-src/src"
+deps=$root/gfx/src
+objects "$build/gfx3" "$flags" "$root"/gfx/src/source/*.cpp "$dep3"/htcw_*-src/src/source/*.cpp
 run gfx3 "$inc3 -I$root/bench/common $flags" "$build/gfx3/*.o"

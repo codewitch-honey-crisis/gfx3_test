@@ -6,6 +6,10 @@
 
 GFX has no required settings. These preprocessor symbols change what's compiled. Define them in your build's flags, or in a file called `gfx_conf.h` on the include path, which is included first if it's there. **Every file has to see the same ones**, GFX's own sources included.
 
+- **With Arduino**, put `gfx_conf.h` in your sketchbook's `libraries` folder. A sketch's own folder won't do: see the [platform notes](platforms.md#15.1.settings).
+- **With ESP-IDF**, use `idf.py menuconfig` instead ([section 15.2](platforms.md#15.2)).
+- **`IO_NO_FS` has to be a build flag.** htcw_io doesn't read `gfx_conf.h`.
+
 **Features**
 
 | symbol | |

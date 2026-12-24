@@ -9,7 +9,7 @@ private is left out, as are destructors and default constructors that are only p
 import glob, os, re, subprocess, sys, tempfile
 import xml.etree.ElementTree as ET
 
-root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'gfx', 'include')
+root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'gfx', 'src')
 settings = f'''INPUT="{root}"
 FILE_PATTERNS=*.hpp
 GENERATE_HTML=NO

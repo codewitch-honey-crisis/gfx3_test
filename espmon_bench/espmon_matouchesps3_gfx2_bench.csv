@@ -1,0 +1,11 @@
+bench,lib,target,group,case,variant,ns_per_call,calls,ram,stack
+bench,gfx2,esp32s3@240MHz,screen,empty,,5454096.8,155,25280,1768
+bench,gfx2,esp32s3@240MHz,screen,full,,50761666.7,15,33024,1704
+bench,gfx2,esp32s3@240MHz,screen,full lines,,44553666.7,15,4980,655
+bench,gfx2,esp32s3@240MHz,screen,scroll,,3601612.9,155,15028,1444
+bench,gfx2,esp32s3@240MHz,screen,scroll lines,,971189.0,635,3444,643
+bench,gfx2,esp32s3@240MHz,graph,empty,,1304299.2,635,0,527
+bench,gfx2,esp32s3@240MHz,graph,full,,85879333.3,15,4980,655
+bench,gfx2,esp32s3@240MHz,graph,full lines,,84807666.7,15,4980,655
+bench,gfx2,esp32s3@240MHz,graph,scroll,,3459290.3,155,3444,643
+bench,gfx2,esp32s3@240MHz,graph,scroll lines,,2410174.6,315,3444,655

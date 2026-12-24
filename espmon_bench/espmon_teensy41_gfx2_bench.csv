@@ -1,11 +1,11 @@
 bench,lib,target,group,case,variant,ns_per_call,calls,ram,stack
-bench,gfx2,teensy41@600MHz-ram2,screen,empty,,1055944.9,635,24772,1647
-bench,gfx2,teensy41@600MHz-ram2,screen,full,,11454066.7,75,32744,1647
-bench,gfx2,teensy41@600MHz-ram2,screen,full lines,,10318866.7,75,4948,519
-bench,gfx2,teensy41@600MHz-ram2,screen,scroll,,1116212.6,571,14972,1271
-bench,gfx2,teensy41@600MHz-ram2,screen,scroll lines,,247561.6,2555,3388,615
-bench,gfx2,teensy41@600MHz-ram2,graph,empty,,686643.1,1275,0,367
-bench,gfx2,teensy41@600MHz-ram2,graph,full,,20211857.1,35,4948,535
-bench,gfx2,teensy41@600MHz-ram2,graph,full lines,,19737142.9,35,4948,519
-bench,gfx2,teensy41@600MHz-ram2,graph,scroll,,1194181.1,635,3388,639
-bench,gfx2,teensy41@600MHz-ram2,graph,scroll lines,,614172.5,1275,3404,559
+bench,gfx2,teensy41@600MHz-ram2,screen,empty,,1055905.5,635,24772,1647
+bench,gfx2,teensy41@600MHz-ram2,screen,full,,11454200.0,75,32744,1647
+bench,gfx2,teensy41@600MHz-ram2,screen,full lines,,10318333.3,75,4948,575
+bench,gfx2,teensy41@600MHz-ram2,screen,scroll,,1116039.4,571,14972,1235
+bench,gfx2,teensy41@600MHz-ram2,screen,scroll lines,,247563.6,2555,3388,559
+bench,gfx2,teensy41@600MHz-ram2,graph,empty,,686709.8,1275,0,367
+bench,gfx2,teensy41@600MHz-ram2,graph,full,,20210857.1,35,4948,519
+bench,gfx2,teensy41@600MHz-ram2,graph,full lines,,19737142.9,35,4948,463
+bench,gfx2,teensy41@600MHz-ram2,graph,scroll,,1194165.4,635,3388,583
+bench,gfx2,teensy41@600MHz-ram2,graph,scroll lines,,614164.7,1275,3404,559

@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.24)
 #   cmake --build build --config Release --target compare    runs both, prints the table
 #
 # Programs (in build/, or build/Release/ and build/gfx3/Release/ with Visual Studio):
-#   gfx2_bench   gfx 2.11.9 from this repository's gfx2/ folder (patched; see gfx2/CHANGES.md)
+#   gfx2_bench   gfx 2.11.10, fetched from https://github.com/codewitch-honey-crisis/gfx
 #   gfx3_bench   gfx3 from this repository's gfx/ folder (built in build/gfx3)
 #
 # The two libraries share the gfx namespace (and the htcw_gfx target name), so
@@ -24,10 +24,14 @@ endif()
 
 # ---- gfx2_bench ---------------------------------------------------------------
 include(FetchContent)
-# ../gfx2: 2.11.9 with its out-of-memory crashes fixed (see ../gfx2/CHANGES.md).
-# Its CMakeLists.txt fetches htcw_data and htcw_ml (with FetchContent, included
+# gfx 2.x, from its own repository. Its CMakeLists.txt fetches htcw_data and htcw_ml (with FetchContent, included
 # above), and through them htcw_io and htcw_bits.
-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../gfx2" "${CMAKE_CURRENT_BINARY_DIR}/gfx2")
+FetchContent_Declare(htcw_gfx2
+    GIT_REPOSITORY https://github.com/codewitch-honey-crisis/gfx.git
+    GIT_TAG 2.11.10
+    GIT_SHALLOW ON
+)
+FetchContent_MakeAvailable(htcw_gfx2)
 
 # the headers are listed so the editor knows how to parse them (CMake Tools only
 # answers for files that belong to a target)
@@ -76,7 +80,7 @@ ExternalProject_Add(gfx3_bench
 # so build once before opening those files.
 add_library(gfx3_bench_editor OBJECT EXCLUDE_FROM_ALL gfx3/src/main.cpp gfx3/src/bench_cases.hpp)
 target_include_directories(gfx3_bench_editor PRIVATE
-    "${PROJECT_SOURCE_DIR}/gfx3/src" "${PROJECT_SOURCE_DIR}/common" "${PROJECT_SOURCE_DIR}/../gfx/include"
+    "${PROJECT_SOURCE_DIR}/gfx3/src" "${PROJECT_SOURCE_DIR}/common" "${PROJECT_SOURCE_DIR}/../gfx/src"
     "${GFX3_BENCH_DIR}/_deps/htcw_io-src" "${GFX3_BENCH_DIR}/_deps/htcw_io-src/src" "${GFX3_BENCH_DIR}/_deps/htcw_bits-src")
 
 # ---- compare: run both, join the results ------------------------------------------

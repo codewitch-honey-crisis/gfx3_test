@@ -146,6 +146,8 @@ draw::path(dst, g, color<rgb_pixel<16>>::navy, stroke_style(4));
 
 The last few have something in common: they were about talking to displays. GFX 3 leaves that to your code ([section 2.6](draw_targets.md#2.6)).
 
+[→ Platform notes](platforms.md)
+
 [← Configuration](configuration.md)
 
 [Back to index](index.md)

@@ -15,7 +15,12 @@ endif()
 set(BENCH "${CMAKE_CURRENT_SOURCE_DIR}/../bench")
 
 include(FetchContent)
-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../gfx2" "${CMAKE_CURRENT_BINARY_DIR}/gfx2")
+FetchContent_Declare(htcw_gfx2
+    GIT_REPOSITORY https://github.com/codewitch-honey-crisis/gfx.git
+    GIT_TAG 2.11.10
+    GIT_SHALLOW ON
+)
+FetchContent_MakeAvailable(htcw_gfx2)
 add_executable(gfx2_espmon gfx2/main.cpp gfx2/bench_cases.hpp common/espmon_scene.hpp common/monoxbold_data.hpp common/desktop_main.hpp "${BENCH}/src/bench_malloc.cpp")
 # every malloc() in 2.x is counted, for the ram column
 foreach(t htcw_gfx gfx2_espmon)

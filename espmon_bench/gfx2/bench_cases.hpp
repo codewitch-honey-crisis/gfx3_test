@@ -25,7 +25,7 @@ using namespace gfx;
 using px_t = rgb_pixel<16>;
 using bmp_t = bitmap<px_t>;
 static constexpr const char* k_lib = "gfx2";
-static constexpr const char* k_description = "Espmon's screen in gfx 2.11.9, 320x240 rgb565";
+static constexpr const char* k_description = "Espmon's screen in gfx 2.11.10, 320x240 rgb565";
 inline size_t buffer_bytes() { return 320 * 240 * 2; }  // the graph's backing
 inline size_t sram_buffer_bytes() { return espmon_bench::k_strip_bytes; }
 
@@ -56,7 +56,7 @@ class painter2 final {
     struct label {
         const_buffer_stream stream;
         canvas_path path;
-        rectr bounds;
+        rectf bounds;
         int w, h;
         const char* text;
         bool built;

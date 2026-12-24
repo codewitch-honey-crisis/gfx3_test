@@ -1,23 +1,36 @@
 {
-    "name": "htcw_gfx3",
-    "version": "3.0.0-dev",
-    "description": "gfx 3.0, in development. PlatformIO manifest so builds such as bench/esp32 can use this folder directly (lib_deps = symlink://<path to gfx>).",
-    "keywords": ["graphics", "drawing", "tft", "lcd"],
+    "name": "htcw_gfx",
+    "version": "3.0.0",
+    "description": "A device independent graphics library for embedded and IoT devices",
+    "keywords": ["tft", "lcd","e-paper","e-ink", "graphics", "spi", "parallel", "i2c", "drawing", "jpg", "ttf","vlw", "font", "svg","2d", "vector"],
     "authors": {
-        "name": "honey the codewitch",
+        "name":"honey the codewitch",
         "homepage": "https://www.codeproject.com/Members/code-witch"
     },
     "license": "MIT",
     "frameworks": "*",
     "platforms": "*",
     "build": {
-        "srcDir": "source",
-        "includeDir": "include",
-        "flags": ["-std=gnu++17"],
-        "unflags": ["-std=gnu++11", "-std=gnu++14"]
+        "unflags": ["-std=gnu++11", "-std=gnu++14"],
+        "flags": "-std=gnu++17"
+    },
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/codewitch-honey-crisis/gfx.git"
     },
     "dependencies": {
-        "codewitch-honey-crisis/htcw_io": "~2.1.0",
-        "codewitch-honey-crisis/htcw_ml": "~0.3.1"
+        "codewitch-honey-crisis/htcw_ml": "~0.3.2"
+    },
+    "export": {
+        "exclude":
+        [
+            ".github",
+            ".vscode",
+            "lib",
+            "build",
+            "dist",
+            "tests",
+            "docs/samples"
+        ]
     }
 }

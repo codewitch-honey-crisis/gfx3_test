@@ -59,14 +59,44 @@ add_subdirectory(path/to/gfx)
 target_link_libraries(my_app PRIVATE htcw_gfx)
 ```
 
-**PlatformIO.** The folder has a `library.json`. GFX 3 is in development and isn't in the registry yet, so point at your copy:
+Or without a copy of your own:
+```cmake
+include(FetchContent)
+FetchContent_Declare(htcw_gfx
+    GIT_REPOSITORY https://github.com/codewitch-honey-crisis/gfx.git
+    GIT_TAG 3.0.0
+    GIT_SHALLOW ON
+)
+FetchContent_MakeAvailable(htcw_gfx)
+target_link_libraries(my_app PRIVATE htcw_gfx)
+```
+
+**PlatformIO.** In `platformio.ini`:
 ```ini
-lib_deps = symlink://path/to/gfx
+lib_deps = codewitch-honey-crisis/htcw_gfx@^3.0.0
 build_unflags = -std=gnu++11 -std=gnu++14
 build_flags = -std=gnu++17
 ```
 
-**Anything else.** Compile the source files that `CMakeLists.txt` lists, put `include/` on the include path, and do the same for the dependencies.
+**ESP-IDF** (5.0 or better). From your project's folder:
+```
+idf.py add-dependency "codewitch-honey-crisis/htcw_gfx^3.0.0"
+```
+
+**Arduino.** Install `htcw_gfx` with the Library Manager, along with the dependencies it offers. Some boards need flags changed first, for C++17: see the [platform notes](platforms.md#15.1).
+
+**Zephyr.** Add `gfx`, `htcw_ml`, `htcw_io` and `htcw_bits` to your manifest (or to `ZEPHYR_EXTRA_MODULES`), and in `prj.conf`:
+```
+CONFIG_CPP=y
+CONFIG_STD_CPP17=y
+CONFIG_REQUIRES_FULL_LIBCPP=y
+CONFIG_HTCW_BITS=y
+CONFIG_HTCW_IO=y
+CONFIG_HTCW_ML=y
+CONFIG_HTCW_GFX=y
+```
+
+**Anything else.** Compile the source files in `src/source/`, put `src/` on the include path, and do the same for the dependencies.
 
 Then:
 ```cpp
@@ -77,7 +107,7 @@ using namespace gfx;
 
 ## About these docs
 
-They explain the concepts and show them working. The headers are the reference: every public type and function in `gfx/include` has a doc comment, which editors show as you type.
+They explain the concepts and show them working. The headers are the reference: every public type and function in `src` has a doc comment, which editors show as you type.
 
 In the examples, `using namespace gfx;` is assumed, and these exist unless an example makes its own:
 
@@ -186,5 +216,10 @@ The pictures were drawn by GFX, by the program in [samples](samples/main.cpp).
     - 14.4 [Fonts and images](migrating.md#14.4)
     - 14.5 [The canvas](migrating.md#14.5)
     - 14.6 [In the old docs, and not in 3](migrating.md#14.6)
+15. [Platform notes](platforms.md)
+    - 15.1 [Arduino](platforms.md#15.1)
+    - 15.2 [ESP-IDF](platforms.md#15.2)
+    - 15.3 [PlatformIO](platforms.md#15.3)
+    - 15.4 [Zephyr](platforms.md#15.4)
 
 [Pixels](pixels.md) →

@@ -47,7 +47,7 @@ using namespace gfx;
 using px_t = rgb_pixel<16>;
 using bmp_t = bitmap<px_t>;
 static constexpr const char* k_lib = "gfx2";
-static constexpr const char* k_description = "gfx 2.11.9, 320x240 rgb565";
+static constexpr const char* k_description = "gfx 2.11.10, 320x240 rgb565";
 static constexpr float k_pi = 3.14159265358979f;
 static const size16 k_dim(320, 240);
 // one block serves every bitmap in the run: the 320x240 rgb565 one is the largest

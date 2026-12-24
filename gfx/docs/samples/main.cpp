@@ -1,4 +1,4 @@
-// Draws the pictures in gfx/docs/images. Each function here is one picture, named as its file is.
+// Draws the pictures in docs/images. Each function here is one picture, named as its file is.
 //
 //   gfx3_doc_samples [name]      all of them, or just one
 #include <stdio.h>

@@ -106,14 +106,14 @@ foreach ($program in $programs) {
         $sources += Join-Path $here 'img.S'
     }
     if ($program.All) {
-        $sources += @(Get-ChildItem (Join-Path $root 'gfx/source') -Filter *.cpp | Sort-Object Name | ForEach-Object { $_.FullName })
+        $sources += @(Get-ChildItem (Join-Path $root 'gfx/src/source') -Filter *.cpp | Sort-Object Name | ForEach-Object { $_.FullName })
         $sources += Join-Path $deps 'htcw_io-src/src/source/io_text_encoding.cpp'
         $sources += Join-Path $deps 'htcw_ml-src/src/source/ml_reader_fa.cpp'
     } else {
-        $sources += Join-Path $root 'gfx/source/gfx_core.cpp'
-        $sources += Join-Path $root 'gfx/source/gfx_draw_cache.cpp'
+        $sources += Join-Path $root 'gfx/src/source/gfx_core.cpp'
+        $sources += Join-Path $root 'gfx/src/source/gfx_draw_cache.cpp'
     }
-    $includes = @((Join-Path $root 'gfx/include'), (Join-Path $deps 'htcw_io-src/src'), (Join-Path $deps 'htcw_bits-src'), (Join-Path $deps 'htcw_ml-src/src'))
+    $includes = @((Join-Path $root 'gfx/src'), (Join-Path $deps 'htcw_io-src/src'), (Join-Path $deps 'htcw_bits-src'), (Join-Path $deps 'htcw_ml-src/src'))
 
     # Through a response file: PowerShell 5 and 7 quote a program's arguments differently
     $lines = @($flags)
