@@ -6,6 +6,7 @@
 
 #include "bmp_out.hpp"
 #include "test_harness.hpp"
+#include "test_near.hpp"
 
 using namespace gfx;
 
@@ -359,7 +360,8 @@ gfx_result clip_case(gbmp& b, int k, draw_cache& cache, const Clip& c) {
 
 TEST(shape_clip_is_the_coverage_product) {
     // through a clip shape, each pixel is the drawn shape's coverage times the
-    // clip shape's, rounded once: exactly, for every shape and clip
+    // clip shape's, rounded once, for every shape and clip (within a step: a small shape's
+    // coverage alone comes from its mirrored quarter)
     static uint8_t big[64 * 1024];
     draw_cache all(big, sizeof(big));
     const srect16 rect(10, 8, 110, 85);
@@ -387,7 +389,7 @@ TEST(shape_clip_is_the_coverage_product) {
             CHECK(r == gfx_result::success);
             long bad = 0;
             for (int y = 0; y < H; ++y) {
-                for (int x = 0; x < W; ++x) bad += at(got, x, y) != clip_mul(at(cov_s, x, y), at(cov_c, x, y));
+                for (int x = 0; x < W; ++x) bad += !test::near_pixel(gray(at(got, x, y)), gray(clip_mul(at(cov_s, x, y), at(cov_c, x, y))));
             }
             if (bad) printf("    clip %d shape %d: %ld pixels off the product\n", ci, k, bad);
             CHECK_EQ(bad, 0L);
@@ -433,7 +435,7 @@ TEST(shape_clip_edges) {
         clear(b);
         (void)clip_case(a, k, all, no_clip());
         (void)clip_case(b, k, all, clip_to(rounded_rectangle_edges(srect16(-50, -50, 200, 200), ssize16(0, 0))));
-        CHECK(same(a, b));
+        CHECK(test::near_pixels(a, b));
     }
     // disjoint, or an empty clip shape: nothing, successfully
     gbmp n;
@@ -646,4 +648,96 @@ TEST(draw_cache_that_cannot_grow) {
         }
         CHECK_EQ(heap.left, room);
     }
+}
+
+// a small round shape, filled or outlined, is drawn as half of itself and the mirror image:
+// the same as from all of its edges, at every size, odd and even
+TEST(small_shapes_are_their_edges) {
+    static uint8_t mem[24 * 1024];
+    static uint8_t big[32 * 1024];
+    draw_cache all(big, sizeof(big));
+    edge_list list(mem, sizeof(mem));
+    const srect16 clips[] = {srect16(0, 0, W - 1, H - 1), srect16(0, 14, W - 1, 21), srect16(9, 0, 30, H - 1)};
+    int worst = 0;
+    const auto apart = [&](const gbmp& a, const gbmp& b) {
+        for (int i = 0; i < W * H; ++i) {
+            const int d = int(px(a)[i]) - int(px(b)[i]);
+            worst = d > worst ? d : -d > worst ? -d : worst;
+        }
+    };
+    for (int w = 1; w <= 60; w += w < 12 ? 1 : 7) {
+        for (int h = 1; h <= 60; h += h < 12 ? 1 : 9) {
+            const srect16 r(5, 6, int16_t(4 + w), int16_t(5 + h));
+            const rounded_rectangle_edges round(r, corner_radii(coord(w / 3), coord(h / 4)));
+            const ellipse_edges oval(r);
+            for (int k = 0; k < 2; ++k) {
+                list.clear();
+                if (k == 0) (void)flatten_edges(round, list);
+                else (void)flatten_edges(oval, list);
+                CHECK(!list.empty());
+                for (const srect16& c : clips) {
+                    static gbmp a, b;
+                    clear(a);
+                    clear(b);
+                    CHECK((k == 0 ? draw::rasterize(a, round, white, fill_rule::non_zero, c) : draw::rasterize(a, oval, white, fill_rule::non_zero, c)) == gfx_result::success);
+                    CHECK(draw::rasterize(b, list, white, fill_rule::non_zero, all, c) == gfx_result::success);
+                    apart(a, b);
+                }
+            }
+            for (int width = 1; width <= 7; width += 2) {
+                static gbmp a, b;
+                clear(a);
+                clear(b);
+                // (a matrix that isn't quite the identity takes the edges' way)
+                const matrix still = matrix::create_translate(fixed16_16::from_raw(1), fixed16_16::from_raw(1));
+                const int16_t radius = int16_t((w < h ? w : h) / 3);
+                CHECK(draw::rounded_rectangle(a, r, white, radius, width, all) == gfx_result::success);
+                CHECK(draw::rounded_rectangle(b, r, white, radius, width, still, all) == gfx_result::success);
+                CHECK(draw::ellipse(a, r.offset(66, 0), white, width, all) == gfx_result::success);
+                CHECK(draw::ellipse(b, r.offset(66, 0), white, width, still, all) == gfx_result::success);
+                apart(a, b);
+            }
+        }
+    }
+    if (worst > 2) printf("    small shapes: %d apart\n", worst);
+    CHECK(worst <= 2);
+}
+
+// whole-pixel rectangles and their outlines, exactly: every pixel wholly in or out
+TEST(whole_rectangles) {
+    static const gradient_stop<gray> flat[] = {{0, white}, {1, white}};
+    const linear_gradient paint(spoint16(0, 0), spoint16(40, 30), flat);
+    const srect16 clips[] = {srect16(0, 0, W - 1, H - 1), srect16(12, 9, 25, 17), srect16(0, 0, 11, 40)};
+    int bad = 0;
+    for (int w = 2; w < 24; w += 3) {
+        for (int h = 2; h < 24; h += 5) {
+            const srect16 r(10, 8, int16_t(9 + w), int16_t(7 + h));
+            for (const srect16& c : clips) {
+                for (int width = 0; width <= 9; ++width) {  // 0: filled
+                    if (width != 0 && (width & 1) == 0) continue;  // (an even one ends in half a pixel)
+                    static gbmp a, b;
+                    clear(a);
+                    clear(b);
+                    if (width == 0) {
+                        CHECK(draw::filled_rectangle(a, r, white, c) == gfx_result::success);
+                        CHECK(draw::filled_rectangle(b, r, paint, c) == gfx_result::success);
+                    } else {
+                        CHECK(draw::rectangle(a, r, white, width, line_join::miter, 4, c) == gfx_result::success);
+                        CHECK(draw::rectangle(b, r, paint, width, line_join::miter, 4, c) == gfx_result::success);
+                    }
+                    const int o = width / 2;
+                    for (int y = 0; y < H; ++y) {
+                        for (int x = 0; x < W; ++x) {
+                            const bool outer = x >= r.x1 - o && x <= r.x2 + o && y >= r.y1 - o && y <= r.y2 + o;
+                            const bool hole = width != 0 && x > r.x1 + o && x < r.x2 - o && y > r.y1 + o && y < r.y2 - o;
+                            const bool in = outer && !hole && x >= c.x1 && x <= c.x2 && y >= c.y1 && y <= c.y2;
+                            bad += at(a, x, y) != (in ? 255 : 0);
+                            bad += at(b, x, y) != (in ? 255 : 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CHECK_EQ(bad, 0);
 }

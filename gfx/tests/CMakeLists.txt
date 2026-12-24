@@ -46,6 +46,7 @@ add_executable(gfx3_test
     src/test_draw_scratch.cpp
     src/test_harness.hpp
     src/test_clip.hpp
+    src/test_near.hpp
     src/bmp_out.hpp
 )
 

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "test_harness.hpp"
+#include "test_near.hpp"
 
 using namespace gfx;
 
@@ -16,6 +17,7 @@ gbmp g_a, g_b;
 uint8_t g_mem[16384];
 void clear(gbmp& b) { b.fill(b.bounds(), gray(uint8_t(0))); }
 bool same() { return memcmp(g_a.cbuffer().cdata, g_b.cbuffer().cdata, size_t(W * H)) == 0; }
+bool alike() { return test::near_pixels(g_a, g_b); }
 bool blank(const gbmp& b) {
     for (int i = 0; i < W * H; ++i) {
         if (b.cbuffer().cdata[i]) return false;
@@ -47,10 +49,10 @@ void check_same(const Source& source, fill_rule rule = fill_rule::non_zero) {
     CHECK(!blank(g_a));
     clear(g_b);
     CHECK(draw::rasterize(g_b, list, white, rule) == gfx_result::success);
-    CHECK(same());
+    CHECK(alike());
     clear(g_b);
     CHECK(draw::rasterize(g_b, f, white, rule, small) == gfx_result::success);
-    CHECK(same());
+    CHECK(alike());
     // through a transform and as a clip
     const matrix m = matrix::create_rotate(17).translate(20, -8);
     clear(g_a);

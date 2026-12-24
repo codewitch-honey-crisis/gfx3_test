@@ -579,6 +579,9 @@ struct raster_sink_ref final {
     void* ctx;
     bool (*fn)(void* ctx, int32_t x0, int32_t y0, int32_t x1, int32_t y1);
     int32_t top, bottom;
+    // the quarters of a round shape that are wanted (bit q: quadrant q, as in
+    // raster_quad_chords()). A source may leave the others' chords out
+    uint8_t quarters;
     bool line(int32_t x0, int32_t y0, int32_t x1, int32_t y1) const { return fn(ctx, x0, y0, x1, y1); }
     void band(int32_t* t, int32_t* b) const {
         *t = top;
@@ -588,7 +591,7 @@ struct raster_sink_ref final {
 template <typename Sink>
 raster_sink_ref make_raster_sink(Sink& sink) {
     raster_sink_ref r{&sink, [](void* c, int32_t x0, int32_t y0, int32_t x1, int32_t y1) -> bool { return ((Sink*)c)->line(x0, y0, x1, y1); }, -0x7FFFFFFF,
-                      0x7FFFFFFF};
+                      0x7FFFFFFF, 15};
     if constexpr (has_band_v<Sink>) sink.band(&r.top, &r.bottom);
     return r;
 }
@@ -651,6 +654,7 @@ struct raster_renderer_ref final {
     gfx_result cover(int x, int y, int len, const uint8_t* cov) const { return f_cover(ctx, x, y, len, cov); }
     gfx_result (*f_rect)(void* ctx, int x, int y, int w, int h, uint8_t a);  // or null
     gfx_result solid(int x, int y, int len, uint8_t a) const { return f_solid(ctx, x, y, len, a); }
+    bool (*f_mirrored)(void* ctx, int x, int y, int w, const uint8_t* cov, int n, uint8_t a);  // or null
     // w by h pixels from (x, y), all at one coverage
     gfx_result rect(int x, int y, int w, int h, uint8_t a) const {
         if (f_rect != nullptr) return f_rect(ctx, x, y, w, h, a);
@@ -678,6 +682,27 @@ constexpr auto raster_rect_function() -> gfx_result (*)(void*, int, int, int, in
         return nullptr;
     }
 }
+// true for a renderer with bool mirrored(x, y, w, cov, n, a): a row w wide whose first n
+// pixels have coverages cov, whose last n have them backward, and whose middle is all at a.
+// (It can say no, having drawn nothing)
+template <typename T, typename = void>
+struct has_mirrored_run {
+    static constexpr bool value = false;
+};
+template <typename T>
+inline constexpr bool has_mirrored_run_v = has_mirrored_run<T>::value;
+template <typename T>
+struct has_mirrored_run<T, enable_if_t<T::draws_mirrored>> {
+    static constexpr bool value = true;
+};
+template <typename Renderer>
+constexpr auto raster_mirrored_function() -> bool (*)(void*, int, int, int, const uint8_t*, int, uint8_t) {
+    if constexpr (has_mirrored_run_v<Renderer>) {
+        return [](void* c, int x, int y, int w, const uint8_t* cov, int n, uint8_t a) { return ((Renderer*)c)->mirrored(x, y, w, cov, n, a); };
+    } else {
+        return nullptr;
+    }
+}
 template <typename Renderer>
 constexpr auto raster_row_function() -> bool (*)(void*, raster_dense_row&, int) {
     if constexpr (has_dense_row_v<Renderer>) {
@@ -690,7 +715,7 @@ template <typename Renderer>
 raster_renderer_ref make_raster_renderer(Renderer& r) {
     return raster_renderer_ref{&r, [](void* c, int x, int y, int len, const uint8_t* cov) { return ((Renderer*)c)->cover(x, y, len, cov); },
                                [](void* c, int x, int y, int len, uint8_t a) { return ((Renderer*)c)->solid(x, y, len, a); }, raster_row_function<Renderer>(),
-                               raster_rect_function<Renderer>()};
+                               raster_rect_function<Renderer>(), raster_mirrored_function<Renderer>()};
 }
 inline raster_renderer_ref make_raster_renderer(raster_renderer_ref& r) { return r; }
 
@@ -1712,6 +1737,8 @@ struct has_thin_draw<T, enable_if_t<T::draws_thin>> {
 struct raster_sides final {
     int32_t x1, y1, x2, y2, cx, cy;
     uint8_t middle;  // the coverage past the corners both ways
+    int32_t side;    // how thick an outline's sides are, 24.8 (a filled shape's: 0)
+    bool square;     // whether its corners are square, and wholly filled
 };
 // true for a source with bool sides(raster_sides*) const. (Every edge of it that
 // crosses the rows between the corners is upright)
@@ -1748,6 +1775,34 @@ template <typename T>
 struct takes_any_order<T, enable_if_t<T::any_order>> {
     static constexpr bool value = true;
 };
+// A rectangle or its outline, on whole pixels: there are no edges to work out, so it's one
+// rectangle, or four around the hole. The commonest shape there is, clipped or not and in
+// any paint. False, with nothing drawn, when it isn't on whole pixels
+GFX_NOINLINE inline bool raster_square(const raster_sides& s, const srect16& area, const raster_renderer_ref& renderer, gfx_result* out_result) {
+    if (((s.x1 | s.y1 | s.x2 | s.y2 | s.side) & (raster_one - 1)) != 0) return false;
+    gfx_result r = gfx_result::success;
+    // the pixels from (x1, y1) up to, not into, (x2, y2)
+    const auto fill = [&](int32_t x1, int32_t y1, int32_t x2, int32_t y2) {
+        if (x1 < area.x1) x1 = area.x1;
+        if (y1 < area.y1) y1 = area.y1;
+        if (x2 > int32_t(area.x2) + 1) x2 = int32_t(area.x2) + 1;
+        if (y2 > int32_t(area.y2) + 1) y2 = int32_t(area.y2) + 1;
+        if (r != gfx_result::success || x1 >= x2 || y1 >= y2) return;
+        r = renderer.rect(int(x1), int(y1), int(x2 - x1), int(y2 - y1), 255);
+    };
+    const int32_t x1 = s.x1 >> raster_shift, y1 = s.y1 >> raster_shift, x2 = s.x2 >> raster_shift, y2 = s.y2 >> raster_shift;
+    const int32_t t = s.side >> raster_shift;
+    if (s.middle != 0 || x2 - x1 <= 2 * t || y2 - y1 <= 2 * t) {
+        fill(x1, y1, x2, y2);
+    } else {
+        fill(x1, y1, x2, y1 + t);
+        fill(x1, y1 + t, x1 + t, y2 - t);
+        fill(x2 - t, y1 + t, x2, y2 - t);
+        fill(x1, y2 - t, x2, y2);
+    }
+    *out_result = r;
+    return true;
+}
 #ifdef GFX_SQUEEZE
 // Rows from keep on, for cut + 1, are alike, and keep stands for them
 class raster_squeeze final {
@@ -1818,9 +1873,262 @@ class raster_squeeze final {
             *out_result = sides.middle == 0 ? gfx_result::success : renderer.rect(area.x1, area.y1, int(area.x2) - area.x1 + 1, int(area.y2) - area.y1 + 1, sides.middle);
             return true;
         }
-        const raster_renderer_ref to{&s, &raster_squeeze::cover, &raster_squeeze::solid, renderer.f_row != nullptr ? &raster_squeeze::row : nullptr, nullptr};
+        const raster_renderer_ref to{&s, &raster_squeeze::cover, &raster_squeeze::solid, renderer.f_row != nullptr ? &raster_squeeze::row : nullptr, nullptr, nullptr};
         *out_result = raster_rasterize_core(raster_source_ref{&s, &raster_squeeze::walk, &raster_squeeze::estimate},
                                             srect16(area.x1, int16_t(s.in(area.y1)), area.x2, int16_t(s.in(area.y2))), rule, cache, to);
+        return true;
+    }
+};
+#endif
+// ---- small shapes with a left and a right alike ----
+// The left half of a small round box, or of its outline, is rasterized in dense rows, and
+// each is drawn along with its mirror image. That's half the edges, half the coverage to
+// work out, and no edge list to gather and sort. An edge's mirror image gives the
+// coverage's exactly. The bottom's drawn from the top as well where it can be. Edges are
+// cut into rows from their upper end, so a chord and its image below can differ by a
+// rounding: a coverage in 255 or so.
+#if !defined(GFX_NO_MIRROR) && !defined(GFX_RASTER_SMALL)
+#define GFX_MIRROR
+#endif
+#ifdef GFX_MIRROR
+class raster_mirror final {
+    // the most columns and rows of a corner that go this way. For bigger ones the edge list
+    // is as quick, and takes less memory
+    static constexpr int32_t k_most = 40;
+
+    // rows y0..y1 of the shape's left half
+    gfx_result rows(const raster_source_ref& source, int32_t y0, int32_t y1, void* mem, size_t bytes, const raster_renderer_ref& renderer) const {
+        const int32_t w = m_w;
+        // the quarters that reach these rows, of the two on the left
+        const uint8_t quarters = uint8_t((y0 * raster_one < m_from ? 4u : 0u) | ((y1 + 1) * raster_one > m_to ? 2u : 0u));
+        raster_dense_band d;
+        d.w = w;
+        d.words = (w + 31) / 32;
+        d.x1 = m_x;
+        d.x2 = m_x + w - 1;
+        d.left = d.x1 * raster_one;
+        d.right = (d.x2 + 1) * raster_one;
+        int32_t hmax = raster_dense_rows(w, bytes);
+        if (hmax > y1 - y0 + 1) hmax = y1 - y0 + 1;
+        d.acc = (int32_t*)mem;
+        d.mask = (uint32_t*)((uint8_t*)mem + size_t(hmax) * (size_t(w) + 1u) * sizeof(int32_t));
+        for (int32_t y = y0; y <= y1; y += hmax) {
+            d.y0 = y;
+            d.h = y1 - y + 1 < hmax ? y1 - y + 1 : hmax;
+            memset(mem, 0, size_t(hmax) * raster_dense_row_bytes(w));
+            {
+                raster_sink_ref ds = make_raster_sink(d);
+                ds.quarters = quarters;
+                source.edges(ds);
+            }
+            for (int32_t row = 0; row < d.h; ++row) {
+                const gfx_result r = sweep(d.acc + row * (w + 1), d.mask + row * d.words, y + row, renderer);
+                if (r != gfx_result::success) return r;
+            }
+        }
+        return gfx_result::success;
+    }
+    // one row and its mirror image, full pixels wide in all. The sums become coverages in
+    // the same memory: a byte is never ahead of the sum it comes from
+    gfx_result sweep(int32_t* acc, const uint32_t* mask, int32_t y, const raster_renderer_ref& renderer) const {
+        const int32_t x = m_x, w = m_w, full = m_full;
+        int32_t i = 0, end = 0;
+        for (int32_t k = 0, words = (w + 31) / 32; k < words; ++k) {
+            if (mask[k] == 0) continue;
+            if (end == 0) i = k * 32 + raster_ctz(mask[k]);
+            end = k * 32 + 32;
+            for (uint32_t m = mask[k]; (m & 0x80000000u) == 0; m <<= 1) --end;
+        }
+        if (end == 0) return gfx_result::success;  // nothing on this row
+        // a cell spills into the column after it, and past that the sum stands
+        if (end < w) ++end;
+        uint8_t* const cov = (uint8_t*)acc + i;
+        const int32_t first = i;
+        int32_t sum = 0;
+        int32_t n = 0;     // coverages, up to the last that isn't the middle's
+        uint32_t last = 0;
+        for (; i < end; ++i) {
+            sum += acc[i];
+            const uint32_t a = raster_alpha_sum<0>(sum, false);
+            if (a != last) n = i - first;
+            last = a;
+            cov[i - first] = uint8_t(a);
+        }
+        if (end == w) {
+            const int32_t whole = sum + acc[w];
+            if (w * 2 > full) {
+                // the middle column has both halves' edges in it: what the left's leave
+                // out of it, the right's do too
+                const uint32_t a = raster_alpha_sum<0>(2 * sum - whole, false);
+                if (a != last) {
+                    cov[w - 1 - first] = uint8_t(a);
+                    // (nothing's left between the two sides then)
+                    return draw(x + first, y, full - 2 * first, cov, w - first, uint8_t(a), renderer);
+                }
+            } else {
+                // what the last column spilled is the middle's
+                const uint32_t a = raster_alpha_sum<0>(whole, false);
+                if (a != last) n = w - first;
+                last = a;
+            }
+        }
+        if (n == 0 && last == 0) return gfx_result::success;
+        return draw(x + first, y, full - 2 * first, cov, n, uint8_t(last), renderer);
+    }
+    // row y, w wide, and its image below, those of them that are wanted: cov, a in the
+    // middle, and cov backward. The sides can share a column
+    gfx_result draw(int32_t x, int32_t y, int32_t w, uint8_t* cov, int32_t n, uint8_t a, const raster_renderer_ref& renderer) const {
+        int32_t ys[2];
+        int count = 0;
+        if (y >= m_y1 && y <= m_y2) ys[count++] = y;
+        const int32_t image = m_flip - y;
+        if (m_flips && image > y && image >= m_y1 && image <= m_y2) ys[count++] = image;
+        if (renderer.f_mirrored != nullptr) {
+            int k = 0;
+            while (k < count && renderer.f_mirrored(renderer.ctx, x, ys[k], w, cov, n, a)) ++k;
+            if (k == count) return gfx_result::success;
+            // (one row's memory is like another's, so none of them was drawn)
+        }
+        for (int k = 0; k < count; ++k) {
+            gfx_result r = gfx_result::success;
+            if (n != 0) r = renderer.cover(x, ys[k], n, cov);
+            if (r == gfx_result::success && a != 0 && w > 2 * n) r = renderer.solid(x + n, ys[k], w - 2 * n, a);
+            if (r != gfx_result::success) return r;
+        }
+        const int32_t m = 2 * n > w ? w - n : n;  // the right side, less a shared column
+        if (m == 0) return gfx_result::success;
+        for (int32_t i = 0, j = m - 1; i < j; ++i, --j) {
+            const uint8_t t = cov[i];
+            cov[i] = cov[j];
+            cov[j] = t;
+        }
+        for (int k = 0; k < count; ++k) {
+            const gfx_result r = renderer.cover(x + w - m, ys[k], m, cov);
+            if (r != gfx_result::success) return r;
+        }
+        return gfx_result::success;
+    }
+    GFX_NOINLINE static gfx_result on_stack(const raster_source_ref& source, const raster_mirror& s, const raster_renderer_ref& renderer) {
+        alignas(max_align) uint8_t stack[GFX_DRAW_CACHE_STACK_SIZE];
+        return s.in(source, stack, sizeof(stack), renderer);
+    }
+    int32_t m_x, m_y1, m_y2;   // the first column, and the rows to draw
+    int32_t m_w, m_full;       // the columns of a half, and of the whole
+    int32_t m_top, m_bottom;   // the first and last of the rows that are alike
+    int32_t m_from, m_to;      // where the sides start and end, 24.8
+    int32_t m_flip;            // a row and its image below add up to this
+    bool m_flips;              // whether they're the same
+    gfx_result in(const raster_source_ref& source, void* mem, size_t bytes, const raster_renderer_ref& renderer) const {
+        gfx_result r = gfx_result::success;
+        int32_t y1 = m_y1, y2 = m_y2;
+        if (m_flips) {
+            // the top does for the bottom: the rows of it that either of them wants
+            int32_t from = y1, to = y2 < m_top ? y2 : m_top - 1;
+            const int32_t f = m_flip - y2, l = m_flip - y1 < m_top ? m_flip - y1 : m_top - 1;
+            if (f <= l) {
+                if (from > to) {
+                    from = f;
+                    to = l;
+                } else {
+                    if (f < from) from = f;
+                    if (l > to) to = l;
+                }
+            }
+            if (from <= to) r = rows(source, from, to, mem, bytes, renderer);
+            y2 = y2 < m_bottom ? y2 : m_bottom;
+            if (r == gfx_result::success && m_top <= m_bottom && (y1 > m_top ? y1 : m_top) <= y2) {
+                r = sides(source, y1 > m_top ? y1 : m_top, y2, mem, bytes, renderer);
+            }
+            return r;
+        }
+        if (y1 < m_top) r = rows(source, y1, y2 < m_top ? y2 : m_top - 1, mem, bytes, renderer);
+        if (r != gfx_result::success) return r;
+        const int32_t t = y1 > m_top ? y1 : m_top, b = y2 < m_bottom ? y2 : m_bottom;
+        if (t <= b) {
+            r = sides(source, t, b, mem, bytes, renderer);
+            if (r != gfx_result::success) return r;
+        }
+        if (y2 > m_bottom) r = rows(source, y1 > m_bottom ? y1 : m_bottom + 1, y2, mem, bytes, renderer);
+        return r;
+    }
+    // rows t..b, all alike: one is swept into rectangles
+    gfx_result sides(const raster_source_ref& source, int32_t t, int32_t b, void* mem, size_t bytes, const raster_renderer_ref& renderer) const {
+        struct rects final {
+            const raster_renderer_ref& to;
+            int32_t y, h;
+            static gfx_result cover(void* c, int x, int, int len, const uint8_t* cov) {
+                const rects& s = *static_cast<const rects*>(c);
+                gfx_result r = gfx_result::success;
+                for (int i = 0; i < len && r == gfx_result::success;) {
+                    int n = 1;
+                    while (i + n < len && cov[i + n] == cov[i]) ++n;
+                    if (cov[i] != 0) r = s.to.rect(x + i, s.y, n, s.h, cov[i]);
+                    i += n;
+                }
+                return r;
+            }
+            static gfx_result solid(void* c, int x, int, int len, uint8_t a) {
+                const rects& s = *static_cast<const rects*>(c);
+                return s.to.rect(x, s.y, len, s.h, a);
+            }
+        } s{renderer, t, b - t + 1};
+        const raster_renderer_ref to{&s, &rects::cover, &rects::solid, nullptr, nullptr, nullptr};
+        raster_mirror one = *this;  // (one row, wherever its image is)
+        one.m_flips = false;
+        return one.rows(source, t, t, mem, bytes, to);
+    }
+
+   public:
+    // draws an area (already clipped). False, with nothing drawn, for a shape this isn't for
+    GFX_NOINLINE static bool run(const raster_source_ref& source, const raster_sides& sides, const srect16& area, draw_cache* cache,
+                                 const raster_renderer_ref& renderer, gfx_result* out_result) {
+        // its middle has to be a column's, or between two, for the images to land on pixels
+        // (The area can be wider: a stroke's bounds have some room in them)
+        const int32_t left = sides.x1 >> raster_shift, right = (sides.x2 - 1) >> raster_shift;
+        if (sides.cx == 0 || area.x1 > left || area.x2 < right || ((sides.x1 + sides.x2) & (raster_one - 1)) != 0) return false;
+        raster_mirror s;
+        // (an outline whose hole is all corner, or that hasn't one)
+        if (sides.middle == 0 && (2 * sides.cx > sides.x2 - sides.x1 || 2 * sides.cy > sides.y2 - sides.y1)) return false;
+        s.m_x = left;
+        s.m_y1 = area.y1 > (sides.y1 >> raster_shift) ? area.y1 : sides.y1 >> raster_shift;
+        s.m_y2 = area.y2 < (sides.y2 - 1) >> raster_shift ? area.y2 : (sides.y2 - 1) >> raster_shift;
+        if (s.m_y1 > s.m_y2) {
+            *out_result = gfx_result::success;
+            return true;
+        }
+        s.m_full = right - left + 1;
+        // (an upright edge where the corner ends is in the column after it)
+        s.m_w = ((sides.x1 + sides.cx) >> raster_shift) + 1 - left;
+        if (s.m_w * 2 > s.m_full) {
+            // (a hole's two sides in the middle column: sweep() only makes up for corners)
+            if ((s.m_full & 1) != 0 && sides.middle == 0 && ((sides.x1 + sides.side) >> raster_shift) - left >= s.m_full / 2) return false;
+            s.m_w = (s.m_full + 1) / 2;
+        }
+        s.m_from = sides.y1 + sides.cy;
+        s.m_to = sides.y2 - sides.cy;
+        s.m_top = (s.m_from + raster_one - 1) >> raster_shift;
+        s.m_bottom = (s.m_to >> raster_shift) - 1;
+        if (s.m_w < 1 || s.m_w > k_most || s.m_top - (sides.y1 >> raster_shift) > k_most) return false;
+        // (no row is without a corner: the halves meet at one)
+        if (s.m_bottom < s.m_top) {
+            s.m_top = (sides.y1 + sides.y2) >> (raster_shift + 1);
+            s.m_bottom = s.m_top - 1;
+        }
+        s.m_flip = (sides.y1 >> raster_shift) + ((sides.y2 - 1) >> raster_shift);
+        s.m_flips = ((sides.y1 + sides.y2) & (raster_one - 1)) == 0;
+        // (a row in the middle of an odd number is a side: it has corners above and below)
+        if (s.m_flips && s.m_bottom < s.m_top && (s.m_flip & 1) == 0) s.m_bottom = s.m_top;
+        // on the stack if a half fits there, unless a cache has the memory already.
+        // Otherwise a cache saves walks
+        const size_t want = size_t(s.m_top - (sides.y1 >> raster_shift) + 1) * raster_dense_row_bytes(s.m_w);
+        if (cache != nullptr) {
+            if (want > GFX_DRAW_CACHE_STACK_SIZE) (void)cache->reserve(want);
+            if (cache->size() >= want || cache->size() > GFX_DRAW_CACHE_STACK_SIZE) {
+                *out_result = s.in(source, cache->data(), cache->size(), renderer);
+                return true;
+            }
+        }
+        *out_result = on_stack(source, s, renderer);
         return true;
     }
 };
@@ -1841,12 +2149,20 @@ gfx_result rasterize(const Source& source, fill_rule rule, const srect16& clip, 
         // a window wholly inside the shape: a rectangle, with no edges to walk
         if (source.covers(area)) return make_raster_renderer(renderer).rect(area.x1, area.y1, int(area.x2) - area.x1 + 1, int(area.y2) - area.y1 + 1, 255);
     }
+#endif
     if constexpr (has_sides_v<Source> && takes_any_order_v<Renderer>) {
         raster_sides s;
-        gfx_result r;
-        if (source.sides(&s) && raster_squeeze::run(make_raster_source(source), s, area, rule, cache, make_raster_renderer(renderer), &r)) return r;
-    }
+        if (source.sides(&s)) {
+            gfx_result r = gfx_result::success;
+            if (rule == fill_rule::non_zero && s.square && raster_square(s, area, make_raster_renderer(renderer), &r)) return r;
+#ifdef GFX_MIRROR
+            if (rule == fill_rule::non_zero && raster_mirror::run(make_raster_source(source), s, area, cache, make_raster_renderer(renderer), &r)) return r;
 #endif
+#ifdef GFX_SQUEEZE
+            if (raster_squeeze::run(make_raster_source(source), s, area, rule, cache, make_raster_renderer(renderer), &r)) return r;
+#endif
+        }
+    }
     return raster_rasterize_core(make_raster_source(source), area, rule, cache, make_raster_renderer(renderer));
 }
 
@@ -2344,6 +2660,43 @@ class solid_span_renderer final {
         gfx_result r = gfx_result::success;
         for (; h > 0 && r == gfx_result::success; --h, ++y) r = solid(x, y, w, a);
         return r;
+    }
+    // a row w wide: n pixels at coverages cov, a in the middle, and cov backward. (The
+    // sides can share a column)
+    static constexpr bool draws_mirrored = draws_rows;
+    bool mirrored(int x, int y, int w, const uint8_t* cov, int n, uint8_t a) {
+        if constexpr (draws_rows) {
+            using blender = mem_blender_t<Destination>;
+            constexpr size_t ps = Destination::pixel_type::packed_size;
+            const gfx_span s = m_dst.span(point16(uint16_t(x), uint16_t(y)));
+            if (s.data == nullptr || s.length < uint32_t(w) || !blender::ok(s.data)) return false;
+            const uint32_t alpha = m_w.alpha();
+            blender b(m_w.color());
+            uint8_t *p = s.data, *q = p + size_t(w) * ps;
+            if (w > 2 * n && a != 0) {
+                const uint32_t al = alpha == 255 ? a : div255(a * alpha);
+                uint8_t* const m = p + size_t(n) * ps;
+                if (al == 255) fill_packed(m, size_t(w - 2 * n), m_w.color());
+                else if (al != 0) b.put_run(m, w - 2 * n, al);
+            }
+            for (int i = 0; i < n; ++i, p += ps) {
+                q -= ps;
+                uint32_t v = cov[i];
+                if (alpha != 255) v = div255(v * alpha);
+                if (v == 0) continue;
+                if (v == 255) {
+                    blender::store(p, b.solid);
+                    blender::store(q, b.solid);
+                } else {
+                    b.put(p, v);
+                    if (q != p) b.put(q, v);
+                }
+            }
+            return true;
+        } else {
+            (void)x, (void)y, (void)w, (void)cov, (void)n, (void)a;
+            return false;
+        }
     }
     // len pixels from x, all at coverage a (1..255)
     gfx_result solid(int x, int y, int len, uint8_t a) {

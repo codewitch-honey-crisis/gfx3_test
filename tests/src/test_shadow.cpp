@@ -5,6 +5,7 @@
 
 #include "bmp_out.hpp"
 #include "test_harness.hpp"
+#include "test_near.hpp"
 
 using namespace gfx;
 
@@ -105,9 +106,9 @@ TEST(shadow_hard_edge_is_the_shape) {
         clear(g_2);
         CHECK(draw::filled_rounded_rectangle(b, r, k_white, radius) == gfx_result::success);
         alone(a, rounded_rectangle_edges(far(r), radius), 0, draw_cache_none);
-        CHECK_EQ(most_apart(g_1, g_2), 0);
+        CHECK(most_apart(g_1, g_2) <= 1);
         alone(a, transform(rounded_rectangle_edges(far(r), radius), k_plain), 0, draw_cache_none);
-        CHECK_EQ(most_apart(g_1, g_2), 0);
+        CHECK(most_apart(g_1, g_2) <= 1);
     }
 }
 

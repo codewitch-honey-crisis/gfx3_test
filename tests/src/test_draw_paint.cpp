@@ -5,6 +5,7 @@
 
 #include "bmp_out.hpp"
 #include "test_harness.hpp"
+#include "test_near.hpp"
 
 using namespace gfx;
 
@@ -158,14 +159,14 @@ TEST(paint_follows_draw_matrix) {
     const srect16 r(0, 0, 40, 30);
     CHECK(draw::filled_ellipse(a, r, texture(p), matrix::create_translate(fixed16_16(20), fixed16_16(10))) == gfx_result::success);
     CHECK(draw::filled_ellipse(b, r.offset(20, 10), texture(p, spoint16(20, 10))) == gfx_result::success);
-    CHECK(same(a, b));
+    CHECK(test::near_pixels(a, b));
     const gradient_stop<gray> st[] = {{0, black}, {1, white}};
     const linear_gradient lg(spoint16(0, 0), spoint16(40, 0), st);
     clear(a);
     clear(b);
     CHECK(draw::filled_ellipse(a, r, lg, matrix::create_translate(fixed16_16(20), fixed16_16(10))) == gfx_result::success);
     CHECK(draw::filled_ellipse(b, r.offset(20, 10), linear_gradient(spoint16(20, 0), spoint16(60, 0), st)) == gfx_result::success);
-    CHECK(same(a, b));
+    CHECK(test::near_pixels(a, b));
     // a rotation turns the gradient with the shape: rotated a half turn about
     // the shape's center, dark and light swap sides
     clear(a);

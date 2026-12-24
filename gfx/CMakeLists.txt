@@ -124,7 +124,7 @@ else()
     # PUBLIC, because gfx and the code that uses it have to see the same ones.
     foreach(option
         NO_FLOATING_POINT STRICT NO_STL NO_DRAW_HEAP
-        NO_DIRECT_ROWS RASTER_SMALL PAINT_SMALL NO_THIN_LINES NO_SQUEEZE)
+        NO_DIRECT_ROWS RASTER_SMALL PAINT_SMALL NO_THIN_LINES NO_SQUEEZE NO_MIRROR)
         if(CONFIG_HTCW_GFX_${option})
             target_compile_definitions(${COMPONENT_LIB} PUBLIC GFX_${option})
         endif()

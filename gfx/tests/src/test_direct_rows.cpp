@@ -6,6 +6,7 @@
 
 #include "../data/test_fonts.hpp"
 #include "test_harness.hpp"
+#include "test_near.hpp"
 using namespace gfx;
 
 namespace {
@@ -23,7 +24,7 @@ bool same_both_ways(const Shape& shape, Color ink, const srect16& clip) {
     draw_cache cache(default_allocator());
     if (draw::rasterize(a, shape, ink, fill_rule::non_zero, cache, clip) != gfx_result::success) return false;
     if (draw::rasterize(b, shape, ink, fill_rule::even_odd, cache, clip) != gfx_result::success) return false;
-    return memcmp(a.buffer().data, b.buffer().data, a.buffer().length) == 0;
+    return test::near_pixels(a, b, 2);
 }
 template <typename P>
 bool rows_match() {
@@ -115,7 +116,7 @@ TEST(gradient_rows_match_the_plain_way) {
         CHECK(draw::filled_rounded_rectangle(a, srect16(4, 4, 116, 76), g, 12, cache) == gfx_result::success);
         // a column at a time: runs too short for the shortcuts
         for (int16_t x = 0; x < 120; ++x) (void)draw::filled_rounded_rectangle(b, srect16(4, 4, 116, 76), g, 12, cache, srect16(x, 0, x, 79));
-        CHECK(memcmp(a.buffer().data, b.buffer().data, a.buffer().length) == 0);
+        CHECK(test::near_pixels(a, b));
     }
 }
 

@@ -4,6 +4,7 @@
 
 #include "bmp_out.hpp"
 #include "test_harness.hpp"
+#include "test_near.hpp"
 
 using namespace gfx;
 using n = channel_name;
@@ -194,6 +195,115 @@ TEST(surfaces) {
     const const_bitmap<gsc_pixel<4>> cg = g;
     surface ro(cg, srect16(0, 1, 2, 2));
     CHECK_EQ(ro.point(point16(2, 1)).channel<0>(), 9);
+}
+
+// a surface with a clip: its own coordinates and size, and nothing outside the clip
+TEST(surface_clip) {
+    using p888 = rgb_pixel<24>;
+    static_bitmap<p888, 20, 16> b;
+    const srect16 panel(4, 3, 13, 10);
+    surface s(b, srect16(10, 8, 17, 13), panel);  // it hangs off the panel's bottom right
+    CHECK_EQ(s.dimensions().width, 8);
+    CHECK_EQ(s.dimensions().height, 6);
+    CHECK(s.clip() == panel);
+    CHECK(s.visible_bounds() == rect16(0, 0, 3, 2));
+    const auto only_inside = [&](const srect16& r, p888 c) {
+        bool ok = true;
+        for (uint16_t y = 0; y < 16; ++y)
+            for (uint16_t x = 0; x < 20; ++x) ok = ok && b.point(point16(x, y)) == (r.intersects(spoint16(int16_t(x), int16_t(y))) ? c : p888());
+        return ok;
+    };
+    const srect16 shows(10, 8, 13, 10);
+    CHECK(s.fill(color<p888>::red) == gfx_result::success);
+    CHECK(only_inside(shows, color<p888>::red));
+    CHECK(s.clear() == gfx_result::success);
+    CHECK(only_inside(shows, p888()));
+    for (uint16_t y = 0; y < 6; ++y)
+        for (uint16_t x = 0; x < 8; ++x) CHECK(s.point(point16(x, y), color<p888>::blue) == gfx_result::success);
+    CHECK(only_inside(shows, color<p888>::blue));
+    CHECK(s.point(point16(0, 0)) == color<p888>::blue);
+    b.fill(color<p888>::white);
+    CHECK(s.point(point16(4, 0)) == p888());  // outside the clip reads default
+    CHECK(s.point(point16(3, 2)) == color<p888>::white);
+    // spans stop at the clip
+    CHECK_EQ(s.span(point16(1, 0)).length, 3u);
+    CHECK_EQ(s.cspan(point16(0, 2)).length, 4u);
+    CHECK(!s.span(point16(4, 0)));
+    CHECK(!s.span(point16(0, 3)));
+    // copies onto one and from one, cropped at both ends
+    static_bitmap<p888, 12, 12> tile;
+    tile.fill(color<p888>::green);
+    surface tl(b, srect16(0, 0, 8, 6), panel);  // hangs off the top left
+    b.clear();
+    CHECK(draw::copy(tl, spoint16(0, 0), tile) == gfx_result::success);
+    CHECK(only_inside(srect16(4, 3, 8, 6), color<p888>::green));
+    static_bitmap<p888, 20, 16> out;
+    CHECK(draw::copy(out, spoint16(0, 0), tl) == gfx_result::success);
+    CHECK(out.point(point16(4, 3)) == color<p888>::green);
+    CHECK(out.point(point16(3, 3)) == p888());
+    // moved: the clip stays
+    s.location(spoint16(0, 0));
+    CHECK(s.clip() == panel);
+    CHECK(s.visible_bounds() == rect16(4, 3, 7, 5));
+    // nowhere near it
+    s.clip(srect16(15, 15, 18, 15));
+    b.clear();
+    CHECK(s.visible_bounds().x1 > s.visible_bounds().x2);
+    CHECK(s.fill(color<p888>::red) == gfx_result::success);
+    CHECK(draw::filled_ellipse(s, s.bounds(), color<p888>::red) == gfx_result::success);
+    CHECK(draw::fast_filled_rectangle(s, s.bounds(), color<p888>::red) == gfx_result::success);
+    CHECK(only_inside(srect16(0, 0, 0, 0), p888()));
+}
+namespace {
+// every kind of draw on a clipped surface: inside, what an unclipped one gets, and nothing outside
+template <typename P>
+void check_clipped_draws() {
+    static static_bitmap<P, 90, 70> whole, part, back;
+    const srect16 at(-6, 12, 73, 61);
+    const srect16 clips[] = {srect16(0, 0, 89, 69), srect16(11, 20, 50, 40), srect16(-9, 30, 20, 90), srect16(44, 0, 44, 69)};
+    static const spoint16 star[] = {{40, 2}, {50, 40}, {8, 16}, {72, 16}, {30, 40}};
+    const rgba_pixel<32> shade(200, 80, 20, 150);
+    const auto draw_it = [&](surface<static_bitmap<P, 90, 70>>& s, int k) -> gfx_result {
+        const srect16 all(s.bounds());
+        switch (k) {
+            case 0: return draw::filled_rounded_rectangle(s, all, shade, 11);
+            case 1: return draw::rounded_rectangle(s, all, shade, 9, 3);
+            case 2: return draw::fast_filled_ellipse(s, all, convert<P>(color<rgb_pixel<24>>::teal));
+            case 3: return draw::fast_line(s, all, convert<P>(color<rgb_pixel<24>>::coral));
+            case 4: return draw::filled_polygon(s, star, shade, fill_rule::even_odd);
+            case 5: return draw::shadow(s, srect16(12, 10, 66, 36), rgba_pixel<32>(0, 0, 0, 160), 6, shadow_style({2, 3}, 7));
+            case 6: return draw::fast_rounded_rectangle(s, all, convert<P>(color<rgb_pixel<24>>::gold), 8);
+            case 7: return draw::rectangle(s, all, shade, 1);
+            default: return draw::copy(s, spoint16(3, 2), back, copy_mode::blend, 120);
+        }
+    };
+    for (uint16_t y = 0; y < 70; ++y)
+        for (uint16_t x = 0; x < 90; ++x) (void)back.point(point16(x, y), convert<P>(rgb_pixel<24>(uint8_t(x * 2), uint8_t(y * 3), uint8_t(x ^ y))));
+    for (int k = 0; k < 9; ++k) {
+        for (const srect16& c : clips) {
+            CHECK(draw::copy(whole, spoint16(0, 0), back, copy_mode::replace) == gfx_result::success);
+            CHECK(draw::copy(part, spoint16(0, 0), back, copy_mode::replace) == gfx_result::success);
+            surface<static_bitmap<P, 90, 70>> a(whole, at), b(part, at, c);
+            CHECK(draw_it(a, k) == gfx_result::success);
+            CHECK(draw_it(b, k) == gfx_result::success);
+            bool ok = true;
+            for (uint16_t y = 0; y < 70; ++y)
+                for (uint16_t x = 0; x < 90; ++x) {
+                    const point16 p(x, y);
+                    if (c.intersects(spoint16(int16_t(x), int16_t(y)))) ok = ok && test::near_pixel(part.point(p), whole.point(p));
+                    else ok = ok && part.point(p) == back.point(p);
+                }
+            if (!ok) printf("    draw %d, clip (%d,%d)-(%d,%d)\n", k, c.x1, c.y1, c.x2, c.y2);
+            CHECK(ok);
+        }
+    }
+}
+}  // namespace
+TEST(surface_clip_draws) {
+    check_clipped_draws<rgb_pixel<16>>();
+    check_clipped_draws<rgba_pixel<32>>();
+    check_clipped_draws<gsc_pixel<4>>();
+    check_clipped_draws<gsc_pixel<1>>();
 }
 
 namespace {

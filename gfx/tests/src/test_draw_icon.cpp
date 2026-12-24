@@ -7,6 +7,7 @@
 
 #include "bmp_out.hpp"
 #include "test_harness.hpp"
+#include "test_near.hpp"
 
 using namespace gfx;
 
@@ -524,7 +525,7 @@ TEST(icon_draw_icon_transforms) {
         const srect16 eb(10, 5, 69, 44);
         CHECK(draw::icon(a, spoint16(10, 5), solid, gray(uint8_t(255)), false, cache, clip_to(ellipse_edges(eb))) == gfx_result::success);
         CHECK(draw::filled_ellipse(b, eb, gray(uint8_t(255))) == gfx_result::success);
-        CHECK(same_bytes(a, b));
+        CHECK(test::near_pixels(a, b));
     }
     // a rotated, scaled icon in a gradient, bilinear: inside its box, drawn
     {

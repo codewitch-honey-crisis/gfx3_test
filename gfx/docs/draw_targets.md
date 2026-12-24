@@ -127,9 +127,31 @@ draw::filled_rounded_rectangle(button, button.bounds(), ink::steel_blue, 8);
 draw::text(button, srect16(button.bounds()), text_info("OK", face, 22), default_text_layout(text_justify::center), ink::white);
 ```
 
-It's a reference and a rectangle, so it costs next to nothing. It has the same fast paths as its target, works at every pixel size, and can be made over another surface. The target has to outlive it.
+It's a reference and two rectangles, so it costs next to nothing. It has the same fast paths as its target, works at every pixel size, and can be made over another surface. The target has to outlive it.
 
 The rectangle can hang off any side of the target. The parts that land outside are clipped. That makes a surface the way to draw something that's half scrolled off, and it's also how you [draw a screen in strips](#2.6).
+
+### A surface with a clip
+
+![A button inside a panel: whole, scrolled half out without a clip, and the same with one](images/surfaces.png)
+
+A target's edges aren't always where drawing should stop. A button in a scrolled panel should stop at the panel's. For that, give the surface a second rectangle, its clip:
+
+```cpp
+using ink = color<rgb_pixel<16>>;
+const srect16 panel(40, 40, 199, 139);
+draw::fast_filled_rectangle(dst, panel, ink::light_gray);
+surface button(dst, srect16(60, 120, 159, 159), panel); // it hangs off the bottom of the panel
+draw::filled_rounded_rectangle(button, button.bounds(), ink::steel_blue, 8);
+```
+
+The button still draws all of itself from (0, 0), and its `dimensions()` are still 100x40. The part outside the clip is left alone, and skipped early.
+
+**The clip is in the target's coordinates**, as the first rectangle is. So for things inside things, crop as you go down: a child's clip is its parent's clip, cropped to the parent's own rectangle. Every surface is then made over the same target, and is of the same type, however deep it is. (A surface over a surface clips as well, but `surface<surface<...>>` is a new type for each level, and the draws are compiled again for each.)
+
+The clip can also be the part of the screen that's being redrawn. Then nothing outside it can be drawn on by mistake.
+
+`clip()` gives the clip and sets it. `visible_bounds()` is the part of the surface that can be drawn on, in the surface's coordinates.
 
 <a name="2.5"></a>
 
@@ -217,7 +239,7 @@ for (int16_t y = 0; y < 240; y += 24) {
     panel_write(strip.cbuffer().cdata, strip.cbuffer().length);
 }
 ```
-There are no seams: a shape drawn in pieces has the same pixels as one drawn whole. What falls outside the strip is skipped early, so this costs far less than drawing the scene ten times. The same thing works for redrawing just one dirty rectangle.
+There are no seams: a shape drawn in strips has the same pixels as one drawn whole. (A window that cuts a small round shape from top to bottom can be a step of a channel off, which can't be seen.) What falls outside the strip is skipped early, so this costs far less than drawing the scene ten times. The same thing works for redrawing just one dirty rectangle.
 
 **A draw target over the device.** When the device takes pixels as you go, or has a frame buffer of its own that you can address, write a [custom target](#2.5) for it. Give it `fill()` and `copy_from()` if the hardware has a quick way to do those:
 

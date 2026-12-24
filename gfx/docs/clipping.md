@@ -105,6 +105,8 @@ A [surface](draw_targets.md#2.4) limits drawing to a rectangle too. The differen
 
 They work together. A clip passed with a surface is in the surface's coordinates.
 
+A surface can also [carry a clip of its own](draw_targets.md#2.4). That one is given when the surface is made, is in the target's coordinates, and applies to every draw on it. Use it when it isn't the drawing code's business where to stop, such as for a control inside a panel. Every draw is limited to it, the `fast_` ones too, along with any clip that's passed to the draw.
+
 [→ Edges and flattening](edges.md)
 
 [← Transformations](transforms.md)

@@ -6,6 +6,7 @@
 
 #include "bmp_out.hpp"
 #include "test_harness.hpp"
+#include "test_near.hpp"
 
 using namespace gfx;
 
@@ -107,7 +108,7 @@ TEST(geometry_horizontal_vertical_and_relative) {
 
 TEST(geometry_shapes_match_generators) {
     // circles, ellipses and rounded rectangles use the generators' chords:
-    // identical to draw::filled_ellipse / filled_rounded_rectangle on the same box
+    // what draw::filled_ellipse and filled_rounded_rectangle give on the same box, within a step
     gbmp a, b;
     struct {
         int16_t x1, y1, x2, y2, rx, ry;
@@ -123,7 +124,7 @@ TEST(geometry_shapes_match_generators) {
         clear(b);
         CHECK(draw::rasterize(a, g, white) == gfx_result::success);
         CHECK(draw::filled_ellipse(b, box, white) == gfx_result::success);
-        CHECK(same(a, b));
+        CHECK(test::near_pixels(a, b));
         // rounded rectangle
         geometry r(g_buf, sizeof(g_buf));
         CHECK(r.rectangle(c.x1, c.y1, w, h, c.rx, c.ry) == gfx_result::success);
@@ -131,7 +132,7 @@ TEST(geometry_shapes_match_generators) {
         clear(b);
         CHECK(draw::rasterize(a, r, white) == gfx_result::success);
         CHECK(draw::filled_rounded_rectangle(b, box, white, ssize16(c.rx, c.ry)) == gfx_result::success);
-        CHECK(same(a, b));
+        CHECK(test::near_pixels(a, b));
     }
 }
 

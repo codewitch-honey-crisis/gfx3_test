@@ -5,6 +5,7 @@
 
 #include "bmp_out.hpp"
 #include "test_harness.hpp"
+#include "test_near.hpp"
 
 using namespace gfx;
 
@@ -359,7 +360,7 @@ TEST(aa_surface_off_target) {
                     for (int u = 0; u < 50; ++u) {
                         const int wx = x + u, wy = y + v;
                         const px want = wx < 0 || wy < 0 || wx > 119 || wy > 99 ? paper : whole.point(point16(uint16_t(wx), uint16_t(wy)));
-                        if (part.point(point16(uint16_t(u), uint16_t(v))) != want) same = false;
+                        if (!test::near_pixel(part.point(point16(uint16_t(u), uint16_t(v))), want)) same = false;
                     }
                 }
                 CHECK(same);

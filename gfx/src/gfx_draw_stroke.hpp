@@ -440,6 +440,7 @@ stroke_sink make_stroke_sink(Sink& sink) {
 // a sink that reverses every edge (turns a contour's winding around)
 struct stroke_reversed final {
     const stroke_sink& sink;
+    uint8_t quarters;
     bool line(int32_t x0, int32_t y0, int32_t x1, int32_t y1) const { return sink.line(x1, y1, x0, y0); }
 };
 
@@ -788,7 +789,7 @@ class stroke_emitter final {
         const int32_t h = m_p.h;
         const int32_t ox = rx + h, oy = ry + h, ix = rx - h, iy = ry - h;
         const int n = stroke_steps(ox > oy ? ox : oy, m_scale);
-        const stroke_reversed rev{m_sink};
+        const stroke_reversed rev{m_sink, m_sink.quarters};
         if (m_ok) m_ok = raster_emit_ellipse(rev, cx, cy, ox, oy, n);
         if (m_ok && ix > 0 && iy > 0) m_ok = raster_emit_ellipse(m_sink, cx, cy, ix, iy, n);
         return m_ok;
@@ -866,7 +867,7 @@ class stroke_emitter final {
         const int32_t h = m_p.h;
         const int32_t orx = rx + h, ory = ry + h;
         const int n = stroke_steps(orx > ory ? orx : ory, m_scale);
-        const stroke_reversed rev{m_sink};
+        const stroke_reversed rev{m_sink, m_sink.quarters};
         if (m_ok) m_ok = raster_emit_rounded_rectangle(rev, x1 - h, y1 - h, x2 + h, y2 + h, orx, ory, n);
         const int32_t ix1 = x1 + h, iy1 = y1 + h, ix2 = x2 - h, iy2 = y2 - h;
         if (m_ok && ix2 > ix1 && iy2 > iy1) {
@@ -1618,6 +1619,11 @@ class stroke_ellipse_source final {
     void contours(const Pen& pen, int32_t, int32_t) const {
         (void)pen.ellipse((m_b.x1 + m_b.x2) / 2, (m_b.y1 + m_b.y2) / 2, (m_b.x2 - m_b.x1) / 2, (m_b.y2 - m_b.y1) / 2);
     }
+    static constexpr bool straight = true;  // (all corner)
+    void corner(int32_t* rx, int32_t* ry) const {
+        *rx = (m_b.x2 - m_b.x1) / 2;
+        *ry = (m_b.y2 - m_b.y1) / 2;
+    }
 };
 // an arc of the ellipse through a box's pixel centers (fast_arc's angles)
 class stroke_arc_source final {
@@ -1727,7 +1733,10 @@ class stroke_edges final {
         if (m_p.dashed() || m_p.h <= 0 || !m_c.raw_bounds(&x1, &y1, &x2, &y2)) return false;
         m_c.corner(&rx, &ry);
         const int32_t h = m_p.h, in_x = rx > h ? rx + h : 2 * h, in_y = ry > h ? ry + h : 2 * h;
-        *s = helpers::raster_sides{x1 - h, y1 - h, x2 + h, y2 + h, in_x, in_y, 0};
+        // (a miter is all of a square corner from a limit of the root of 2 on. A box with no
+        // width or height has other corners)
+        const bool square = rx == 0 && m_p.join == line_join::miter && m_p.miter >= 384 && x2 > x1 && y2 > y1;
+        *s = helpers::raster_sides{x1 - h, y1 - h, x2 + h, y2 + h, in_x, in_y, 0, 2 * h, square};
         return true;
     }
     static constexpr bool draws_thin = helpers::has_thin_points_v<Contours>;

@@ -1,7 +1,7 @@
 #ifndef GFX_HPP
 #define GFX_HPP
 /// @file gfx.hpp
-/// Umbrella header for gfx3. Headers are added here as each phase lands.
+/// Umbrella header for gfx3. Headers are added here
 #include "gfx_core.hpp"
 #include "gfx_math.hpp"
 #include "gfx_memory.hpp"

@@ -269,6 +269,22 @@ static void transforms(canvas_t& dst) {
     for (int i = 0; i < 5; ++i) label(dst, names[i], srect16(int16_t(i * 128), 150, int16_t(i * 128 + 127), 190), text_justify::top_center, 15);
 }
 
+static void surfaces(canvas_t& dst) {
+    static const char* const names[] = {"a surface in a panel", "scrolled, with no clip", "scrolled, clipped to the panel"};
+    for (int i = 0; i < 3; ++i) {
+        const int16_t x = int16_t(20 + i * 210);
+        const srect16 box(x, 14, int16_t(x + 179), 113);
+        DRAW(draw::filled_rectangle(dst, box, panel));
+        DRAW(draw::rectangle(dst, box, rule));
+        const srect16 at = srect16(0, 0, 119, 43).offset(int16_t(x + 30), int16_t(i == 0 ? 42 : 91));
+        // the same drawing each time: only where the surface is, and its clip, are different
+        surface<canvas_t> button = i == 2 ? surface<canvas_t>(dst, at, box) : surface<canvas_t>(dst, at);
+        DRAW(draw::filled_rounded_rectangle(button, button.bounds(), blue, 10));
+        DRAW(draw::text(button, srect16(button.bounds()), text_info("Button", bold().font, 22), default_text_layout(text_justify::center), ink::white));
+        label(dst, names[i], srect16(int16_t(x - 15), 142, int16_t(x + 194), 164), text_justify::center, 16);
+    }
+}
+
 static void clips(canvas_t& dst) {
     file_stream file(IMAGE_FILE("photo.jpg"));
     jpg_image_decoder decoder(file);
@@ -481,6 +497,7 @@ static const picture pictures[] = {{"hello", 320, 180, hello},
                                    {"shadows", 640, 154, shadows},
                                    {"dithering", 640, 344, dithering},
                                    {"transforms", 640, 192, transforms},
+                                   {"surfaces", 640, 172, surfaces},
                                    {"clips", 640, 146, clips},
                                    {"flattening", 640, 210, flattening},
                                    {"raster_and_vector_fonts", 640, 214, raster_and_vector_fonts},

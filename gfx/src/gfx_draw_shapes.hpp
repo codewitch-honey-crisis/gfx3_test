@@ -176,6 +176,23 @@ bool raster_quad_chords(Sink& sink, const int32_t* cx, const int32_t* cy, int32_
            sink.line(cx[2] - dx0, cy[2] - dy0, cx[2] - dx1, cy[2] - dy1) &&  // 180..270
            sink.line(cx[3] + dx1, cy[3] - dy1, cx[3] + dx0, cy[3] - dy0);    // 270..360
 }
+// the quarters a sink wants: all four, unless it's a raster_sink_ref that says otherwise
+template <typename T, typename = void>
+struct has_quarters {
+    static constexpr bool value = false;
+};
+template <typename T>
+struct has_quarters<T, void_t<decltype(declval_helper<const T&>().quarters)>> {
+    static constexpr bool value = true;
+};
+template <typename Sink>
+GFX_FORCE_INLINE unsigned raster_quarters(const Sink& sink) {
+    if constexpr (has_quarters<Sink>::value) {
+        return sink.quarters;
+    } else {
+        return 15;
+    }
+}
 // Emits the chords of first-quadrant grid steps 0..n around four centers
 // (one per quadrant, as raster_quad_chords). false if the sink stopped.
 template <typename Sink>
@@ -183,10 +200,16 @@ bool raster_emit_grid(Sink& sink, const int32_t* cx, const int32_t* cy, int32_t 
     int32_t c, s;
     raster_grid_unit(0, n, &c, &s);
     int32_t dx0 = raster_mul_q15(rx, c), dy0 = raster_mul_q15(ry, s);
+    const unsigned quarters = raster_quarters(sink);
+    if (quarters == 0) return true;
     for (int j = 1; j <= n; ++j) {
         raster_grid_unit(j, n, &c, &s);
         const int32_t dx1 = raster_mul_q15(rx, c), dy1 = raster_mul_q15(ry, s);
-        if (!raster_quad_chords(sink, cx, cy, dx0, dy0, dx1, dy1)) return false;
+        if (quarters != 15) {
+            // the left ones: the top's or the bottom's
+            if ((quarters & 2u) != 0 && !sink.line(cx[1] - dx1, cy[1] + dy1, cx[1] - dx0, cy[1] + dy0)) return false;
+            if ((quarters & 4u) != 0 && !sink.line(cx[2] - dx0, cy[2] - dy0, cx[2] - dx1, cy[2] - dy1)) return false;
+        } else if (!raster_quad_chords(sink, cx, cy, dx0, dy0, dx1, dy1)) return false;
         dx0 = dx1;
         dy0 = dy1;
     }
@@ -257,6 +280,10 @@ class ellipse_edges final {
         m_n = helpers::raster_quarter_steps(helpers::raster_scaled_radius(r, scale));
     }
     /// @cond
+    bool sides(helpers::raster_sides* s) const {
+        *s = helpers::raster_sides{m_cx - m_rx, m_cy - m_ry, m_cx + m_rx, m_cy + m_ry, m_rx, m_ry, 255, 0, false};
+        return true;
+    }
     // the shape as a box with round corners (draw::shadow() blurs it in closed form)
     helpers::raster_round_box round_box() const { return helpers::raster_round_box{m_cx - m_rx, m_cy - m_ry, m_cx + m_rx, m_cy + m_ry, m_rx, m_ry}; }
     // true when every pixel of an area is wholly inside. The corner furthest from the
@@ -423,7 +450,7 @@ class rounded_rectangle_edges final {
     // the shape as a box with round corners (draw::shadow() blurs it in closed form)
     helpers::raster_round_box round_box() const { return helpers::raster_round_box{m_x1, m_y1, m_x2, m_y2, m_rx, m_ry}; }
     bool sides(helpers::raster_sides* s) const {
-        *s = helpers::raster_sides{m_x1, m_y1, m_x2, m_y2, m_rx, m_ry, 255};
+        *s = helpers::raster_sides{m_x1, m_y1, m_x2, m_y2, m_rx, m_ry, 255, 0, m_rx == 0};
         return true;
     }
     /// @endcond

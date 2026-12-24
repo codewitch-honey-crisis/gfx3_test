@@ -119,6 +119,11 @@ menu "HTCW GFX Configuration"
             depends on !HTCW_GFX_RASTER_SMALL
             default n
 
+        config HTCW_GFX_NO_MIRROR
+            bool "Leave out the shortcut for small round shapes"
+            depends on !HTCW_GFX_RASTER_SMALL
+            default n
+
     endmenu
 
 endmenu

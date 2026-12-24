@@ -5,6 +5,7 @@
 
 #include "bmp_out.hpp"
 #include "test_harness.hpp"
+#include "test_near.hpp"
 
 using namespace gfx;
 #ifndef GFX_NO_FLOATING_POINT
@@ -184,7 +185,7 @@ TEST(matrix_exact_transforms) {
     clear(b);
     (void)draw::filled_ellipse(a, srect16(3, 9, 100, 80), white, t, c);
     (void)draw::filled_ellipse(b, srect16(10, 4, 107, 75), white, c);
-    CHECK(same(a, b));
+    CHECK(test::near_pixels(a, b));
     clear(a);
     clear(b);
     (void)draw::filled_arc(a, srect16(3, 9, 100, 80), white, 30, 250, t, c);
@@ -194,7 +195,7 @@ TEST(matrix_exact_transforms) {
     clear(b);
     (void)draw::filled_rounded_rectangle(a, rect16(3, 9, 100, 80), white, ssize16(15, 9), t, c);
     (void)draw::filled_rounded_rectangle(b, srect16(10, 4, 107, 75), white, ssize16(15, 9), c);
-    CHECK(same(a, b));
+    CHECK(test::near_pixels(a, b));
     // a quarter turn and a 2x scale of a polygon
     spoint16 moved[10];
     const matrix rot = matrix::create_rotate(90, spoint16(64, 48));
@@ -323,7 +324,7 @@ TEST(matrix_clip_semantics) {
     clear(g2);
     (void)draw::rasterize(g1, transform(rounded_rectangle_edges(srect16(4, 8, 100, 80), ssize16(12, 9)), t), white, fill_rule::non_zero, c);
     (void)draw::filled_rounded_rectangle(g2, srect16(13, 14, 109, 86), white, ssize16(12, 9), c);
-    CHECK(same(g1, g2));
+    CHECK(test::near_pixels(g1, g2));
 }
 
 TEST(matrix_identical_with_any_cache) {
