@@ -1775,6 +1775,7 @@ template <typename T>
 struct takes_any_order<T, enable_if_t<T::any_order>> {
     static constexpr bool value = true;
 };
+#ifndef GFX_RASTER_SMALL
 // A rectangle or its outline, on whole pixels: there are no edges to work out, so it's one
 // rectangle, or four around the hole. The commonest shape there is, clipped or not and in
 // any paint. False, with nothing drawn, when it isn't on whole pixels
@@ -1803,6 +1804,7 @@ GFX_NOINLINE inline bool raster_square(const raster_sides& s, const srect16& are
     *out_result = r;
     return true;
 }
+#endif
 #ifdef GFX_SQUEEZE
 // Rows from keep on, for cut + 1, are alike, and keep stands for them
 class raster_squeeze final {
@@ -2150,6 +2152,7 @@ gfx_result rasterize(const Source& source, fill_rule rule, const srect16& clip, 
         if (source.covers(area)) return make_raster_renderer(renderer).rect(area.x1, area.y1, int(area.x2) - area.x1 + 1, int(area.y2) - area.y1 + 1, 255);
     }
 #endif
+#ifndef GFX_RASTER_SMALL
     if constexpr (has_sides_v<Source> && takes_any_order_v<Renderer>) {
         raster_sides s;
         if (source.sides(&s)) {
@@ -2163,6 +2166,7 @@ gfx_result rasterize(const Source& source, fill_rule rule, const srect16& clip, 
 #endif
         }
     }
+#endif
     return raster_rasterize_core(make_raster_source(source), area, rule, cache, make_raster_renderer(renderer));
 }
 

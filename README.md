@@ -17,6 +17,8 @@ gfx/                    gfx3 library under development (CMake target htcw_gfx)
   include/              the headers (gfx.hpp is the umbrella header)
   source/
   docs/                 the documentation: start at docs/index.md. samples/ draws its pictures
+uix/                    uix 2, the user interface library on gfx3 (CMake target htcw_uix; see `uix 2.0 plan.md`)
+  src/, tests/          as gfx's
 gfx2/                   gfx 2.11.9, patched to survive running out of memory; the bench's other half (see gfx2/CHANGES.md)
 tests/                  the test program (gfx3_test)
   CMakeLists.txt

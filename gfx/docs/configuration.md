@@ -41,7 +41,7 @@ These trade speed for flash. AVR has the first three on already.
 | symbol | |
 | --- | --- |
 | `GFX_NO_DIRECT_ROWS` | Leaves out the loops that write straight to a bitmap's rows. |
-| `GFX_RASTER_SMALL` | A smaller rasterizer. |
+| `GFX_RASTER_SMALL` | A smaller rasterizer, without the shortcuts for rectangles, thin lines and small round shapes. |
 | `GFX_PAINT_SMALL` | Smaller gradients and textures. Texture filtering comes out very slightly different. |
 | `GFX_NO_THIN_LINES` | Leaves out the shortcut for thin lines. |
 | `GFX_NO_SQUEEZE` | Leaves out the shortcut for the straight sides of rectangles. |

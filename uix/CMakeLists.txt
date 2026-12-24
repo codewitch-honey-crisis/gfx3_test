@@ -1,0 +1,46 @@
+cmake_minimum_required(VERSION 3.24)
+if(NOT DEFINED IDF_TARGET)
+    project(htcw_uix VERSION 2.0.0)
+
+    # gfx: one that the project has added already, or else the folder beside this one (as in
+    # gfx3_test), or else the released one
+    if(NOT TARGET htcw_gfx)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../gfx/src/gfx.hpp")
+            add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../gfx" "${CMAKE_CURRENT_BINARY_DIR}/gfx")
+        else()
+            include(FetchContent)
+            FetchContent_Declare(htcw_gfx
+                GIT_REPOSITORY https://github.com/codewitch-honey-crisis/gfx.git
+                GIT_TAG 3.0.0
+                GIT_SHALLOW ON
+                FIND_PACKAGE_ARGS 3.0.0
+            )
+            FetchContent_MakeAvailable(htcw_gfx)
+        endif()
+    endif()
+
+    # (a new source file goes in three lists: this one, the ESP-IDF one below, and
+    # zephyr/CMakeLists.txt. PlatformIO and Arduino find theirs.)
+    add_library(htcw_uix STATIC
+        src/source/uix_core.cpp
+        # The headers, for the editor: VS Code's CMake Tools only tells IntelliSense
+        # how to parse files that belong to a target. They aren't compiled.
+        src/uix.h
+        src/htcw_uix.h
+        src/uix.hpp
+        src/uix_core.hpp
+    )
+    target_compile_features(htcw_uix PUBLIC cxx_std_17)
+    target_link_libraries(htcw_uix PUBLIC htcw_gfx)
+    target_include_directories(htcw_uix PUBLIC
+        "${PROJECT_SOURCE_DIR}/src"
+    )
+else()
+    # ESP-IDF component
+    idf_component_register(
+        SRCS
+            "./src/source/uix_core.cpp"
+        INCLUDE_DIRS "./src"
+        REQUIRES htcw_gfx
+    )
+endif()

@@ -1,0 +1,156 @@
+# uix 2.0 plan
+
+Dec 23, 2026 · @honey the codewitch
+
+uix 2 is a rewrite of uix on gfx 3, with the same feel as 1.x. It lives in `uix/`, beside `gfx/`, and is packaged for Arduino, PlatformIO, ESP-IDF and Zephyr as gfx is.
+
+## Where it stands
+
+| Step | | State |
+| --- | --- | --- |
+| 1 | gfx: a clip on `surface`, with docs, sample and tests. The uix package and its test harness | **Done** |
+| 2 | Display pipeline: partial and direct modes, 1 to 3 buffers, simulated panels to test against | Next |
+| 3 | Control, panel, events, contacts, pointer input | |
+| 4 | Styles, then label, button and painter | |
+| 5 | Focus, keyboard and encoder input | |
+| 6 | Animation | |
+| 7 | Gestures and scrolling, measured on boards | |
+| 8 | Dock and anchor layouts | |
+| 9 | The rest of the controls, and Espmon as the benchmark | |
+
+Not in 2.0, but wanted later: a text box, and an on-screen keyboard. Nothing below should rule them out.
+
+## Ground rules
+
+- **uix allocates nothing.** What needs memory takes one of gfx's allocators, and that should only be caches. The dependency on `htcw_data` is gone.
+- **What you don't use isn't linked.** Layouts, animations, gestures and each kind of input are objects that the application makes and hands over. Unused, they cost a null pointer at most.
+- **The application owns every object**: controls, inputs, animations, layouts, buffers. uix links them together.
+- **One thread.** An interrupt may only store data, or call `flush_complete()`.
+- C++17, and gfx `^3.0.0`.
+
+## Decided
+
+### There's no screen
+
+`display.root(panel)` shows a panel, and fills the display with it. Everything visible is a control. The resolution is given once, to the display. Part of a display is a child panel.
+
+The **display** owns what `screen` had: the buffers, flushing, touch, the dirty rectangles, the palette and the clock. Changing the root in the middle of a transfer is then safe, as the buffers don't belong to it.
+
+### Controls
+
+- `control` is the base of all of them. `canvas_control` is gone.
+- **The tree, events and layout go in a base class that isn't a template.** Only painting depends on the pixel type, so only that is compiled for each one.
+- **Containers take a fixed array of controls.** The array is walked once, linking the controls through a `next` pointer that each one has. So the array can be temporary, the order in it is the z-order, and adding a control later works as well and doesn't allocate either.
+
+  ```cpp
+  main_panel.controls({&header, &list, &ok_button}); // (sketches: the names may change)
+  main_panel.add(late_arrival);
+  ```
+- A control is in one container at a time. A copy of one isn't in any.
+- **Cost of nesting:** a parent and a `next` pointer for each control, and a first child for each container.
+
+### Painting
+
+- A control paints on a `gfx::surface` of the frame or strip, from (0, 0). The surface's clip is the dirty area, cropped to each container on the way down. Every surface is over the same target, so there's one type at any depth, and a control can't paint outside its panel or the dirty area even if it ignores the clip it's given.
+- **Two sets of bounds.** `bounds()` is for layout and touch. The paint bounds take in what's drawn outside of them, such as a shadow (`shadow_dirty_rect()` in gfx says how far). A 100x40 card with a shadow of blur 16 moved down 4 dirties 143x83.
+- `on_paint` is given a context with the clip and the shared `draw_cache` and glyph cache.
+
+### Dirty rectangles
+
+- A fixed number of them, set by a macro. When there's no room, the two whose union wastes least are merged.
+- **Two lists: what's pending, and what this frame is drawing.** 1.x has one, and loses anything invalidated while a frame is being drawn or in `on_after_paint`. An animation would do that all the time.
+
+### Buffers and update modes
+
+The pipeline is a ring of 1, 2 or 3 buffers.
+
+- **Partial mode:** strips or tiles in small buffers, for SPI and the like. The three update strategies of 1.x stay. Two buffers are worth having with DMA. A third only helps when tiles vary a lot in how long they take.
+- **Direct mode:** whole frame buffers. It has tests of its own, and matters as much as partial.
+  - **RGB and MIPI panels:** buffers are swapped on vsync. Each knows how many frames old it is, and the dirty areas of those frames are painted again: one frame's with two buffers, two frames' with three.
+  - **E-paper:** one flush for each frame, with the area that changed. (1.x always gives the whole screen, so there's no partial refresh.) The driver decides between a partial and a full one.
+
+What a third frame buffer is for: with two, a renderer that misses a vsync waits for the next one with nothing to draw into. A model of a 60 Hz panel, not a measurement:
+
+| time to render | 2 buffers | 3 buffers |
+| --- | --- | --- |
+| 8 ms | 60 fps | 60 fps, a frame more lag |
+| 20 ms | 30 fps | 50 fps |
+| 30 ms | 30 fps | 33 fps |
+
+It's 750 KiB for an 800x480 RGB565 panel.
+
+### Events
+
+One handler and a state pointer for each control. An event goes to the control, then to each container above it until one says it's handled. So one handler on a panel can serve a whole keypad.
+
+- `press`, `move`, `release`, `cancel`, `click`, `value_changed`, `key`, `focus`, `blur`, `gesture`, `hover`.
+- **`click` is a release inside the control.** Sliding off a button and back on before lifting still clicks. `cancel` is when something else takes the touch over, such as a panel that starts to scroll.
+
+### Input
+
+Each device is an object with a read callback, added to the display. A read can say that there's more waiting, so quick taps aren't lost during a slow frame. Other kinds derive from `input`.
+
+| | reports | goes to |
+| --- | --- | --- |
+| `pointer_input` | contacts, and hovering | the control under it, then whichever captured it |
+| `key_input` | the key, the character typed, modifiers, pressed, released or repeated | the focused control |
+| `encoder_input` | steps, and a button | the focused control, or moves the focus |
+
+- **Contacts have an id**: the touch controller's own, or else the nearest contact of the last read. Each is captured on its own, so two fingers can hold two buttons, or pinch one control. Up to 10, about 80 bytes. A macro sets fewer.
+- **A release says which contacts were lifted, and where they last were.** (Panels report nothing once a finger is up.) That can be outside the control.
+- **Hover:** a pointer can be present but not pressed. Styles for it come later.
+- **Focus** follows the order of the controls. An encoder has an editing state, so that a click on a slider lets the knob change it.
+
+### Styles
+
+- Whole structs, which can be `constexpr` in flash. To change one thing, copy the struct.
+- A control uses its own style, or else the theme of the nearest container that has one, or else a built-in one.
+- One style for each state: normal, pressed, focused, disabled.
+- **A gradient in a style is a direction and its stops.** gfx's gradients are in the shape's coordinates, so it's made when it's painted, for the control's size. An `any_paint` is too big to put in each style (96 bytes on a 64-bit PC), so styles point to one.
+
+### Animation
+
+LVGL's model (a target, a setter, a start, an end, a duration, an easing curve, a repeat) without its heap list: the application owns the object.
+
+```cpp
+animation slide(label1, set_x, 0, 100, 500, ease::out);
+disp.start(slide);
+```
+
+- `update()` moves animations along before painting, from a clock. There's no timer interrupt. It can say when it next needs calling, so that the application can sleep.
+- **The clock mustn't jump**, so not `gettimeofday()`, which does when the time is set. `millis()`, `esp_timer_get_time()` or `k_uptime_get()`, and a macro or a callback to replace it.
+- Fixed point. The last step lands on the end value exactly.
+- Transitions between styles, and timelines, can be built on it.
+
+### Gestures and scrolling
+
+- **Recognizers are opt-in objects** over contacts: tap, double tap, long press, pan, swipe, pinch, rotate.
+- A finger on a button in a scrolling panel presses the button. Past about 10 pixels the panel captures it, and the button gets `cancel`.
+- **LVGL doesn't move pixels to scroll.** It draws the whole panel again for each step. What makes it feel like a phone is that it follows the finger, carries on after (losing 10% of its speed a step), and pulls past the ends and springs back. uix does the same, but by elapsed time rather than steps.
+- Drawing again is the default way. Two others are worth measuring before building:
+  - **Copying the last frame, shifted, and drawing only the new strip.** Direct mode, an opaque panel, nothing on top. The Core2 copies 300x200 in 9 ms from PSRAM, which would be 58 ms for 800x480, so it won't always win.
+  - **The panel's own scrolling**, through a driver hook. Usually only full width.
+- An SPI panel has a limit of its own: 320x240 at 40 MHz takes 31 ms to send.
+
+### Layout
+
+`dock_layout` and `anchor_layout` are objects over an array of `{&header, dock::top}` and so on, given to a container. Changes only mark a layout as out of date, and it's worked out once in the next `update()`. So there's no need to suspend and resume it. `perform_layout()` does it now, for reading bounds.
+
+## Questions that are open
+
+- Names: everything in the sketches above.
+- Whether uix has a result type of its own, as 1.x has, or uses `gfx_result`.
+- What else a panel does itself: borders, scroll bars, a layer on top for popups.
+- Whether 1.x should get fixes for what turned up in it (below).
+
+## Found in uix 1.21.10
+
+- Areas invalidated while a frame is drawn, or in `on_after_paint`, are lost.
+- The touch callback is told that it has room for 20 points. The array holds 5.
+- `display` doesn't pass on the wait callback's state.
+- `library.properties` has `htcw_gfx=(...)` in `depends`, with an `=` that shouldn't be there.
+
+## Before it can be published
+
+- gfx 3.0.0 has to be on the registries, as uix depends on `^3.0.0`.
+- ESP-IDF, Zephyr and Arduino builds haven't been tried on the real tools: only CMake, PlatformIO's packaging, and that the files each one lists exist.

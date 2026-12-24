@@ -1,4 +1,4 @@
-# gfx 3.0 handoff (2026-12-23, sessions 2-29)
+# gfx 3.0 handoff (2026-12-23, sessions 2-30)
 
 
 ## New user notes (remove as necessary in successive handoffs)
@@ -46,7 +46,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # (Windows: powershell -ExecutionPolicy Bypass -File test_avr\run.ps1) after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits/htcw_ml)
 ```
 
-Expect 281 tests, 647,348 checks, 0 failures in the normal build (282 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 279 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 286 tests, 658,788 checks, 0 failures in the normal build (287 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 284 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -1242,6 +1242,27 @@ Everything on the list was done or answered. **gfx needs htcw_io 2.1.0** now (pi
 **`tests/doc_lint.py`** (needs doxygen) lists what's public and undocumented: nothing, now. An override has its own copy of the comment, as editors don't show the base's.
 
 **Checked:** release, PROGMEM emulate, `GFX_NO_FLOATING_POINT`, `GFX_NO_DIRECT_ROWS`, `-m32`, ASan/UBSan, `-Wconversion -Wsign-conversion -Wpedantic` with `GFX_STRICT` on gcc and clang, Arduino's macros, a Cortex-M0 build with a long `int32_t`, the eleven AVR programs, and that every bench compiles. The library is 0.4 KB bigger at -Os on a Cortex-M4 (of 209). Not checked: MSVC, xtensa, PlatformIO, hardware, `run.ps1`.
+
+## Session 30: a clip on surfaces, small round shapes, rectangles, and uix 2
+
+- **`uix/`** is uix 2: the package and a test harness so far. Its plan is `uix 2.0 plan.md`.
+- **`surface` has a clip**, `surface(target, rect, clip)`: a second rectangle in the target's coordinates. For uix, so that a control in a panel stops at the panel, with one surface type at any depth. Docs: `draw_targets.md` 2.4, `clipping.md` 7.4, and the picture `surfaces.png`.
+- **Small round shapes** (`raster_mirror` in `gfx_draw_raster.hpp`): a rounded rectangle, ellipse, or outline of either, with corners up to 40 pixels, is rasterized as its top left quarter in dense rows, and each row is drawn with its images across and below. `raster_sink_ref::quarters` tells a source which corners' chords to give. In QEMU's instructions, no cache, before and after (LVGL):
+
+  | | before | after | LVGL |
+  | --- | --- | --- | --- |
+  | rrect 100x40 r8 | 28.7 k | 14.2 k | 16.7 k |
+  | pill 50x24 | 31.3 k | 15.2 k | 18.0 k |
+  | circle r8 | 18.2 k | 9.7 k | 11.6 k |
+  | circle r20 | 49.2 k | 23.6 k | 27.3 k |
+  | border 100x40 r8 w2 | 39.2 k | 16.8 k | 29.1 k |
+  | ring r20 w3 | 77.7 k | 30.6 k | 31.6 k |
+
+  The small ones take no heap now, and 230 to 850 bytes more stack. About 2 KB of flash, and 0.5 KB for each destination and color type. `GFX_NO_MIRROR` leaves it out, and `GFX_RASTER_SMALL` does by itself. Upright gradients in small shapes are still behind LVGL's (0.75x).
+- **Pixels can be a step or two of 255 off** what they were, in about a third of 100,000 random shapes (a few pixels of each). Across, an edge's image is exact. Upside down it can round the other way, as edges are cut into rows from their upper end. (Taking both ends from the shape was exact, and about 30% slower. The user chose the image.) So a shape drawn by two routes (a transform, a clip shape, a window that cuts it upright) can differ that much, and the tests that compare routes use `test_near.hpp`. Horizontal strips still match exactly.
+- **Whole-pixel rectangles** (`raster_square`): `filled_rectangle` and mitered `rectangle` outlines on whole pixels are one or four fills, clipped or not and in any paint. A 1 pixel outline: 578 to 56 ns on the desktop for 4x4, 1037 to about 125 for 60x60. Not under `GFX_RASTER_SMALL`: the AVR paint program has no room for it.
+- **Would edges that know they're curves help?** (The user's question.) They're lines by the time the rasterizer sees them. In the 100x40 r8 case, making the chords and cutting them into rows is 23% of what's left, so a curve that cost nothing would save that much, and a real one perhaps half of it. Every sink, transform, clip and stroke would have to know about them. Not worth it now.
+- **Not run on hardware**, any of it.
 
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 
