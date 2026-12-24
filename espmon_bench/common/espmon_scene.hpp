@@ -50,6 +50,24 @@ static constexpr int k_width = 320, k_height = 240;
 static constexpr int k_strip_bytes = 320 * 48 * 2;
 static constexpr int k_samples = 101;
 
+// A display Espmon has to run on, and what there is to draw in
+//   partial   an SPI panel, with no PSRAM behind it: strips in a buffer of a tenth of a
+//             frame, and at most 32 KB
+//   direct    an RGB panel: straight into its frame buffer, which is in PSRAM
+struct panel {
+    const char* name;
+    int width, height;
+    bool direct;
+    constexpr size_t frame_bytes() const { return size_t(width) * size_t(height) * 2u; }
+    constexpr size_t buffer_bytes() const { return direct ? frame_bytes() : frame_bytes() / 10 < 32768 ? frame_bytes() / 10 : 32768; }
+};
+static constexpr panel k_panels[] = {
+    {"240x135 partial", 240, 135, false},   // TTGO T-Display
+    {"320x240 partial", 320, 240, false},   // the "cheap yellow display"
+    {"800x480 direct", 800, 480, true},
+    {"1024x600 direct", 1024, 600, true},
+};
+
 // the last 101 samples of one value
 class history {
     uint8_t m_v[k_samples];
@@ -110,6 +128,8 @@ class scene {
     Painter& p;
     ink m_colors[4], m_backs[4], m_gray, m_black, m_white;
     pt m_points[k_samples];
+    int m_width, m_height, m_strip_bytes;
+    bool m_direct;
     int m_ring_x;
     box m_graph;
     box m_sections[2], m_values[4], m_bars[4];
@@ -139,7 +159,8 @@ class scene {
     }
 
    public:
-    explicit scene(Painter& painter) : p(painter), m_ring_x(0) {
+    explicit scene(Painter& painter, int width = k_width, int height = k_height, int strip_bytes = k_strip_bytes, bool direct = false)
+        : p(painter), m_width(width), m_height(height), m_strip_bytes(strip_bytes), m_direct(direct), m_ring_x(0) {
         // green, orange, white, purple, at the graph's alpha of 192
         static const uint8_t c[4][3] = {{0, 128, 0}, {255, 165, 0}, {255, 255, 255}, {128, 0, 128}};
         for (int i = 0; i < 4; ++i) {
@@ -150,19 +171,21 @@ class scene {
         m_gray = p.make(128, 128, 128, 255);
         m_black = p.make(0, 0, 0, 255);
         m_white = p.make(255, 255, 255, 255);
-        // espmon::init_screen() at 320x240
-        m_sections[0] = {2, 4, 29, 56};
-        m_sections[1] = {2, 67, 29, 119};
+        // espmon::init_screen()
+        const int quarter = height / 4;
+        m_sections[0] = {2, 4, width / 10 - 3, quarter - 4};
+        m_sections[1] = {2, 4 + quarter + 3, width / 10 - 3, quarter * 2 - 1};
+        const int half = m_sections[0].height() / 2, x = m_sections[0].x2 + 2;
         for (int i = 0; i < 4; ++i) {
-            const int y = (i & 1) * 28 + (i >> 1) * 60 + 4;
-            m_values[i] = {31, y, 94, y + 26};
-            m_bars[i] = {98, y, 319, y + 24};
+            const int y = (i & 1) * (half + 2) + (i >> 1) * quarter + 4;
+            m_values[i] = {x, y, x - 1 + width / 5, y + half};
+            m_bars[i] = {x + 3 + width / 5, y, width - 1, y + half - 2};
         }
-        m_graph = {8, 121, 310, 239};
+        const int graph_width = (width - 3) / 100 * 100 + 3, left = (width - graph_width) / 2;
+        m_graph = {left, height / 2 + 1, left + graph_width - 1, height - 1};
     }
     // the graph alone, as tall as the screen
     void full_screen_graph() { m_graph = {8, 0, 310, 239}; }
-    static size_t backing_bytes(int h) { return size_t(303 * 2) * size_t(h); }
 
     // redraws the graph's backing from every sample
     void rebuild(const feed& f) {
@@ -198,8 +221,12 @@ class scene {
     }
 
    private:
-    // gray where the strip is black (the same memory loop espmon.hpp has)
-    void grid_run(int x1, int y1, int x2, int y2) {
+    // gray where the strip is black (the same memory loop espmon.hpp has), in clip
+    void grid_run(int x1, int y1, int x2, int y2, const box& clip) {
+        if (x1 < clip.x1) x1 = clip.x1;
+        if (y1 < clip.y1) y1 = clip.y1;
+        if (x2 > clip.x2) x2 = clip.x2;
+        if (y2 > clip.y2) y2 = clip.y2;
         uint8_t* row = p.strip_data() + size_t(y1) * p.strip_stride();
         const uint16_t gray = p.raw(m_gray);
         for (int y = y1; y <= y2; ++y, row += p.strip_stride()) {
@@ -209,8 +236,9 @@ class scene {
             }
         }
     }
-    // r is the strip on the screen
-    void paint_graph(const box& r) {
+    // r is the strip on the screen, and part what there is of it to draw
+    void paint_graph(const box& r, const box& part) {
+        const box clip = {part.x1 - r.x1, part.y1 - r.y1, part.x2 - r.x1, part.y2 - r.y1};
         const int w = m_graph.width(), h = m_graph.height(), ox = m_graph.x1 - r.x1, oy = m_graph.y1 - r.y1;
         const int y1 = oy < 0 ? -oy : 0, y2 = r.y2 < m_graph.y2 ? r.y2 - m_graph.y1 : h - 1;
         p.copy(ox, oy + y1, m_ring_x, y1, w - 1, y2);
@@ -219,11 +247,11 @@ class scene {
         const int gy1 = y1 < 1 ? 1 : y1, gy2 = y2 > h - 2 ? h - 2 : y2;
         for (int k = 0; k <= 10; ++k) {
             const int x = ox + 1 + grid_offset(w - 3, k);
-            grid_run(x, oy + gy1, x, oy + gy2);
+            grid_run(x, oy + gy1, x, oy + gy2, clip);
         }
         for (int k = 0; k <= 10; ++k) {
             const int y = 1 + grid_offset(h - 3, k);
-            if (y >= gy1 && y <= gy2) grid_run(ox + 1, oy + y, ox + w - 2, oy + y);
+            if (y >= gy1 && y <= gy2) grid_run(ox + 1, oy + y, ox + w - 2, oy + y, clip);
         }
     }
     // espmon.hpp's bar control; the second of each pair has a gradient under it
@@ -257,28 +285,38 @@ class scene {
         p.section(0, "CPU", m_sections[0].width(), m_sections[0].height());
         p.section(1, "GPU", m_sections[1].width(), m_sections[1].height());
     }
+    // draws what's in part. r is where the memory is on the screen
+    void paint_part(const box& r, const box& part, const feed* f, bool graph_only) {
+        p.fill(part.x1 - r.x1, part.y1 - r.y1, part.x2 - r.x1, part.y2 - r.y1, m_black);
+        if (!graph_only) {
+            for (int i = 0; i < 2; ++i) {
+                if (m_sections[i].touches(part)) p.section(i, m_sections[i].x1 - r.x1, m_sections[i].y1 - r.y1, m_white);
+            }
+            for (int i = 0; i < 4; ++i) {
+                if (m_values[i].touches(part)) p.value(i, m_values[i].x1 - r.x1, m_values[i].y1 - r.y1, m_white);
+                if (m_bars[i].touches(part)) paint_bar(i, f != nullptr ? f->value(i) : 0, r);
+            }
+        }
+        if (m_graph.touches(part)) paint_graph(r, part);
+    }
     // draws part of the screen, a strip at a time. flush(x, y, w, h) gets each one
     template <typename Flush>
     void paint(const box& dirty, const feed* f, bool graph_only, Flush flush) {
-        const int lines = k_strip_bytes / (dirty.width() * 2);
+        const int lines = m_direct ? dirty.height() : m_strip_bytes / (dirty.width() * 2);
         for (int y = dirty.y1; y <= dirty.y2; y += lines) {
-            const box r = {dirty.x1, y, dirty.x2, y + lines - 1 < dirty.y2 ? y + lines - 1 : dirty.y2};
+            const box part = {dirty.x1, y, dirty.x2, y + lines - 1 < dirty.y2 ? y + lines - 1 : dirty.y2};
+            // where the memory is on the screen: this part of it, or all of it
+            const box r = m_direct ? whole() : part;
             p.strip(r.width(), r.height());
-            p.fill(0, 0, r.width() - 1, r.height() - 1, m_black);
-            if (!graph_only) {
-                for (int i = 0; i < 2; ++i) {
-                    if (m_sections[i].touches(r)) p.section(i, m_sections[i].x1 - r.x1, m_sections[i].y1 - r.y1, m_white);
-                }
-                for (int i = 0; i < 4; ++i) {
-                    if (m_values[i].touches(r)) p.value(i, m_values[i].x1 - r.x1, m_values[i].y1 - r.y1, m_white);
-                    if (m_bars[i].touches(r)) paint_bar(i, f != nullptr ? f->value(i) : 0, r);
-                }
-            }
-            if (m_graph.touches(r)) paint_graph(r);
-            flush(r.x1, r.y1, r.width(), r.height());
+            paint_part(r, part, f, graph_only);
+            flush(part.x1, part.y1, part.width(), part.height());
         }
     }
     const box& graph_box() const { return m_graph; }
+    box whole() const { return box{0, 0, m_width - 1, m_height - 1}; }
+    // what a data packet changes, but for the graph
+    box readouts() const { return box{m_values[0].x1, 0, m_width - 1, m_height / 2 - 1}; }
+    size_t backing_bytes() const { return size_t(m_graph.width()) * size_t(m_graph.height()) * 2u; }
 };
 
 // The cases, for either library's painter. Each call is a whole frame, from
@@ -296,7 +334,7 @@ void run_cases(Painter& p, const char* variant, Ctx& ctx, Capture capture) {
         scene<Painter> s(p);
         if (g) s.full_screen_graph();
         const char* const group = g ? "graph" : "screen";
-        const box readouts = {31, 0, k_width - 1, 119};
+        const box readouts = s.readouts();
         const box area = g ? s.graph_box() : whole;
         auto quiet = [](int, int, int, int) {};
         auto image = [&](const char* name) {
@@ -346,6 +384,47 @@ void run_cases(Painter& p, const char* variant, Ctx& ctx, Capture capture) {
         });
     }
 }
+// Espmon on each of the displays it has to run on, in the memory it has there (see panel).
+//   full     every sample, all of the screen: the slowest frame there is
+//   scroll   a data packet: what it does several times a second
+// make(panel, backing) gives a painter, or null where there's no memory for it
+template <typename Painter, typename Ctx, typename Make, typename Capture>
+void run_panels(Ctx& ctx, Make make, Capture capture) {
+    static feed f;
+    for (const panel& d : k_panels) {
+        size_t backing = 0;
+        {
+            // (only its layout)
+            struct none final {
+                struct ink {};
+                ink make(int, int, int, int) const { return ink(); }
+            } nothing;
+            backing = scene<none>(nothing, d.width, d.height, int(d.buffer_bytes()), d.direct).backing_bytes();
+        }
+        Painter* const p = make(d, backing);
+        if (p == nullptr) continue;
+        scene<Painter> s(*p, d.width, d.height, int(d.buffer_bytes()), d.direct);
+        const auto quiet = [](int, int, int, int) {};
+        f.reset();
+        f.fill();
+        s.sections();
+        const auto full = [&] {
+            s.values(&f);
+            s.rebuild(f);
+            s.paint(s.whole(), &f, false, quiet);
+        };
+        ctx.run(d.name, "full", "", full);
+        full();
+        ctx.run(d.name, "scroll", "", [&] {
+            f.step();
+            s.scroll(f);
+            s.values(&f);
+            s.paint(s.readouts(), &f, false, quiet);
+            s.paint(s.graph_box(), &f, true, quiet);
+        });
+        capture(*p, d, [&](auto flush) { s.paint(s.whole(), &f, false, flush); });
+    }
+}
 // the desktop runner saves a picture of each frame, put together from its strips
 template <typename Painter, typename Paint, typename OnImage>
 void capture(Painter& p, const char* group, const char* name, const char* variant, Paint paint, OnImage on_image) {
@@ -362,6 +441,22 @@ void capture(Painter& p, const char* group, const char* name, const char* varian
     using bitmap_type = std::remove_const_t<std::remove_reference_t<decltype(p.strip_bitmap())>>;
     using size_type = std::remove_const_t<std::remove_reference_t<decltype(p.strip_bitmap().dimensions())>>;
     on_image(title, variant, bitmap_type(size_type(k_width, k_height), screen));
+#endif
+}
+// the same, of a panel
+template <typename Painter, typename Paint, typename OnImage>
+void capture_panel(Painter& p, const panel& d, Paint paint, OnImage on_image) {
+#ifdef ARDUINO
+    (void)p, (void)d, (void)paint, (void)on_image;
+#else
+    static uint8_t screen[1024 * 600 * 2];
+    paint([&](int x, int y, int w, int h) {
+        const uint8_t* from = p.strip_data() + (d.direct ? size_t(y) * p.strip_stride() + size_t(x) * 2u : 0u);
+        for (int i = 0; i < h; ++i) memcpy(screen + size_t((y + i) * d.width + x) * 2, from + size_t(i) * p.strip_stride(), size_t(w) * 2);
+    });
+    using bitmap_type = std::remove_const_t<std::remove_reference_t<decltype(p.strip_bitmap())>>;
+    using size_type = std::remove_const_t<std::remove_reference_t<decltype(p.strip_bitmap().dimensions())>>;
+    on_image(d.name, "", bitmap_type(size_type(d.width, d.height), screen));
 #endif
 }
 }  // namespace espmon_bench

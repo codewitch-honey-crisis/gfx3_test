@@ -59,6 +59,6 @@ int main() {
     static bench::reporter rep(bench::k_lib, "cortex-m7-instructions");
     rep.begin(bench::k_description);
     auto ctx = bench::make_context(rep, now, 1000000, [] {}, filter);
-    bench::run_all(mem, strip, ctx, [](const char*, const char*, const bench::bmp_t&) {});
+    bench::run_all(mem, strip, ctx, [](const char*, const char*, const auto&) {});
     return 0;
 }

@@ -581,7 +581,7 @@ struct raster_sink_ref final {
     int32_t top, bottom;
     // the quarters of a round shape that are wanted (bit q: quadrant q, as in
     // raster_quad_chords()). A source may leave the others' chords out
-    uint8_t quarters;
+    uint8_t quarters = 15;
     bool line(int32_t x0, int32_t y0, int32_t x1, int32_t y1) const { return fn(ctx, x0, y0, x1, y1); }
     void band(int32_t* t, int32_t* b) const {
         *t = top;

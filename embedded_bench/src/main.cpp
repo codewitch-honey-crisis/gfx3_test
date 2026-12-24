@@ -145,7 +145,7 @@ static void run() {
     rep.begin(bench::k_description);
     auto now_ns = [] { return now_us() * 1000; };
     auto ctx = bench::make_context(rep, now_ns, (int64_t)BENCH_BUDGET_MS * 1000000LL, [] { pause_task(); });
-    bench::run_all(mem, sram_mem, ctx, [](const char*, const char*, const bench::bmp_t&) {});
+    bench::run_all(mem, sram_mem, ctx, [](const char*, const char*, const auto&) {});
     if (mem) free_mem(mem);
     if (sram_mem) free_mem(sram_mem);
     Serial.println("\ndone: save this log and pass it to bench/collate.py");

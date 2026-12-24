@@ -1,0 +1,5 @@
+.pio
+build
+sdkconfig.*
+!sdkconfig.defaults
+!sdkconfig.defaults.*

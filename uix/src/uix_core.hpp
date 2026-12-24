@@ -63,5 +63,9 @@ using text_encoding = gfx::text_encoding;
 /// UIX_VERSION_ macros). They differ if a build has two copies of the library in it.
 /// @return the version
 gfx::gfx_version version();
+/// @brief The clock: milliseconds, from any time, that never jump. It's Arduino's millis(), ESP-IDF's
+/// esp_timer or Zephyr's uptime. Define UIX_MILLISECONDS() to be something else.
+/// @return the time
+uint32_t milliseconds();
 }  // namespace uix
 #endif

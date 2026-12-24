@@ -5,6 +5,8 @@
 #define ESPMON_DESKTOP_MAIN_HPP
 #include <stdlib.h>
 
+#include <type_traits>
+
 #include "bench_desktop.hpp"
 
 inline int espmon_main(int argc, char** argv) {
@@ -17,9 +19,9 @@ inline int espmon_main(int argc, char** argv) {
     static bench::reporter rep(bench::k_lib, bench::desktop_target());
     rep.begin(bench::k_description);
     auto ctx = bench::make_context(rep, bench::desktop_now_ns, (int64_t)(ms * 1e6), [] {}, argc > 2 ? argv[2] : nullptr);
-    const bool ok = bench::run_all(mem, sram_mem, ctx, [](const char* name, const char*, const bench::bmp_t& bmp) {
+    const bool ok = bench::run_all(mem, sram_mem, ctx, [](const char* name, const char*, const auto& bmp) {
         bench::write_bmp(std::string("out/") + bench::k_lib + "_" + bench::slug(name) + ".bmp", bmp.dimensions().width, bmp.dimensions().height, [&](int x, int y) {
-            bench::px_t px;
+            typename std::remove_const_t<std::remove_reference_t<decltype(bmp)>>::pixel_type px;
             bmp.point(gfx::point16(uint16_t(x), uint16_t(y)), &px);
             gfx::rgb_pixel<24> c;
             convert(px, &c);

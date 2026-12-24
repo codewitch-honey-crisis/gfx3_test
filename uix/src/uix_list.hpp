@@ -1,0 +1,354 @@
+#ifndef UIX_LIST_HPP
+#define UIX_LIST_HPP
+/// @file uix_list.hpp
+/// Lists: list and drop_down.
+#include "uix_scroll.hpp"
+
+namespace uix {
+/// @brief Rows of text that scroll. Only the rows that show are drawn, or asked for, so it can be as long as you
+/// like.
+///
+/// One that's selectable() has a row that a tap changes, with a value_changed. In any list, selected() is the
+/// row that was tapped last, by the time that the click is sent.
+/// @tparam SurfaceType what it's painted on: the display's surface_type
+template <typename SurfaceType>
+class list : public control<SurfaceType>, public scroll_area {
+   public:
+    /// @brief Says what a row's text is.
+    /// @param index which row, from 0
+    /// @param state what was given with the callback
+    /// @return the text, in UTF-8. It has to be good until the next call
+    typedef const char* (*on_item_callback_type)(size_t index, void* state);
+
+   private:
+    const char* const* m_strings;
+    on_item_callback_type m_on_item;
+    void* m_on_item_state;
+    size_t m_count;
+    const gfx::font* m_font;
+    gfx::fixed24_8 m_font_size;
+    int16_t m_row, m_margin;
+    int32_t m_selected, m_pressed;
+    bool m_selectable, m_lines;
+
+    int32_t row_at(const event& e) const {
+        const spoint16 p = this->to_local(e.location);
+        if (!this->hit(p)) return -1;
+        const int32_t y = p.y + scroll_y();
+        return y < 0 || y / row_height() >= int32_t(m_count) ? -1 : y / row_height();
+    }
+    void invalidate_row(int32_t row) {
+        if (row < 0) return;
+        const int64_t y = int64_t(row) * row_height() - scroll_y();
+        if (y > -row_height() && y < this->dimensions().height) this->invalidate(srect16(0, int16_t(y), int16_t(this->dimensions().width - 1), int16_t(y + row_height() - 1)));
+    }
+    void press(int32_t row) {
+        if (row == m_pressed) return;
+        invalidate_row(m_pressed);
+        m_pressed = row;
+        invalidate_row(row);
+    }
+    void changed() {
+        if (m_selected >= int32_t(m_count)) m_selected = -1;
+        m_pressed = -1;
+        content_changed();
+        this->invalidate();
+    }
+
+   protected:
+    scroll_area* scrolled_area() override { return this; }
+    control_base& scrolled_control() override { return *this; }
+    void content_dimensions(int32_t* out_width, int32_t* out_height) override {
+        *out_width = this->dimensions().width;
+        *out_height = int32_t(int64_t(m_count) * row_height());
+    }
+    void on_scroll() override { this->invalidate(); }
+    void on_resize() override { content_changed(); }
+    bool on_event(const event& e) override {
+        if (e.target != this) return false;
+        switch (e.type) {
+            case event_type::press:
+            case event_type::move: press(row_at(e)); break;
+            case event_type::release:
+            case event_type::cancel: press(-1); break;
+            case event_type::click: {
+                const int32_t row = row_at(e);
+                if (row < 0) return true;  // past the last of them
+                const bool is_new = row != m_selected;
+                selected(row);
+                if (!m_selectable || !is_new) break;
+                event changed = e;
+                changed.type = event_type::value_changed;
+                (void)this->raise(changed);
+                break;
+            }
+            default: break;
+        }
+        return false;
+    }
+    void on_paint(SurfaceType& destination, const paint_context& context) override {
+        const control_style& s = this->style();
+        const control_style& pressed = this->style(true);
+        const srect16& clip = context.clip;
+        const int w = this->dimensions().width, h = this->dimensions().height, high = row_height();
+        helpers::fill(destination, clip, s.background);
+        const int32_t top = scroll_y();
+        int32_t row = (clip.y1 + top) / high;
+        if (row < 0 || clip.y1 + top < 0) row = 0;
+        gfx::default_text_layout layout(gfx::text_justify::center_left, gfx::text_wrap::none);
+        for (; row < int32_t(m_count); ++row) {
+            const int32_t y = int32_t(int64_t(row) * high - top);
+            if (y > clip.y2) break;
+            const srect16 r(0, int16_t(y), int16_t(w - 1), int16_t(y + high - 1));
+            const bool on = m_selectable && row == m_selected;
+            const control_style& look = row == m_pressed ? pressed : s;
+            if (row == m_pressed || on) helpers::fill(destination, r, on ? look.accent : look.background);
+            if (m_lines && !on) helpers::fill(destination, srect16(0, r.y2, int16_t(w - 1), r.y2), s.border);
+            const char* const text = m_strings != nullptr ? m_strings[row] : m_on_item != nullptr ? m_on_item(size_t(row), m_on_item_state) : nullptr;
+            if (text == nullptr || m_font == nullptr) continue;
+            gfx::text_info info(text, *m_font);
+            info.font_size = m_font_size;
+            const srect16 t(m_margin, r.y1, int16_t(w - 1 - m_margin), r.y2);
+            if (t.x2 < t.x1) continue;
+            if (context.glyphs != nullptr) (void)gfx::draw::fast_text(destination, t, info, layout, look.foreground, *context.glyphs);
+            else (void)gfx::draw::fast_text(destination, t, info, layout, look.foreground);
+        }
+        if (s.border_width != 0) (void)gfx::draw::fast_rectangle(destination, srect16(0, 0, int16_t(w - 1), int16_t(h - 1)), gfx::convert<typename SurfaceType::pixel_type>(s.border));
+        paint_bars(destination, context, s.foreground);
+    }
+
+   public:
+    /// @brief An empty one.
+    list() : m_strings(nullptr), m_on_item(nullptr), m_on_item_state(nullptr), m_count(0), m_font(nullptr), m_font_size(16), m_row(0), m_margin(8), m_selected(-1), m_pressed(-1), m_selectable(false), m_lines(true) { scroll_ways(false, true); }
+    bool opaque() const override { return helpers::alpha_of(this->style().background) == 255; }
+    /// @brief Sets the rows.
+    /// @param strings their text, in UTF-8. **Neither it nor the array's copied**
+    /// @param count how many there are
+    void items(const char* const* strings, size_t count) {
+        m_strings = strings;
+        m_on_item = nullptr;
+        m_count = strings != nullptr ? count : 0;
+        changed();
+    }
+    /// @brief Sets the rows.
+    /// @param strings their text, in UTF-8. **Neither it nor the array's copied**
+    template <size_t Count>
+    void items(const char* const (&strings)[Count]) { items(&strings[0], Count); }
+    /// @brief Sets what says the rows' text, as each is drawn.
+    /// @param callback the callback
+    /// @param count how many rows there are
+    /// @param state something for the callback, or null
+    void items(on_item_callback_type callback, size_t count, void* state = nullptr) {
+        m_strings = nullptr;
+        m_on_item = callback;
+        m_on_item_state = state;
+        m_count = callback != nullptr ? count : 0;
+        changed();
+    }
+    /// @brief The number of rows.
+    /// @return the number of rows
+    size_t count() const { return m_count; }
+    /// @brief A row's text.
+    /// @param index which row
+    /// @return the text, or null
+    const char* item(size_t index) const { return index >= m_count ? nullptr : m_strings != nullptr ? m_strings[index] : m_on_item(index, m_on_item_state); }
+    /// @brief Whether a row stays marked once it's tapped.
+    /// @return true if it does
+    bool selectable() const { return m_selectable; }
+    /// @brief Sets whether a row stays marked once it's tapped.
+    /// @param value true if it does
+    void selectable(bool value) {
+        m_selectable = value;
+        this->invalidate();
+    }
+    /// @brief The row that's selected, or was tapped last.
+    /// @return the row, or -1 for none
+    int32_t selected() const { return m_selected; }
+    /// @brief Selects a row. There's no value_changed for that: it's for when the user does.
+    /// @param value the row, or -1 for none
+    void selected(int32_t value) {
+        if (value < 0 || value >= int32_t(m_count)) value = -1;
+        if (value == m_selected) return;
+        if (m_selectable) invalidate_row(m_selected);
+        m_selected = value;
+        if (m_selectable) invalidate_row(value);
+    }
+    /// @brief Scrolls just far enough for a row to show.
+    /// @param index the row
+    /// @param smooth whether to go there gradually
+    void show(int32_t index, bool smooth = true) {
+        if (index < 0 || index >= int32_t(m_count)) return;
+        const int32_t top = index * row_height(), room = this->dimensions().height;
+        if (top < scroll_y()) scroll_to(0, top, smooth);
+        else if (top + row_height() > scroll_y() + room) scroll_to(0, top + row_height() - room, smooth);
+    }
+    /// @brief Whether there's a line under each row.
+    /// @return true if there is
+    bool lines() const { return m_lines; }
+    /// @brief Sets whether there's a line under each row.
+    /// @param value true if there is
+    void lines(bool value) {
+        m_lines = value;
+        this->invalidate();
+    }
+    /// @brief The font.
+    /// @return the font, or null
+    const gfx::font* font() const { return m_font; }
+    /// @brief Sets the font.
+    /// @param value the font (it must outlive the list)
+    void font(const gfx::font& value) {
+        m_font = &value;
+        this->invalidate();
+    }
+    /// @brief The font's size.
+    /// @return the size in pixels
+    gfx::fixed24_8 font_size() const { return m_font_size; }
+    /// @brief Sets the font's size: 16 to begin with.
+    /// @param value the size in pixels
+    void font_size(gfx::coord value) {
+        m_font_size = value;
+        changed();
+    }
+    /// @brief How high a row is.
+    /// @return the height in pixels
+    int row_height() const { return m_row > 0 ? m_row : int(m_font_size.raw >> 8) * 2 < 8 ? 8 : int(m_font_size.raw >> 8) * 2; }
+    /// @brief Sets how high a row is.
+    /// @param value the height in pixels, or 0 for twice the font's
+    void row_height(int value) {
+        m_row = int16_t(value < 0 ? 0 : value);
+        changed();
+    }
+    /// @brief Sets the space beside the text: 8 pixels to begin with.
+    /// @param value the space in pixels
+    void margin(int16_t value) {
+        m_margin = value;
+        this->invalidate();
+    }
+};
+
+/// @brief One of several things, with a list to choose from that opens over everything else. Choosing
+/// sends value_changed. Touching anywhere outside of the list closes it.
+/// @tparam SurfaceType what it's painted on: the display's surface_type
+template <typename SurfaceType>
+class drop_down : public control<SurfaceType> {
+    // covers everything while it's open, so that nothing under it is touched
+    struct cover final : public panel<SurfaceType> {
+        drop_down& owner;
+        explicit cover(drop_down& o) : owner(o) {}
+        bool holds(bool) const override { return true; }
+        bool on_event(const event& e) override {
+            if (e.target == this) {
+                if (e.type == event_type::press) owner.close();
+                return true;
+            }
+            if (e.type == event_type::value_changed) {
+                event changed = e;
+                changed.target = &owner;
+                owner.invalidate();
+                (void)owner.raise(changed);
+            } else if (e.type == event_type::click && owner.m_list.selected() >= 0) {
+                owner.close();
+            }
+            return true;
+        }
+    };
+    cover m_cover;
+    list<SurfaceType> m_list;
+    const char* m_hint;
+    uint8_t m_rows;
+    bool m_pressed;
+
+   protected:
+    bool on_event(const event& e) override {
+        const bool was = m_pressed;
+        switch (e.type) {
+            case event_type::press:
+            case event_type::move: m_pressed = this->hit(this->to_local(e.location)); break;
+            case event_type::release:
+            case event_type::cancel: m_pressed = false; break;
+            case event_type::click: open(); return true;
+            default: return false;
+        }
+        if (was != m_pressed) this->invalidate();
+        return true;
+    }
+    void on_paint(SurfaceType& destination, const paint_context& context) override {
+        const control_style& s = this->style(m_pressed);
+        const int w = this->dimensions().width, h = this->dimensions().height;
+        helpers::box(destination, srect16(0, 0, int16_t(w - 1), int16_t(h - 1)), s.background, s.border, s.border_width, s.radius, context.scratch(), context.clip);
+        // the arrow
+        const float a = float(h) / 7.f < 3.f ? 3.f : float(h) / 7.f, x = float(w) - float(h) * .55f, y = float(h - 1) / 2.f;
+        const gfx::pointr points[3] = {gfx::pointr(x - a, y - a * .55f), gfx::pointr(x, y + a * .55f), gfx::pointr(x + a, y - a * .55f)};
+        (void)gfx::draw::polyline(destination, gfx::const_pathr(points), s.foreground, gfx::coord(a * .4f < 1.5f ? 1.5f : a * .4f), gfx::line_cap::round, gfx::line_join::round, 4, context.scratch(), context.clip);
+        const char* const text = m_list.selected() >= 0 ? m_list.item(size_t(m_list.selected())) : m_hint;
+        const srect16 t(8, 0, int16_t(float(w) - float(h) * .55f - a - 4.f), int16_t(h - 1));
+        if (text == nullptr || m_list.font() == nullptr || t.x2 < t.x1) return;
+        gfx::text_info info(text, *m_list.font());
+        info.font_size = m_list.font_size();
+        const gfx::default_text_layout layout(gfx::text_justify::center_left, gfx::text_wrap::none);
+        const color32 color = m_list.selected() >= 0 ? s.foreground : s.foreground.template channel<gfx::channel_name::A>(140);
+        if (context.glyphs != nullptr) (void)gfx::draw::fast_text(destination, t, info, layout, color, *context.glyphs);
+        else (void)gfx::draw::fast_text(destination, t, info, layout, color);
+    }
+
+   public:
+    /// @brief One with nothing to choose from.
+    drop_down() : m_cover(*this), m_hint(nullptr), m_rows(5), m_pressed(false) {
+        m_list.selectable(true);
+        m_cover.add(m_list);
+    }
+    /// @brief The list that opens, to set its rows and its font, which are the drop_down's too.
+    /// @return the list. (uix places it, and hears of its events)
+    list<SurfaceType>& items() { return m_list; }
+    /// @brief What's chosen.
+    /// @return the row, or -1 for nothing
+    int32_t selected() const { return m_list.selected(); }
+    /// @brief Chooses something. There's no value_changed for that: it's for when the user does.
+    /// @param value the row, or -1 for nothing
+    void selected(int32_t value) {
+        m_list.selected(value);
+        this->invalidate();
+    }
+    /// @brief What it says when nothing's chosen.
+    /// @return the text, or null
+    const char* hint() const { return m_hint; }
+    /// @brief Sets what it says when nothing's chosen.
+    /// @param value the text, in UTF-8. **It isn't copied**
+    void hint(const char* value) {
+        m_hint = value;
+        this->invalidate();
+    }
+    /// @brief The most rows that show at a time.
+    /// @return the number of rows
+    uint8_t rows() const { return m_rows; }
+    /// @brief Sets the most rows that show at a time: 5 to begin with. The rest scroll.
+    /// @param value the number of rows
+    void rows(uint8_t value) { m_rows = value < 1 ? uint8_t(1) : value; }
+    /// @brief Whether the list's open.
+    /// @return true if it is
+    bool is_open() const { return m_cover.parent() != nullptr; }
+    /// @brief Opens the list, under this or over it, wherever there's more room.
+    void open() {
+        if (is_open() || m_list.count() == 0) return;
+        const spoint16 zero = this->to_local(spoint16(0, 0)), at(int16_t(-zero.x), int16_t(-zero.y));  // where it is on the display
+        m_cover.theme(&this->theme());
+        if (!this->show_over(m_cover)) return;
+        const int high = this->dimensions().height, all = m_cover.dimensions().height;
+        const size_t shown = m_list.count() < m_rows ? m_list.count() : m_rows;
+        int want = int(shown) * m_list.row_height();
+        const int under = all - at.y - high, over = at.y;
+        const bool below = want <= under || under >= over;
+        const int room = below ? under : over;
+        if (want > room) want = room;
+        const int y = below ? at.y + high : at.y - want;
+        m_list.bounds(srect16(at.x, int16_t(y), int16_t(at.x + this->dimensions().width - 1), int16_t(y + want - 1)));
+        m_list.scroll_to(0, m_list.scroll_y(), false);
+        m_list.show(m_list.selected(), false);
+    }
+    /// @brief Closes the list.
+    void close() {
+        this->hide_over(m_cover);
+    }
+};
+}  // namespace uix
+#endif

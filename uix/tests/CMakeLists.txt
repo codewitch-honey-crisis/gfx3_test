@@ -12,6 +12,11 @@ endif()
 
 add_executable(uix_test
     src/main.cpp
+    src/test_display.cpp
+    src/test_controls.cpp
+    src/test_input.cpp
+    src/test_suite.cpp
+    src/sim_panel.hpp
     src/test_harness.hpp
 )
 if(MSVC)

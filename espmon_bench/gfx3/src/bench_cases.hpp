@@ -21,6 +21,9 @@ gfx::allocator& draw_heap();
 #include <gfx.hpp>
 #include <stdint.h>
 #include <stdlib.h>
+#if defined(ARDUINO) && defined(ESP32)
+#include <esp_heap_caps.h>
+#endif
 
 #include "bench_report.hpp"
 #include "espmon_scene.hpp"
@@ -39,8 +42,16 @@ inline stats_allocator& heap() {
     return h;
 }
 inline allocator& draw_heap() { return heap(); }
+// a display's buffers: PSRAM, or internal RAM and nothing else
+#if defined(ARDUINO) && defined(ESP32)
+inline void* panel_alloc(size_t bytes, bool psram) { return heap_caps_malloc(bytes, psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
+#else
+inline void* panel_alloc(size_t bytes, bool) { return malloc(bytes); }
+#endif
+inline void panel_free(void* p) { free(p); }
 
-template <typename Pixel>
+// Target: what it draws on. The bench's strips are bitmaps, and uix's display gives a surface
+template <typename Pixel, typename Target = bitmap<Pixel>>
 class painter3 final {
     using bitmap_type = bitmap<Pixel>;
 
@@ -65,6 +76,8 @@ class painter3 final {
     uint8_t* m_strip_mem;
     uint8_t* m_back_mem;
     bitmap_type m_strip, m_back;
+    Target* m_to;
+    size_t m_stride;
     const_buffer_stream m_stream;
     ttf_font_decoder m_decoder;
     vector_font m_font;
@@ -87,7 +100,7 @@ class painter3 final {
 
    public:
     painter3(void* strip, void* back)
-        : m_strip_mem((uint8_t*)strip), m_back_mem((uint8_t*)back), m_stream(monoxbold_data, sizeof(monoxbold_data)), m_decoder(m_stream), m_font(m_decoder),
+        : m_strip_mem((uint8_t*)strip), m_back_mem((uint8_t*)back), m_to(nullptr), m_stride(0), m_stream(monoxbold_data, sizeof(monoxbold_data)), m_decoder(m_stream), m_font(m_decoder),
           m_cache(heap()), m_glyphs(heap()), m_measures(64, heap()), m_layout(text_justify::top_left, text_wrap::none) {
         if (m_decoder.initialize() != gfx_result::success) BENCH_PRINTF("the font didn't open\n");
         m_layout.cache = &m_measures;
@@ -100,14 +113,26 @@ class painter3 final {
     }
     ink solid(const ink& i) const { return i; }
     uint16_t raw(const ink& i) const { return uint16_t(i.px.value); }
-    void strip(int w, int h) { m_strip = bitmap_type(size16(uint16_t(w), uint16_t(h)), m_strip_mem); }
+    void strip(int w, int h) {
+        m_strip = bitmap_type(size16(uint16_t(w), uint16_t(h)), m_strip_mem);
+        m_stride = size_t(w) * 2u;
+        if constexpr (gfx::helpers::is_same_v<Target, bitmap_type>) m_to = &m_strip;
+    }
+    // draws on this from now on. clip: the part of it that's in memory
+    void on(Target& to, const srect16& clip) {
+        m_to = &to;
+        uint8_t* const a = to.span(point16(uint16_t(clip.x1), uint16_t(clip.y1))).data;
+        m_stride = clip.height() > 1 ? size_t(to.span(point16(uint16_t(clip.x1), uint16_t(clip.y1 + 1))).data - a) : 0;
+        // (as if the memory began at the screen's corner. Only what's in clip is touched)
+        m_strip_mem = (uint8_t*)(uintptr_t(a) - uintptr_t(clip.y1) * m_stride - uintptr_t(clip.x1) * 2u);
+    }
     void backing(int w, int h) { m_back = bitmap_type(size16(uint16_t(w), uint16_t(h)), m_back_mem); }
     uint8_t* strip_data() { return m_strip_mem; }
-    size_t strip_stride() const { return m_strip.dimensions().width * 2u; }
+    size_t strip_stride() const { return m_stride; }
     const bitmap_type& strip_bitmap() const { return m_strip; }
     static srect16 rect(int x1, int y1, int x2, int y2) { return srect16(int16_t(x1), int16_t(y1), int16_t(x2), int16_t(y2)); }
     void ring_fill(int x1, int y1, int x2, int y2) { (void)m_back.fill((rect16)rect(x1, y1, x2, y2), color<Pixel>::black); }
-    void fill(int x1, int y1, int x2, int y2, const ink& i) { (void)draw::fast_filled_rectangle(m_strip, rect(x1, y1, x2, y2), i.px); }
+    void fill(int x1, int y1, int x2, int y2, const ink& i) { (void)draw::fast_filled_rectangle(*m_to, rect(x1, y1, x2, y2), i.px); }
     // a color a segment, as espmon.hpp draws it: a linear_gradient over a strip this thin
     // takes about 20% more of the whole scrolling frame than these few dozen fills
     void gradient(int x1, int y1, int x2, int y2, int end) {
@@ -116,16 +141,16 @@ class painter3 final {
             Pixel px;
             convert(hsv_pixel<24>(uint8_t(range - 1 - c), 255, 255), &px);
             if (x > end) px = px.blend8(color<Pixel>::black, 95);
-            (void)draw::fast_filled_rectangle(m_strip, rect(x, y1, x + step, y2), px);
+            (void)draw::fast_filled_rectangle(*m_to, rect(x, y1, x + step, y2), px);
         }
     }
-    void frame(int x1, int y1, int x2, int y2, const ink& i) { (void)draw::fast_rectangle(m_strip, rect(x1, y1, x2, y2), i.px); }
+    void frame(int x1, int y1, int x2, int y2, const ink& i) { (void)draw::fast_rectangle(*m_to, rect(x1, y1, x2, y2), i.px); }
     void line(espmon_bench::pt* pts, int n, const ink& i, int w, int cx1, int cy1, int cx2, int cy2) {
         static_assert(sizeof(spoint16) == sizeof(espmon_bench::pt), "points are two int16_t");
         (void)draw::polyline(m_back, const_spath16(size_t(n), (const spoint16*)(void*)pts), i.c, w, line_cap::butt, line_join::bevel, 4, m_cache, rect(cx1, cy1, cx2, cy2));
     }
     void copy(int dx, int dy, int sx1, int sy1, int sx2, int sy2) {
-        (void)draw::copy(m_strip, spoint16(int16_t(dx), int16_t(dy)), m_back, (rect16)rect(sx1, sy1, sx2, sy2));
+        (void)draw::copy(*m_to, spoint16(int16_t(dx), int16_t(dy)), m_back, (rect16)rect(sx1, sy1, sx2, sy2));
     }
     void value(int n, const char* text, int w, int h) {
         readout& r = m_values[n];
@@ -137,7 +162,7 @@ class painter3 final {
     }
     void value(int n, int x, int y, const ink& i) {
         const readout& r = m_values[n];
-        (void)draw::fast_text(m_strip, rect(x + r.x, y + r.y, x + r.x + 999, y + r.y + 999), r.info, m_layout, i.px, m_glyphs);
+        (void)draw::fast_text(*m_to, rect(x + r.x, y + r.y, x + r.x + 999, y + r.y + 999), r.info, m_layout, i.px, m_glyphs);
     }
     void section(int n, const char* text, int w, int h) {
         label& l = m_sections[n];
@@ -150,7 +175,7 @@ class painter3 final {
     void section(int n, int x, int y, const ink& i) {
         label& l = m_sections[n];
         if (!l.built) build(l);
-        (void)draw::rasterize(m_strip, l.edges, i.px, fill_rule::non_zero, matrix::create_translate(x, y), m_cache);
+        (void)draw::rasterize(*m_to, l.edges, i.px, fill_rule::non_zero, matrix::create_translate(x, y), m_cache);
     }
     void release() {
         m_cache.release();
@@ -162,6 +187,39 @@ class painter3 final {
         }
     }
 };
+
+template <typename Pixel, typename Ctx, typename OnImage>
+void run_panels(Ctx& ctx, bool direct, OnImage on_image) {
+    using painter = painter3<Pixel>;
+    void* buffer = nullptr;
+    void* back = nullptr;
+    alignas(painter) static uint8_t mem[sizeof(painter)];
+    painter* made = nullptr;
+    const auto done = [&] {
+        if (made != nullptr) {
+            made->release();
+            made->~painter();
+        }
+        made = nullptr;
+        panel_free(buffer);
+        panel_free(back);
+        buffer = back = nullptr;
+    };
+    espmon_bench::run_panels<painter>(
+        ctx,
+        [&](const espmon_bench::panel& d, size_t backing) -> painter* {
+            done();
+            if (d.direct != direct) return nullptr;
+            buffer = panel_alloc(d.buffer_bytes(), d.direct);
+            back = panel_alloc(backing, d.direct);
+            BENCH_PRINTF("%s: %u bytes to draw in, %u for the graph%s\n", d.name, unsigned(d.buffer_bytes()), unsigned(backing),
+                         buffer == nullptr || back == nullptr ? ": there isn't that much" : "");
+            if (buffer == nullptr || back == nullptr) return nullptr;
+            return made = new (static_cast<void*>(mem)) painter(buffer, back);
+        },
+        [&](painter& p, const espmon_bench::panel& d, auto paint) { espmon_bench::capture_panel(p, d, paint, on_image); });
+    done();
+}
 
 template <typename Ctx, typename OnImage>
 bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
@@ -182,6 +240,10 @@ bool run_all(void* mem, void* sram_mem, Ctx& ctx, OnImage on_image) {
         const ram_kept kept([&] { p.release(); });
         espmon_bench::run_cases(p, "native", ctx, [](const char*, const char*, const char*, auto) {});
     }
+    // the displays Espmon has to run on. The small ones are SPI, so big endian, and what
+    // they need has to be in internal RAM. The others are RGB panels, in PSRAM
+    run_panels<px_t>(ctx, false, on_image);
+    run_panels<rgb_pixel<16>>(ctx, true, on_image);
     return true;
 }
 }  // namespace bench

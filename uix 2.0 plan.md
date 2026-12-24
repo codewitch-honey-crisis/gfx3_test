@@ -9,14 +9,14 @@ uix 2 is a rewrite of uix on gfx 3, with the same feel as 1.x. It lives in `uix/
 | Step | | State |
 | --- | --- | --- |
 | 1 | gfx: a clip on `surface`, with docs, sample and tests. The uix package and its test harness | **Done** |
-| 2 | Display pipeline: partial and direct modes, 1 to 3 buffers, simulated panels to test against | Next |
-| 3 | Control, panel, events, contacts, pointer input | |
-| 4 | Styles, then label, button and painter | |
+| 2 | Display pipeline: partial and direct modes, 1 to 3 buffers, simulated panels to test against | **Done.** It runs on boards (`espmon_panels/`) |
+| 3 | Control, panel, events, contacts, pointer input | **Written and tested on the desktop.** Not hovering, or the two other update strategies |
+| 4 | Styles, then label, button and painter | **Written and tested on the desktop.** Themes, for all states but focus. No gradients in them yet |
 | 5 | Focus, keyboard and encoder input | |
 | 6 | Animation | |
-| 7 | Gestures and scrolling, measured on boards | |
+| 7 | Gestures and scrolling, measured on boards | **Scrolling is written and tested on the desktop** (`scroll_panel`, `list`, `drop_down`). It draws all of it again for each step. The other gestures are to come |
 | 8 | Dock and anchor layouts | |
-| 9 | The rest of the controls, and Espmon as the benchmark | |
+| 9 | The rest of the controls, and Espmon as the benchmark | **Written and tested on the desktop:** slider, progress bar, knob, list, drop-down, switch, image and icon boxes, graph, QR code, barcode, battery. Espmon's app runs on it (`espmon/espmon.hpp`). Not the color picker of 1.x |
 
 Not in 2.0, but wanted later: a text box, and an on-screen keyboard. Nothing below should rule them out.
 
@@ -26,6 +26,7 @@ Not in 2.0, but wanted later: a text box, and an on-screen keyboard. Nothing bel
 - **What you don't use isn't linked.** Layouts, animations, gestures and each kind of input are objects that the application makes and hands over. Unused, they cost a null pointer at most.
 - **The application owns every object**: controls, inputs, animations, layouts, buffers. uix links them together.
 - **One thread.** An interrupt may only store data, or call `flush_complete()`.
+- **`update()` never waits.** It's a coroutine: it does some of the work, keeps its place, and returns. `update(false)` does one flush at most, so that something else (audio, say) can be done often. `update()` goes on until the frame's finished, or until there's nothing to do but wait for the panel, and then it returns too. (1.x's went round until a single buffer was free.)
 - C++17, and gfx `^3.0.0`.
 - **Where it isn't clear what to do, do what LVGL does.**
 
@@ -69,8 +70,18 @@ The **display** owns what `screen` had: the buffers, flushing, touch, the dirty 
 
 The pipeline is a ring of 1, 2 or 3 buffers.
 
-- **Partial mode:** strips or tiles in small buffers, for SPI and the like. The three update strategies of 1.x stay. Two buffers are worth having with DMA. A third only helps when tiles vary a lot in how long they take.
-- **Direct mode:** whole frame buffers. It has tests of its own, and matters as much as partial.
+**What Espmon has to run on**, and so uix and gfx do:
+
+| | panel | memory |
+| --- | --- | --- |
+| TTGO T-Display | 240x135, `rgb565_be`, partial | no PSRAM |
+| CYD | 320x240, partial | no PSRAM |
+| MaTouch 4.3" and 7" | 800x480 and 1024x600, RGB, direct | PSRAM |
+
+A partial buffer is a tenth of a frame, and at most 32,768 bytes.
+
+- **Partial mode:** strips or tiles in small buffers, for SPI and the like. The three update strategies of 1.x stay. (Only `throughput` is in so far. The others cut around controls, so they come with those, in step 3.) Two buffers are worth having with DMA. A third only helps when tiles vary a lot in how long they take.
+- **Direct mode:** whole frame buffers. It has tests of its own, and matters as much as partial. `update(false)` draws 16384 pixels or so at a time, where 1.x drew the whole frame. (`slice()` sets it.)
   - **RGB and MIPI panels:** buffers are swapped on vsync. Each knows how many frames old it is, and the dirty areas of those frames are painted again: one frame's with two buffers, two frames' with three.
   - **E-paper:** one flush for each frame, with the area that changed. (1.x always gives the whole screen, so there's no partial refresh.) The driver decides between a partial and a full one.
 
@@ -110,7 +121,7 @@ Each device is an object with a read callback, added to the display. A read can 
 
 - Whole structs, which can be `constexpr` in flash. To change one thing, copy the struct.
 - A control uses its own style, or else the theme of the nearest container that has one, or else a built-in one.
-- One style for each state: normal, pressed, focused, disabled.
+- One style for each state: normal, pressed, disabled, and focused once there's focus. The three together are a `control_theme`.
 - **A gradient in a style is a direction and its stops.** gfx's gradients are in the shape's coordinates, so it's made when it's painted, for the control's size. An `any_paint` is too big to put in each style (96 bytes on a 64-bit PC), so styles point to one.
 
 ### Animation

@@ -15,6 +15,7 @@ a time, everything a strip touches drawn again. Each library has a painter that 
 | `screen full` | the whole screen with 101 samples a line, the graph's lines redrawn too |
 | `screen scroll` | a data packet: the readouts, the bars, and the graph moved on by a sample |
 | `graph ...` | the same for a graph as tall as the screen, with nothing else |
+| `240x135 partial`, and the other sizes | the panels Espmon has to run on, `full` and `scroll`: strips of a tenth of a frame in internal RAM for the small ones, and straight into a PSRAM frame buffer for the big ones |
 | `... lines` | only the graph's anti-aliased lines, into its backing bitmap |
 
 The rows that join are big endian, how gfx 2.x stores 565 and how SPI panels take it. gfx3's `native` rows are

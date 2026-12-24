@@ -1,0 +1,378 @@
+#ifndef UIX_GRAPH_HPP
+#define UIX_GRAPH_HPP
+/// @file uix_graph.hpp
+/// Line graphs that scroll.
+#include "uix_control.hpp"
+
+namespace uix {
+/// @brief A line for a graph: its color, and its last so many samples.
+class graph_line final {
+    template <typename SurfaceType>
+    friend class graph;
+    graph_line* m_next;
+    gfx::allocator* m_alloc;  // null for the caller's buffer
+    int16_t* m_samples;
+    uint16_t m_capacity, m_size, m_first;
+    color32 m_color;
+
+   public:
+    /// @brief A line over your own memory.
+    /// @param samples the memory
+    /// @param capacity how many samples it's for: what fills the graph's width
+    /// @param color the line's color
+    graph_line(int16_t* samples, uint16_t capacity, color32 color) : m_next(nullptr), m_alloc(nullptr), m_samples(samples), m_capacity(capacity), m_size(0), m_first(0), m_color(color) {}
+    /// @brief A line with memory from an allocator: 2 bytes a sample.
+    /// @param capacity how many samples it's for: what fills the graph's width
+    /// @param color the line's color
+    /// @param alloc the allocator (it must outlive the line). If it hasn't the memory, capacity() is 0
+    graph_line(uint16_t capacity, color32 color, gfx::allocator& alloc = gfx::default_allocator())
+        : m_next(nullptr), m_alloc(&alloc), m_samples((int16_t*)alloc.allocate(alloc.state, capacity * sizeof(int16_t), alignof(int16_t))), m_capacity(m_samples != nullptr ? capacity : uint16_t(0)), m_size(0), m_first(0), m_color(color) {}
+    /// @brief Not copyable.
+    graph_line(const graph_line&) = delete;
+    /// @brief Not copyable.
+    /// @return *this
+    graph_line& operator=(const graph_line&) = delete;
+    /// @brief Gives back its memory. It mustn't still be in a graph that's used.
+    ~graph_line() {
+        if (m_alloc != nullptr && m_samples != nullptr) m_alloc->deallocate(m_alloc->state, m_samples, m_capacity * sizeof(int16_t));
+    }
+    /// @brief The most samples that it holds.
+    /// @return the number of samples
+    size_t capacity() const { return m_capacity; }
+    /// @brief The samples in it.
+    /// @return the number of samples
+    size_t size() const { return m_size; }
+    /// @brief Whether adding one loses the oldest.
+    /// @return true if it does
+    bool full() const { return m_size == m_capacity; }
+    /// @brief A sample.
+    /// @param index which one, from the oldest
+    /// @return the sample
+    int16_t operator[](size_t index) const {
+        index += m_first;
+        return m_samples[index >= m_capacity ? index - m_capacity : index];
+    }
+    /// @brief The line's color.
+    /// @return the color
+    color32 color() const { return m_color; }
+    /// @brief Adds a sample, if it isn't in a graph. For one that is, use graph::add().
+    /// @param value the sample
+    void add(int16_t value) {
+        if (m_capacity == 0) return;
+        if (m_size < m_capacity) {
+            m_samples[m_size++] = value;
+        } else {
+            m_samples[m_first] = value;
+            if (++m_first == m_capacity) m_first = 0;
+        }
+    }
+    /// @brief Forgets the samples. For one that's in a graph, use graph::clear_data().
+    void clear() { m_size = m_first = 0; }
+};
+
+/// @brief Lines that scroll to the left as samples are added, over a grid.
+///
+/// Give it a cache_allocator(), and what's drawn is kept, so that each sample only draws the end of the lines: that's
+/// many times faster. It takes the control's width times its height, in the display's pixels. It's at its best at
+/// a width() where samples are a whole number of pixels apart. At others all of it's drawn for each one.
+///
+///     static uix::graph_line cpu(101, uix::color32(0, 200, 83, 255)), gpu(101, uix::color32(255, 160, 0, 255));
+///     static uix::graph<surface_type> usage;
+///     usage.lines({&cpu, &gpu});
+///     usage.range(0, 100);
+///     usage.cache_allocator(&psram);
+///     // each time there's something new
+///     usage.add({cpu_percent, gpu_percent});
+/// @tparam SurfaceType what it's painted on: the display's surface_type
+template <typename SurfaceType>
+class graph : public control<SurfaceType> {
+    using pixel_type = typename SurfaceType::pixel_type;
+    using bitmap_type = gfx::bitmap<pixel_type>;
+    static constexpr int k_stack = 128;  // points that are worked out on the stack
+
+    graph_line* m_first;
+    gfx::allocator* m_alloc;
+    void* m_memory;
+    size_t m_memory_size;
+    bitmap_type m_ring;
+    int m_turn;  // the ring's column that's drawn first
+    int m_new;   // samples that aren't in it yet
+    bool m_stale, m_failed, m_colored;
+    pixel_type m_ring_background;
+    color32 m_background, m_grid;
+    int16_t m_minimum, m_maximum;
+    uint8_t m_columns, m_rows, m_line_width;
+
+    int width() const { return this->dimensions().width; }
+    int height() const { return this->dimensions().height; }
+    int thickness() const { return m_line_width != 0 ? m_line_width : (height() + 29) / 30; }
+    static int offset(int span, int k, int parts) { return (span * k + parts / 2) / parts; }
+    // how far apart samples are, if it's a whole number and the same for all of the lines. Otherwise 0
+    int step() const {
+        const int aw = width() - 2;
+        if (m_first == nullptr) return 0;
+        const int n = int(m_first->m_capacity);
+        for (const graph_line* l = m_first; l != nullptr; l = l->m_next)
+            if (int(l->m_capacity) != n) return 0;
+        return n > 1 && aw > n - 1 && (aw - 1) % (n - 1) == 0 ? (aw - 1) / (n - 1) : 0;
+    }
+    void changed() {
+        m_stale = true;
+        this->invalidate();
+    }
+    void release() {
+        if (m_memory != nullptr) m_alloc->deallocate(m_alloc->state, m_memory, m_memory_size);
+        m_memory = nullptr;
+        m_memory_size = 0;
+        m_failed = false;
+        m_stale = true;
+    }
+    bool reserve() {
+        if (m_memory != nullptr) return true;
+        if (m_alloc == nullptr || m_failed || width() < 3 || height() < 3) return false;
+        const size16 d{uint16_t(width()), uint16_t(height())};
+        m_memory_size = size_t(bitmap_type::sizeof_buffer(d));
+        m_memory = m_alloc->allocate(m_alloc->state, m_memory_size, gfx::max_align);
+        if (m_memory == nullptr) {
+            m_memory_size = 0;
+            m_failed = true;
+            return false;
+        }
+        m_ring = bitmap_type(d, m_memory);
+        m_stale = true;
+        return true;
+    }
+    // the lines from a sample on, moved dx to the right, where they're in clip
+    template <typename Destination>
+    void draw_lines(Destination& to, int from, int dx, const srect16& clip, gfx::draw_cache& cache) const {
+        const int aw = width() - 2, ah = height() - 2, span = int(m_maximum) - m_minimum;
+        for (const graph_line* l = m_first; l != nullptr; l = l->m_next) {
+            const int n = int(l->m_size), all = int(l->m_capacity);
+            if (n < 2 || from >= n - 1) continue;
+            // a piece at a time, if there are more points than there's stack for
+            for (int start = from; start < n - 1;) {
+                spoint16 points[k_stack];
+                int count = 0, i = start;
+                for (; i < n; ++i) {
+                    const int x = 1 + (i * (aw - 1) + (all - 2)) / (all - 1);
+                    int v = (*l)[size_t(i)];
+                    v = v < m_minimum ? m_minimum : v > m_maximum ? m_maximum : v;
+                    const int y = 1 + int((int64_t(int(m_maximum) - v) * (ah - 1) + span - 1) / span);
+                    const spoint16 p(int16_t((x > aw ? aw : x) + dx), int16_t(y));
+                    if (count > 0 && points[count - 1].x == p.x && points[count - 1].y == p.y) continue;
+                    // (without the ones in the middle of a level run)
+                    if (count >= 2 && points[count - 1].y == p.y && points[count - 2].y == p.y) --count;
+                    else if (count == k_stack) break;
+                    points[count++] = p;
+                }
+                if (count >= 2) (void)gfx::draw::polyline(to, gfx::const_spath16(size_t(count), points), l->m_color, thickness(), gfx::line_cap::butt, gfx::line_join::bevel, 4, cache, clip);
+                start = i < n ? i - 1 : n;
+            }
+        }
+    }
+    void clear_ring(int x1, int x2, pixel_type px) { (void)m_ring.fill(gfx::rect16(uint16_t(x1), 0, uint16_t(x2), uint16_t(height() - 1)), px); }
+    // draws what isn't in the ring yet
+    void update_ring(pixel_type back, gfx::draw_cache& cache) {
+        if (!(back == m_ring_background)) m_stale = true;
+        if (!m_stale && m_new == 0) return;
+        const int w = width(), h = height(), aw = w - 2, by = step(), pad = thickness() / 2 + 1, strip = m_new * by + pad;
+        bool all = m_stale || by == 0 || strip >= aw;
+        for (const graph_line* l = m_first; l != nullptr; l = l->m_next) all = all || !l->full();
+        if (all) {
+            m_turn = 0;
+            clear_ring(0, w - 1, back);
+            draw_lines(m_ring, 0, 0, srect16(0, 0, int16_t(w - 1), int16_t(h - 1)), cache);
+        } else {
+            m_turn = (m_turn + m_new * by) % w;
+            const int x1 = aw - strip, x2 = w - 1, split = w - m_turn;
+            struct {
+                int x1, x2, dx;
+            } pieces[2];
+            int count = 0;
+            if (x2 < split) {
+                pieces[count++] = {x1, x2, m_turn};
+            } else if (x1 >= split) {
+                pieces[count++] = {x1, x2, m_turn - w};
+            } else {
+                pieces[count++] = {x1, split - 1, m_turn};
+                pieces[count++] = {split, x2, m_turn - w};
+            }
+            for (int i = 0; i < count; ++i) clear_ring(pieces[i].x1 + pieces[i].dx, pieces[i].x2 + pieces[i].dx, back);
+            for (int i = 0; i < count; ++i) {
+                // (from far enough back that the joins at the edge are the same ones)
+                int from = (pieces[i].x1 - pad - 2 * by - 1) / by;
+                if (from < 0) from = 0;
+                draw_lines(m_ring, from, pieces[i].dx, srect16(int16_t(pieces[i].x1 + pieces[i].dx), 0, int16_t(pieces[i].x2 + pieces[i].dx), int16_t(h - 1)), cache);
+            }
+        }
+        m_ring_background = back;
+        m_stale = false;
+        m_new = 0;
+    }
+    // Draws the grid where there's only background, so that it's under the lines
+    static void grid_run(SurfaceType& to, const srect16& run, const srect16& clip, pixel_type color, pixel_type back) {
+        if (!run.intersects(clip)) return;
+        const srect16 r = run.crop(clip);
+        for (int y = r.y1; y <= r.y2; ++y) {
+            const gfx::point16 at(uint16_t(r.x1), uint16_t(y));
+            if constexpr (pixel_type::bit_depth == 16) {
+                gfx::gfx_span s = to.span(at);
+                if (s.data != nullptr && (uintptr_t(s.data) & 1u) == 0) {
+                    uint16_t* p = (uint16_t*)(void*)s.data;
+                    for (int x = r.x1; x <= r.x2; ++x, ++p)
+                        if (*p == uint16_t(back.value)) *p = uint16_t(color.value);
+                    continue;
+                }
+            }
+            for (int x = r.x1; x <= r.x2; ++x) {
+                const gfx::point16 p{uint16_t(x), uint16_t(y)};
+                if (to.point(p) == back) (void)to.point(p, color);
+            }
+        }
+    }
+
+   protected:
+    void on_resize() override { release(); }
+    void on_paint(SurfaceType& to, const paint_context& context) override {
+        const int w = width(), h = height();
+        const srect16& clip = context.clip;
+        const pixel_type back = gfx::convert<pixel_type>(background_color()), line = gfx::convert<pixel_type>(grid_color());
+        if (reserve()) {
+            update_ring(back, context.scratch());
+            const int first = w - m_turn;
+            (void)gfx::draw::copy(to, spoint16(0, 0), m_ring, gfx::rect16(uint16_t(m_turn), 0, uint16_t(w - 1), uint16_t(h - 1)), gfx::copy_mode::blend, clip);
+            if (m_turn > 0) (void)gfx::draw::copy(to, spoint16(int16_t(first), 0), m_ring, gfx::rect16(0, 0, uint16_t(m_turn - 1), uint16_t(h - 1)), gfx::copy_mode::blend, clip);
+        } else {
+            (void)gfx::draw::fast_filled_rectangle(to, clip, back);
+            if (w < 3 || h < 3) return;
+            draw_lines(to, 0, 0, clip, context.scratch());
+        }
+        (void)gfx::draw::fast_rectangle(to, srect16(0, 0, int16_t(w - 1), int16_t(h - 1)), line);
+        for (int k = 0; m_columns != 0 && k <= m_columns; ++k) {
+            const int16_t x = int16_t(1 + offset(w - 3, k, m_columns));
+            grid_run(to, srect16(x, 1, x, int16_t(h - 2)), clip, line, back);
+        }
+        for (int k = 0; m_rows != 0 && k <= m_rows; ++k) {
+            const int16_t y = int16_t(1 + offset(h - 3, k, m_rows));
+            grid_run(to, srect16(1, y, int16_t(w - 2), y), clip, line, back);
+        }
+    }
+
+   public:
+    /// @brief One with no lines, from 0 to 100, with a grid of 10 by 10. It lets touches through.
+    graph() : m_first(nullptr), m_alloc(nullptr), m_memory(nullptr), m_memory_size(0), m_ring(), m_turn(0), m_new(0), m_stale(true), m_failed(false), m_colored(false), m_ring_background(), m_background(0, 0, 0, 255), m_grid(0, 0, 0, 0), m_minimum(0), m_maximum(100), m_columns(10), m_rows(10), m_line_width(0) {
+        this->touchable(false);
+    }
+    ~graph() override { release(); }
+    bool opaque() const override { return true; }
+
+    /// @brief The width of the best graph that's no wider than some space, for a number of samples.
+    /// @param room the space in pixels
+    /// @param samples the samples
+    /// @return the width in pixels, or room if samples would be less than a pixel apart
+    static int best_width(int room, int samples) { return samples < 2 || room - 3 < samples - 1 ? room : (room - 3) / (samples - 1) * (samples - 1) + 3; }
+
+    /// @brief Sets the lines, in place of the ones that there were. The first is at the back.
+    /// @param items the lines (they must outlive the graph's use)
+    template <size_t Count>
+    void lines(graph_line* const (&items)[Count]) {
+        m_first = nullptr;
+        for (size_t i = Count; i > 0; --i) {
+            items[i - 1]->m_next = m_first;
+            m_first = items[i - 1];
+        }
+        changed();
+    }
+    /// @brief Adds a sample to each line.
+    /// @param values the samples, in the lines' order
+    template <size_t Count>
+    void add(const int16_t (&values)[Count]) { add(values, Count); }
+    /// @brief Adds a sample to each line.
+    /// @param values the samples, in the lines' order
+    /// @param count how many there are. A line past the last gets 0
+    void add(const int16_t* values, size_t count) {
+        for (graph_line* l = m_first; l != nullptr; l = l->m_next) {
+            if (!l->full()) m_stale = true;  // (it isn't scrolling yet)
+            l->add(count > 0 ? *values : int16_t(0));
+            if (count > 0) ++values, --count;
+        }
+        if (m_new < 32767) ++m_new;
+        this->invalidate();
+    }
+    /// @brief Forgets the samples.
+    void clear_data() {
+        for (graph_line* l = m_first; l != nullptr; l = l->m_next) l->clear();
+        changed();
+    }
+    /// @brief Changes a line's color.
+    /// @param line the line, which has to be one of this graph's
+    /// @param value the color
+    void line_color(graph_line& line, color32 value) {
+        if (value == line.m_color) return;
+        line.m_color = value;
+        changed();
+    }
+    /// @brief Sets what the bottom and the top are.
+    /// @param minimum the bottom. Samples past either end are drawn at it
+    /// @param maximum the top
+    void range(int16_t minimum, int16_t maximum) {
+        m_minimum = minimum < maximum ? minimum : maximum;
+        m_maximum = minimum < maximum ? maximum : minimum;
+        if (m_minimum == m_maximum) m_maximum == 32767 ? --m_minimum : ++m_maximum;
+        changed();
+    }
+    /// @brief What the bottom is.
+    /// @return the value
+    int16_t minimum() const { return m_minimum; }
+    /// @brief What the top is.
+    /// @return the value
+    int16_t maximum() const { return m_maximum; }
+    /// @brief Sets the grid.
+    /// @param columns how many parts it's in across, or 0 for no upright lines
+    /// @param rows how many parts it's in down, or 0 for no level lines
+    void grid(uint8_t columns, uint8_t rows) {
+        m_columns = columns;
+        m_rows = rows;
+        this->invalidate();
+    }
+    /// @brief The grid's color.
+    /// @return the color
+    color32 grid_color() const { return helpers::alpha_of(m_grid) != 0 ? m_grid : this->style().border; }
+    /// @brief Sets the grid's color. Until then it's the theme's border.
+    /// @param value the color
+    void grid_color(color32 value) {
+        m_grid = value;
+        this->invalidate();
+    }
+    /// @brief The color behind it.
+    /// @return the color
+    color32 background_color() const { return m_colored ? m_background : this->style().background; }
+    /// @brief Sets the color behind it. Until then it's the theme's background.
+    /// @param value the color. It can't be seen through
+    void background_color(color32 value) {
+        m_background = value;
+        m_colored = true;
+        this->invalidate();
+    }
+    /// @brief How thick the lines are.
+    /// @return the width in pixels, or 0 for a thirtieth of the height
+    uint8_t line_width() const { return m_line_width; }
+    /// @brief Sets how thick the lines are.
+    /// @param value the width in pixels, or 0 for a thirtieth of the height
+    void line_width(uint8_t value) {
+        m_line_width = value;
+        changed();
+    }
+    /// @brief Sets where what's drawn is kept. PSRAM is a good place for it.
+    /// @param value the allocator (it must outlive the control), or null to keep nothing
+    void cache_allocator(gfx::allocator* value) {
+        release();
+        m_alloc = value;
+        this->invalidate();
+    }
+    /// @brief The memory that it's keeping what's drawn in. It's 0 until it's painted, or if there wasn't enough.
+    /// @return the size in bytes
+    size_t cache_size() const { return m_memory_size; }
+};
+}  // namespace uix
+#endif

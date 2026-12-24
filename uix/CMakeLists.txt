@@ -23,12 +23,35 @@ if(NOT DEFINED IDF_TARGET)
     # zephyr/CMakeLists.txt. PlatformIO and Arduino find theirs.)
     add_library(htcw_uix STATIC
         src/source/uix_core.cpp
+        src/source/uix_dirty_rects.cpp
+        src/source/uix_display.cpp
+        src/source/uix_control.cpp
+        src/source/uix_codes.cpp
+        src/source/uix_scroll.cpp
+        src/source/uix_input.cpp
+        src/source/uix_label.cpp
         # The headers, for the editor: VS Code's CMake Tools only tells IntelliSense
         # how to parse files that belong to a target. They aren't compiled.
         src/uix.h
         src/htcw_uix.h
         src/uix.hpp
         src/uix_core.hpp
+        src/uix_dirty_rects.hpp
+        src/uix_display.hpp
+        src/uix_control.hpp
+        src/uix_theme.hpp
+        src/uix_button.hpp
+        src/uix_range.hpp
+        src/uix_switch.hpp
+        src/uix_image_box.hpp
+        src/uix_battery.hpp
+        src/uix_painter.hpp
+        src/uix_graph.hpp
+        src/uix_codes.hpp
+        src/uix_scroll.hpp
+        src/uix_list.hpp
+        src/uix_input.hpp
+        src/uix_label.hpp
     )
     target_compile_features(htcw_uix PUBLIC cxx_std_17)
     target_link_libraries(htcw_uix PUBLIC htcw_gfx)
@@ -40,7 +63,14 @@ else()
     idf_component_register(
         SRCS
             "./src/source/uix_core.cpp"
+            "./src/source/uix_dirty_rects.cpp"
+            "./src/source/uix_display.cpp"
+            "./src/source/uix_control.cpp"
+            "./src/source/uix_codes.cpp"
+            "./src/source/uix_scroll.cpp"
+            "./src/source/uix_input.cpp"
+            "./src/source/uix_label.cpp"
         INCLUDE_DIRS "./src"
-        REQUIRES htcw_gfx
+        REQUIRES htcw_gfx esp_timer
     )
 endif()

@@ -2,7 +2,68 @@
 
 A user interface library for embedded and IoT devices, drawn with [gfx](https://github.com/codewitch-honey-crisis/gfx) 3.
 
-**This is uix 2, and it's only just been started.** So far there's the package and its tests, with nothing to use yet. What it will be is in [the plan](../uix%202.0%20plan.md).
+**This is uix 2, and it's only just been started.** So far there's the display (its buffers, the areas to draw and the flushes, in partial and direct modes), a suite of controls, themes, events and touch. Animation, other gestures, keyboards and layouts are still to come. `../espmon` is Espmon's app on it, `../espmon_panels` has that on real panels, and what the rest will be is in [the plan](../uix%202.0%20plan.md).
+
+```cpp
+using display_type = uix::display<gfx::rgb_pixel<16, gfx::endian::big>>;
+using surface_type = display_type::surface_type;
+static display_type disp({320, 240});
+static gfx::font_glyph_cache glyphs;
+static uix::panel<surface_type> main_panel;
+static uix::label<surface_type> title;
+
+title.font(font);                   // any gfx font
+title.text("CPU");                  // (it isn't copied)
+title.bounds({0, 0, 31, 119});
+title.text_orientation(uix::text_orientation::vertical_up);
+title.font_size(0);                 // as big as fits. Or a size, and autosize(true) to fit the label to it
+main_panel.controls({&title});
+disp.glyph_cache(&glyphs);
+disp.root(main_panel);
+```
+
+## Controls
+
+| | |
+|---|---|
+| `label` | text in any font, that fits its control or that its control fits, level or running up or down, with an icon on any side of it |
+| `button` | text and an icon, or a panel for anything else |
+| `slider`, `progress_bar` | level or upright. A slider can have steps |
+| `knob` | turns with the finger. With `touchable(false)`, a gauge |
+| `switch_control` | on or off, level or upright |
+| `image_box` | PNG, JPEG, SVG or TinyVG, sized to fit. With a `cache_allocator()` it's decoded once |
+| `icon_box` | an alpha map in the theme's color, or yours |
+| `graph` | lines that scroll over a grid. With a `cache_allocator()` only what's new is drawn |
+| `qr_code`, `barcode` | QR codes up to version 40, Code 128 and EAN-13. Barcodes are level or upright |
+| `battery` | with a low level and charging, level or upright |
+| `list` | rows of text that scroll, as many as you like. `selectable()` keeps one marked |
+| `drop_down` | one of several things, from a list that opens over everything else |
+| `scroll_panel` | other controls, that scroll by touch: across, down or both |
+| `panel` | other controls |
+| `painter` | whatever a callback paints. Or derive from `control` |
+
+`../uix_demo` is a project with them all on one page that scrolls. A control's colors come from its `theme()`, or that of the nearest thing it's in that has one, or else `default_theme`. There's a `light_theme` too.
+
+**Scrolling** follows the finger, goes on after a flick, and springs back from its ends. A finger on a button in it presses that until it's moved 10 pixels. A slider or a knob keeps a finger that's going its way. It goes by the clock, so it covers the same ground at 10 frames a second as at 60.
+
+**Memory:** uix takes none by itself. What's big or grows (a graph's samples, a QR code, the two caches) comes from a `gfx::allocator` that you give it, or the heap.
+
+## Touch
+
+Touch is an input that's read by each `update()`. A handler hears of its control's events, and of the ones that nothing in it has handled:
+
+```cpp
+static uix::pointer_input touch([](uix::pointer_data& data, void*) {
+    uint16_t x, y;
+    if (read_touch(&x, &y)) data.add(x, y);    // once for each finger
+});
+main_panel.on_event_callback([](const uix::event& e, uix::control_base& sender, void*) {
+    if (e.type != uix::event_type::click) return false;
+    next_page();
+    return true;                               // it's been handled
+});
+disp.add(touch);
+```
 
 ## Getting it
 
