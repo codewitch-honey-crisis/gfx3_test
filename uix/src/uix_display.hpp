@@ -296,7 +296,7 @@ class display_base {
 
 /// @brief A display, and what's on it.
 ///
-///     using display_type = uix::display<gfx::rgb_pixel<16, gfx::endian::big>>;
+///     using display_type = uix::display<rgb_pixel<16, endian::big>>;
 ///     static display_type disp({320, 240});
 ///     alignas(4) static uint8_t buffer1[320 * 24 * 2], buffer2[320 * 24 * 2];
 ///
@@ -314,9 +314,9 @@ class display final : public display_base {
     /// @brief The palette.
     using palette_type = PaletteType;
     /// @brief What a buffer is drawn in as.
-    using bitmap_type = gfx::bitmap<PixelType, PaletteType>;
+    using bitmap_type = bitmap<PixelType, PaletteType>;
     /// @brief What's painted on: the display, or a part of it. It's one type, in either mode and at any depth.
-    using surface_type = gfx::surface<bitmap_type>;
+    using surface_type = surface<bitmap_type>;
     /// @brief What root() shows.
     using panel_type = panel<surface_type>;
     /// @brief Paints the display.
@@ -330,8 +330,8 @@ class display final : public display_base {
     const palette_type* m_palette;
     on_paint_callback_type m_on_paint;
     void* m_on_paint_state;
-    gfx::draw_cache* m_cache;
-    gfx::font_glyph_cache* m_glyphs;
+    uix::draw_cache* m_cache;
+    font_glyph_cache* m_glyphs;
 
    protected:
     void paint(void* data, const rect16& area, const rect16& clip) override {
@@ -364,11 +364,11 @@ class display final : public display_base {
     panel_type* root() const { return static_cast<panel_type*>(this->root_control()); }
     /// @brief Sets the scratch memory that controls draw with.
     /// @param value the cache, or null
-    void draw_cache(gfx::draw_cache* value) { m_cache = value; }
+    void draw_cache(uix::draw_cache* value) { m_cache = value; }
     /// @brief Sets where rendered glyphs are kept, for all of the controls. Without one, text is
     /// rendered every time that it's drawn.
     /// @param value the cache, or null
-    void glyph_cache(gfx::font_glyph_cache* value) { m_glyphs = value; }
+    void glyph_cache(font_glyph_cache* value) { m_glyphs = value; }
     /// @brief Sets what paints the display when there's no root(), and marks it all to be drawn.
     /// @param callback the callback
     /// @param state something for it, or null

@@ -76,6 +76,18 @@ struct pointer_data final {
     void add(int x, int y, int id = -1) {
         if (count < UIX_CONTACTS) points[count++] = point{spoint16(int16_t(x), int16_t(y)), int16_t(id)};
     }
+    /// @brief The first point.
+    /// @return a pointer to it
+    const point* begin() const { return points; }
+    /// @brief Past the last point.
+    /// @return a pointer past it
+    const point* end() const { return points + count; }
+    /// @brief The number of points.
+    /// @return the same as count
+    size_t size() const { return count; }
+    /// @brief Whether nothing's touching.
+    /// @return true if nothing is
+    bool empty() const { return count == 0; }
 };
 
 /// @brief A touch panel, or a mouse with its button down.

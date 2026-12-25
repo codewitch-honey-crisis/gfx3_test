@@ -1,0 +1,33 @@
+#### [← Back to index](index.md)
+
+<a name="11"></a>
+
+# 11. Migrating from UIX 1.x
+
+UIX 2 is a rewrite, on GFX 3. The feel is the same: you own the controls, the display is yours to drive, and `update()` is called in a loop. [GFX's own page](https://github.com/codewitch-honey-crisis/gfx3_test/blob/main/gfx/docs/migrating.md) is about the drawing.
+
+| 1.x | 2 |
+| --- | --- |
+| `screen<>`, and `display.active_screen(s)` | There's no screen. `display.root(panel)` shows a panel, and `display<PixelType>` has the size and the pixel type. |
+| `screen.register_control(c)` | `panel.controls({&a, &b})`, or `panel.controls().push_back(c)` |
+| `screen.unregister_controls()` | `panel.controls().clear()` |
+| `control_surface_type` | `display_type::surface_type` |
+| `canvas_control` | `control`. Draw with GFX's anti-aliased draws in `on_paint()` |
+| `on_paint(destination, clip)` | `on_paint(destination, context)`, with the clip and the caches in the context |
+| constructors that take the parent | They take nothing. A control is on a display when what it's in is. |
+| `vlabel`, `vbutton`, `vslider`, `vswitch` | `label` and `button` with a `text_orientation()`. `slider` and `switch_control` with an `orientation()` |
+| `on_pressed_changed_callback` and the like | [One handler](input.md#6.1), and events |
+| the touch callback on a display | a [`pointer_input`](input.md#6.2) |
+| `on_wait_flush_callback` | `on_flush_poll_callback`, which mustn't wait |
+| `screen_update_mode` | `update_mode`. Direct mode can have 1 to 3 buffers |
+| colors in the display's pixels | `uix_pixel` everywhere |
+
+**These are easy to miss:**
+
+- **Text isn't copied**, as it wasn't. But a label whose text was changed in place needs `text()` called again.
+- **A control has no size until it's given one**, and `bounds()` are in the panel that it's in, and not in the display.
+- **Labels let touches through.** Call `touchable(true)` if one should take them.
+
+The color picker isn't in 2 yet.
+
+[← Configuration](configuration.md)

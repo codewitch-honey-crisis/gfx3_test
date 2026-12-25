@@ -56,7 +56,7 @@ class button : public panel<SurfaceType> {
 
    public:
     /// @brief A button with nothing on it.
-    button() : m_pressed(false) { m_text.margins(gfx::smargins16(6, 3, 6, 3)); }
+    button() : m_pressed(false) { m_text.margins(smargins16(6, 3, 6, 3)); }
     /// @brief Whether it's being pressed.
     /// @return true if it is
     bool pressed() const { return m_pressed; }
@@ -72,19 +72,19 @@ class button : public panel<SurfaceType> {
     }
     /// @brief The font.
     /// @return the font, or null
-    const gfx::font* font() const { return m_text.info().text_font; }
+    const uix::font* font() const { return m_text.info().text_font; }
     /// @brief Sets the font.
     /// @param value the font (it must outlive the button)
-    void font(const gfx::font& value) {
+    void font(const uix::font& value) {
         m_text.font(value);
         changed();
     }
     /// @brief The font's size.
     /// @return the size in pixels, or 0 for the largest that fits
-    gfx::fixed24_8 font_size() const { return m_text.size(); }
+    fixed24_8 font_size() const { return m_text.size(); }
     /// @brief Sets the font's size.
     /// @param value the size in pixels, or 0 for the largest that fits
-    void font_size(gfx::coord value) {
+    void font_size(coord value) {
         m_text.size(value);
         changed();
     }
@@ -99,10 +99,10 @@ class button : public panel<SurfaceType> {
     }
     /// @brief Where the text sits.
     /// @return the justification
-    gfx::text_justify text_justify() const { return m_text.justify(); }
+    uix::text_justify text_justify() const { return m_text.justify(); }
     /// @brief Sets where the text sits.
     /// @param value the justification
-    void text_justify(gfx::text_justify value) {
+    void text_justify(uix::text_justify value) {
         m_text.justify(value);
         changed();
     }
@@ -124,10 +124,10 @@ class button : public panel<SurfaceType> {
     }
     /// @brief The space around the text: 6 pixels at the sides and 3 above and below, to begin with.
     /// @return the margins in pixels
-    const gfx::smargins16& margins() const { return m_text.margins(); }
+    const smargins16& margins() const { return m_text.margins(); }
     /// @brief Sets the space around the text.
     /// @param value the margins in pixels
-    void margins(const gfx::smargins16& value) {
+    void margins(const smargins16& value) {
         m_text.margins(value);
         changed();
     }

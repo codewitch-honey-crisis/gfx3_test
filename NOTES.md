@@ -1,4 +1,4 @@
-# gfx 3.0 handoff (2026-12-24, sessions 2-31)
+# gfx 3.0 handoff (2026-12-24, sessions 2-32)
 
 
 ## New user notes (remove as necessary in successive handoffs)
@@ -34,8 +34,8 @@ Standing rules from the notes and from session 18:
 
 The user checks everything in before each clean session, so clone fresh. The plan doc (`gfx 3.0 plan.md`) is in gfx3_test: read it first, then this file. Comparisons and timings live in `bench/` (gfx_bench), never in the test program; see `bench/README.md`.
 
-Changes reach the user as a zip of the changed files at their repo paths, or as a git patch (plus the
-command to apply it from the gfx3_test folder) when files are removed.
+Changes reach the user as a zip of the changed files at their repo paths, every time. Not as a git patch: those
+have been failing silently. When files are removed, the zip has a small `remove.ps1` for the gfx3_test folder that removes them.
 
 ## Starting a session
 
@@ -46,7 +46,7 @@ cmake -S tests -B tests/build_pgm -DGFX3_TEST_PROGMEM_EMULATE=ON && cmake --buil
 test_avr/run.sh      # (Windows: powershell -ExecutionPolicy Bypass -File test_avr\run.ps1) after: apt-get install gcc-avr avr-libc simavr (uses tests/build's fetched htcw_io/htcw_bits/htcw_ml)
 ```
 
-Expect 286 tests, 658,788 checks, 0 failures in the normal build (287 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 284 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
+Expect 290 tests, 658,824 checks, 0 failures in the normal build (291 with `-DGFX3_TEST_PROGMEM_EMULATE=ON`, which adds the PROGMEM stroke test; 288 with `-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT`, which must keep building), and `23 passed, 0 failed.`, `14 passed, 0 failed.`, `5 passed, 0 failed.`, `12 passed, 0 failed.`, `14 passed, 0 failed.`, `6 passed, 0 failed.`, `6 passed, 0 failed.` `5 passed, 0 failed.`, `4 passed, 0 failed.`, `10 passed, 0 failed.` and `13 passed, 0 failed.` from the AVR test (eleven programs) (`sh test_avr/run.sh` if the execute bit is lost).
 
 What the cloud workspace allowed in session 5:
 - **Worked:** GitHub clones, apt (gcc-avr 7.3, simavr, gcc-arm-none-eabi, g++-multilib, clang; run `apt-get update` first), pip.
@@ -1326,6 +1326,18 @@ Cortex-M7 instructions in QEMU, with caches (before, now, LVGL):
 - **`espmon/espmon.hpp` is Espmon's app on uix 2**, with the public functions it had. `espmon_panels` drives it with made-up packets, in place of the benchmark's scene, whose sideways labels ran into the values at 320 pixels. Its text is measured to fit: the 80% in the old one was for measurements that were off. Partial, direct and whole redraws gave the same pixels for 190 or so packets each at 9 sizes.
 - `espmon_panels` builds with ESP-IDF 6.1 as well for the three RGB boards. The P4 needs 5.5, as `htcw_esp_panel` 0.14.4 and `htcw_esp_lcd_st7703` 0.1.5 don't build with 6 for MIPI: `color_space`, `pixel_format` and `use_dma2d` are gone.
 - `raster_sink_ref::quarters` has a default now. `gfx_vector_font.cpp` made one without it, so it was 0, for "no quarters". Nothing on that path looks at it.
+
+## uix's API review, and its docs (session 32)
+
+The user's review of uix, as far as they got without docs. Both libraries are unreleased, so all of this breaks things freely.
+
+- **Member aliases that are types end in `_type`, in both, private and `helpers` too.** The self type is `type`, by the same rule (self is implied): they're there for the user, so keep them. The exceptions are the standard library's names: `iterator`, `const_iterator`, `reference`, `pointer`, `iterator_category`. **Alias templates aren't renamed** (`pixel::channel_by_name<>`, `channel_by_index<>`, `rebind_endian<>`): the rule is for what the user takes to be a hard type, and those are a way to get one. Public ones that changed: `pixel_channel::traits_type`, `gradient_base::stops_pointer_type`. Aliases inside functions (`using P = ...`) aren't members, and were left.
+- **Iterators:** `forward_iterator_base` beside `random_access_iterator_base`, and both have `->` (a proxy holds the value where there's no element in memory). `range`, `array_view`, `progmem_array_view`, `coord_path` and the bitmap ranges have the usual members of a container. `range::size()` counts if it has to.
+- **uix's containers:** `panel::controls()` returns a `control_collection`, a view that gives `control&`, and `add()`, `remove()` and `clear()` moved there from the panel as `push_back()`, `remove()` and `clear()`. The count is kept in `container_base`. `dirty_rects`, `graph::lines()`, `graph_line` (`add()` is `push_back()` now) and `list::items()` can be gone over too.
+- **gfx's types have names in `uix`** (`uix_core.hpp`). Templates are brought in with a using-declaration and not an alias template, as C++17 can't work out arguments through one, and using both namespaces would be ambiguous. `color32` is gone: it's `uix_pixel`.
+- **It costs nothing:** gfx's sources compile to the same bytes as before, and the AVR programs are the same size. uix's demo page draws the same pixels with 0.0007% more instructions, and a panel is a `size_t` bigger.
+- **The web tools** (`gfx_web`) give none of the names that changed. What they generate for GFX 3 was compiled and run against both versions.
+- **uix has docs**, without pictures so far. See `uix/NOTES.md`.
 
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 

@@ -125,17 +125,17 @@ class shape_renderer final : public vector_image_sink, private raster_image_sink
         return v;
     }
     // the shape in use, moved to the destination
-    using fill_edges = transformed_edges<geometry::view_type, helpers::raster_xform>;
-    using line_edges = transformed_edges<stroke_edges<geometry::view_type>, helpers::raster_xform>;
+    using fill_edges_type = transformed_edges<geometry::view_type, helpers::raster_xform>;
+    using line_edges_type = transformed_edges<stroke_edges<geometry::view_type>, helpers::raster_xform>;
     union edges_room {
-        fill_edges fill;
-        line_edges line;
+        fill_edges_type fill;
+        line_edges_type line;
         edges_room() {}
         ~edges_room() {}
     } m_edges;
     // The clip: what the draw has, and the picture's own. There's room for one shape.
     union clip_room {
-        fill_edges shape;
+        fill_edges_type shape;
         clip_room() {}
         ~clip_room() {}
     } m_clip_edges;
@@ -239,7 +239,7 @@ class shape_renderer final : public vector_image_sink, private raster_image_sink
         return true;
     }
     GFX_NOINLINE bool begin_fill(const geometry& shape, srect16* out_area, helpers::raster_source_ref* out_shape) {
-        return visible(*new (helpers::place{&m_edges.fill}) fill_edges(lines_of(shape), m_x), out_area, out_shape);
+        return visible(*new (helpers::place{&m_edges.fill}) fill_edges_type(lines_of(shape), m_x), out_area, out_shape);
     }
     GFX_NOINLINE bool begin_stroke(const geometry& shape, const stroke_style& style, srect16* out_area, helpers::raster_source_ref* out_shape) {
         stroke_style s = style;
@@ -248,7 +248,7 @@ class shape_renderer final : public vector_image_sink, private raster_image_sink
             const uint32_t scale = m_x.max_scale(), w = scale == 0 ? 0 : (uint32_t(1) << 24) / scale;
             s.width.raw = w == 0 ? 1 : w > 0x3FFFFFu ? 0x3FFFFF : int32_t(w);
         }
-        return visible(*new (helpers::place{&m_edges.line}) line_edges(stroke_edges<geometry::view_type>(lines_of(shape), helpers::stroke_params(s)), m_x), out_area, out_shape);
+        return visible(*new (helpers::place{&m_edges.line}) line_edges_type(stroke_edges<geometry::view_type>(lines_of(shape), helpers::stroke_params(s)), m_x), out_area, out_shape);
     }
     gfx_result draw(const helpers::raster_source_ref& shape, const srect16& area, fill_rule rule, const vector_paint& paint) {
         if (paint.linear != nullptr) return draw_gradient(shape, area, rule, *paint.linear);
@@ -285,7 +285,7 @@ class shape_renderer final : public vector_image_sink, private raster_image_sink
         m_area = m_draw.clip;
         m_hidden = false;
         if (shape == nullptr) return gfx_result::success;
-        const fill_edges& edges = *new (helpers::place{&m_clip_edges.shape}) fill_edges(lines_of(*shape), m_x);
+        const fill_edges_type& edges = *new (helpers::place{&m_clip_edges.shape}) fill_edges_type(lines_of(*shape), m_x);
         srect16 around;
         if (!edges.bounds(&around)) {
             m_hidden = true;

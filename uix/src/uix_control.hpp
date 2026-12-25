@@ -14,6 +14,10 @@ class container_base;
 class control_base;
 class pointer_input;
 class scroll_area;
+template <typename ControlType>
+class control_iterator;
+template <typename ControlType>
+class control_collection;
 
 /// @brief What's happened to a control.
 enum struct event_type : uint8_t {
@@ -217,23 +221,29 @@ class control_base {
     void invalidate(const srect16& area);
 };
 
-/// @brief A container's list of controls. The first is at the back.
+/// @brief What a control needs to have others in it: a linked list of them, the first at the back. panel is
+/// made from it, and panel::controls() is how they're got at.
 class container_base {
     friend class control_base;
     friend class display_base;
+    template <typename ControlType>
+    friend class control_collection;
     control_base* m_first;
+    size_t m_count;
     spoint16 m_offset;  // what's scrolled off the top left
     display_base* m_display;  // for the one that fills it
 
    protected:
     /// @brief An empty one.
-    container_base() : m_first(nullptr), m_offset(0, 0), m_display(nullptr) {}
+    container_base() : m_first(nullptr), m_count(0), m_offset(0, 0), m_display(nullptr) {}
     ~container_base() = default;
-    /// @brief Puts a control in front of the others, after taking it out of what it was in.
+    /// @brief Puts a control in, after taking it out of what it was in. It does nothing if that would put a
+    /// container in itself.
     /// @param self the container
     /// @param child the control
-    void link(control_base& self, control_base& child);
-    /// @brief Takes a control out.
+    /// @param before the control that it goes just behind, or null to be in front of them all
+    void link(control_base& self, control_base& child, control_base* before = nullptr);
+    /// @brief Takes a control out. It does nothing if it isn't in this one.
     /// @param child the control
     void unlink(control_base& child);
     /// @brief Takes them all out.
@@ -251,6 +261,9 @@ class container_base {
     /// @brief The control at the back.
     /// @return the control, or null. control_base::next() has the rest
     control_base* first() const { return m_first; }
+    /// @brief How many controls are in it. It's kept, not counted.
+    /// @return the number of controls
+    size_t count() const { return m_count; }
 };
 
 /// @brief What a control paints with.
@@ -259,12 +272,12 @@ struct paint_context final {
     /// the control, and nothing outside it is drawn, whatever the control does.
     srect16 clip;
     /// @brief The display's scratch memory for draws, or null.
-    gfx::draw_cache* cache;
+    draw_cache* cache;
     /// @brief The display's rendered glyphs, or null.
-    gfx::font_glyph_cache* glyphs;
+    font_glyph_cache* glyphs;
     /// @brief The scratch memory, for draws that take a reference.
     /// @return the display's, or gfx's draw_cache_none
-    gfx::draw_cache& scratch() const { return cache != nullptr ? *cache : gfx::draw_cache_none; }
+    draw_cache& scratch() const { return cache != nullptr ? *cache : gfx::draw_cache_none; }
 };
 
 /// @brief Something on a display. Derive from it, and paint in on_paint().
@@ -292,10 +305,10 @@ class control : public control_base {
 };
 
 namespace helpers {
-inline uint8_t alpha_of(color32 c) { return uint8_t(c.template channel<gfx::channel_name::A>()); }
+inline uint8_t alpha_of(uix_pixel c) { return uint8_t(c.template channel<channel_name::A>()); }
 // a rectangle in a color that may be seen through
 template <typename SurfaceType>
-void fill(SurfaceType& to, const srect16& r, color32 c) {
+void fill(SurfaceType& to, const srect16& r, uix_pixel c) {
     if (r.x2 < r.x1 || r.y2 < r.y1) return;
     if (alpha_of(c) == 255) (void)gfx::draw::fast_filled_rectangle(to, r, gfx::convert<typename SurfaceType::pixel_type>(c));
     else if (alpha_of(c) != 0) (void)gfx::draw::filled_rectangle(to, r, c);
@@ -306,15 +319,15 @@ inline int corner(int width, int height, int radius) {
 }
 // a box with round corners and an outline, where it's in clip
 template <typename SurfaceType>
-void box(SurfaceType& to, const srect16& r, color32 background, color32 border, int border_width, int radius, gfx::draw_cache& cache, const srect16& clip) {
+void box(SurfaceType& to, const srect16& r, uix_pixel background, uix_pixel border, int border_width, int radius, draw_cache& cache, const srect16& clip) {
     if (r.x2 < r.x1 || r.y2 < r.y1 || clip.x2 < clip.x1 || clip.y2 < clip.y1 || !r.intersects(clip)) return;
     radius = corner(r.width(), r.height(), radius);
     const srect16 part = r.crop(clip);
     if (alpha_of(border) == 0) border_width = 0;
-    const auto shape = [&](const srect16& b, color32 c, int rr) {
+    const auto shape = [&](const srect16& b, uix_pixel c, int rr) {
         if (alpha_of(c) == 0 || b.x2 < b.x1 || b.y2 < b.y1 || !b.intersects(part)) return;
         if (rr <= 0) fill(to, b.crop(part), c);
-        else (void)gfx::draw::filled_rounded_rectangle(to, b, c, gfx::corner_radii(rr), cache, part);
+        else (void)gfx::draw::filled_rounded_rectangle(to, b, c, corner_radii(rr), cache, part);
     };
     if (border_width <= 0) {
         shape(r, background, radius);
@@ -325,8 +338,8 @@ void box(SurfaceType& to, const srect16& r, color32 background, color32 border, 
         shape(r, background, radius);
         // (the line's middle)
         const float in = float(border_width - 1) / 2.f;
-        const gfx::coord_rect middle(gfx::coord(float(r.x1) + in), gfx::coord(float(r.y1) + in), gfx::coord(float(r.x2) - in), gfx::coord(float(r.y2) - in));
-        (void)gfx::draw::rounded_rectangle(to, middle, border, gfx::corner_radii(radius > border_width / 2 ? radius - border_width / 2 : 0), border_width, cache, part);
+        const coord_rect middle(coord(float(r.x1) + in), coord(float(r.y1) + in), coord(float(r.x2) - in), coord(float(r.y2) - in));
+        (void)gfx::draw::rounded_rectangle(to, middle, border, corner_radii(radius > border_width / 2 ? radius - border_width / 2 : 0), border_width, cache, part);
     }
 }
 }  // namespace helpers
@@ -335,7 +348,7 @@ namespace helpers {
 // An icon of any kind, for controls that needn't have one: only the kinds that are given to it are linked
 template <typename SurfaceType>
 class any_icon final {
-    typedef void (*draw_type)(SurfaceType& to, spoint16 at, size16 size, const void* data, color32 color, gfx::rotation turned);
+    typedef void (*draw_type)(SurfaceType& to, spoint16 at, size16 size, const void* data, uix_pixel color, rotation turned);
     draw_type m_draw;
     const void* m_data;
     size16 m_size;
@@ -343,52 +356,214 @@ class any_icon final {
    public:
     any_icon() : m_draw(nullptr), m_data(nullptr), m_size(0, 0) {}
     template <typename IconType>
-    explicit any_icon(const IconType& icon) : m_draw(nullptr), m_data(icon.cspan(gfx::point16(0, 0)).cdata), m_size(icon.dimensions()) {
+    explicit any_icon(const IconType& icon) : m_draw(nullptr), m_data(icon.cspan(point16(0, 0)).cdata), m_size(icon.dimensions()) {
         static_assert(IconType::pixel_type::has_alpha && IconType::pixel_type::channels == 1, "an icon is a bitmap with only alpha, such as const_bitmap<alpha_pixel<4>>");
-        m_draw = [](SurfaceType& to, spoint16 at, size16 size, const void* data, color32 color, gfx::rotation turned) {
-            (void)gfx::draw::fast_icon(to, at, gfx::const_bitmap<typename IconType::pixel_type>(size, data), color, turned);
+        m_draw = [](SurfaceType& to, spoint16 at, size16 size, const void* data, uix_pixel color, rotation turned) {
+            (void)gfx::draw::fast_icon(to, at, const_bitmap<typename IconType::pixel_type>(size, data), color, turned);
         };
     }
     bool empty() const { return m_draw == nullptr || m_size.width == 0 || m_size.height == 0; }
     size16 dimensions() const { return m_size; }
-    void draw(SurfaceType& to, spoint16 at, color32 color, gfx::rotation turned = gfx::rotation::none) const {
+    void draw(SurfaceType& to, spoint16 at, uix_pixel color, rotation turned = rotation::none) const {
         if (!empty() && alpha_of(color) != 0) m_draw(to, at, m_size, m_data, color, turned);
     }
 };
 }  // namespace helpers
 
+/// @brief Goes over a container's controls, from the one at the back to the one in front.
+///
+/// It only goes forward. It's good until its control is taken out, or put in something else: after that,
+/// don't use it. Nothing that's done to the other controls matters to it.
+/// @tparam ControlType what it gives: control<SurfaceType>, or const that
+template <typename ControlType>
+class control_iterator final : public gfx::forward_iterator_base<control_iterator<ControlType>, ControlType> {
+    template <typename T>
+    friend class control_collection;
+    template <typename T>
+    friend class control_iterator;
+    using base_type = gfx::forward_iterator_base<control_iterator<ControlType>, ControlType>;
+    friend base_type;
+    control_base* m_at;
+
+    ControlType& deref() const { return *static_cast<ControlType*>(m_at); }
+    void increment() { m_at = m_at->next(); }
+    bool equals(const control_iterator& rhs) const { return m_at == rhs.m_at; }
+
+   public:
+    /// @brief One that's at the end of any container.
+    control_iterator() : m_at(nullptr) {}
+    /// @brief One that's at a control.
+    /// @param at the control, or null for the end
+    explicit control_iterator(control_base* at) : m_at(at) {}
+    /// @brief An iterator converts to a read-only one.
+    /// @param rhs the iterator
+    template <typename T, typename = gfx::helpers::enable_if_t<gfx::helpers::is_same_v<const T, ControlType>>>
+    control_iterator(const control_iterator<T>& rhs) : m_at(rhs.m_at) {}
+};
+
+/// @brief The controls in a panel, as a container: what panel::controls() returns. The first is at the back, and
+/// the last is in front of the others.
+///
+///     for (auto& c : main_panel.controls()) c.enabled(false);
+///     main_panel.controls().push_back(late_arrival);
+///
+/// It's a view: small, and good for as long as the panel is. It holds references and not copies, as the application
+/// owns the controls, and that's how it's different from a standard container:
+///
+/// - Putting a control in takes it out of whatever it was in. That can be the same panel, so push_back()
+///   brings one that's in there already to the front.
+/// - Taking one out doesn't destroy it.
+///
+/// Iterators only go forward. size() doesn't have to count, but back(), push_back() and insert() go along the list.
+/// @tparam ControlType what's in it: control<SurfaceType>, or const that for a read-only one
+template <typename ControlType>
+class control_collection final {
+    template <typename T>
+    friend class control_collection;
+    using container_type = gfx::helpers::conditional_t<gfx::helpers::is_const_v<ControlType>, const container_base, container_base>;
+    using owner_type = gfx::helpers::conditional_t<gfx::helpers::is_const_v<ControlType>, const control_base, control_base>;
+    container_type* m_container;
+    owner_type* m_owner;
+
+   public:
+    /// @brief The element type, without const.
+    using value_type = gfx::helpers::remove_const_t<ControlType>;
+    /// @brief The type of sizes.
+    using size_type = size_t;
+    /// @brief Signed distance between iterators.
+    using difference_type = gfx::index_diff_t;
+    /// @brief What a control is returned as.
+    using reference = ControlType&;
+    /// @brief A control, always read-only.
+    using const_reference = const ControlType&;
+    /// @brief The iterator type.
+    using iterator = control_iterator<ControlType>;
+    /// @brief The read-only iterator type.
+    using const_iterator = control_iterator<const value_type>;
+
+    /// @brief A panel's controls. Use panel::controls().
+    /// @param container the panel, as a container
+    /// @param owner the panel, as a control
+    control_collection(container_type& container, owner_type& owner) : m_container(&container), m_owner(&owner) {}
+
+    /// @brief The control at the back.
+    /// @return an iterator at it
+    iterator begin() const { return iterator(m_container->first()); }
+    /// @brief Past the control in front.
+    /// @return the end
+    iterator end() const { return iterator(); }
+    /// @brief The control at the back, read-only.
+    /// @return an iterator at it
+    const_iterator cbegin() const { return const_iterator(m_container->first()); }
+    /// @brief Past the control in front.
+    /// @return the end
+    const_iterator cend() const { return const_iterator(); }
+    /// @brief How many controls there are.
+    /// @return the number of controls
+    size_t size() const { return m_container->count(); }
+    /// @brief Whether there are none.
+    /// @return true if there are none
+    bool empty() const { return m_container->first() == nullptr; }
+    /// @brief The control at the back. There has to be one.
+    /// @return the control
+    reference front() const { return *begin(); }
+    /// @brief The control in front of the others. There has to be one.
+    /// @return the control
+    reference back() const {
+        control_base* c = m_container->first();
+        while (c->next() != nullptr) c = c->next();
+        return *iterator(c);
+    }
+
+    /// @brief Puts a control in front of the others.
+    /// @param item the control
+    void push_back(value_type& item) const { m_container->link(*m_owner, item); }
+    /// @brief Puts a control behind the others.
+    /// @param item the control
+    void push_front(value_type& item) const { m_container->link(*m_owner, item, m_container->first()); }
+    /// @brief Puts a control just behind another.
+    /// @param position the other one, or end() for in front of them all
+    /// @param item the control
+    /// @return an iterator at the control, or end() if it has this panel in it, and so can't go in
+    iterator insert(const_iterator position, value_type& item) const {
+        m_container->link(*m_owner, item, position.m_at);
+        return item.parent() == m_owner ? iterator(&item) : end();
+    }
+    /// @brief Takes a control out.
+    /// @param position the control
+    /// @return an iterator at the one that was in front of it, or end()
+    iterator erase(const_iterator position) const {
+        control_base* const next = position.m_at->next();
+        m_container->unlink(*position.m_at);
+        return iterator(next);
+    }
+    /// @brief Takes a control out. It does nothing if it isn't in here.
+    /// @param item the control
+    void remove(value_type& item) const { m_container->unlink(item); }
+    /// @brief Takes them all out.
+    void clear() const { m_container->unlink_all(); }
+};
+
 /// @brief A control with others in it. They're cut off at its edges.
+///
+/// controls() is what's in it. A panel paints its background_color(), and then them, by itself. **A class derived from it only
+/// has to call paint_controls() if it overrides on_paint()**, and doesn't call panel::on_paint() from there.
 /// @tparam SurfaceType what it's painted on: the display's surface_type
 template <typename SurfaceType>
 class panel : public control<SurfaceType>, public container_base {
    public:
     /// @brief What can be in it.
     using control_type = control<SurfaceType>;
+    /// @brief What controls() returns.
+    using controls_type = control_collection<control_type>;
+    /// @brief What controls() returns for a const panel.
+    using const_controls_type = control_collection<const control_type>;
     /// @brief The pixels.
     using pixel_type = typename SurfaceType::pixel_type;
 
    private:
-    gfx::rgba_pixel<32> m_background;
+    uix_pixel m_background;
 
    protected:
     container_base* container() override { return this; }
-    /// @brief Where a control in it is now, on it.
-    /// @param c the control
-    /// @return its bounds, less what's been scrolled
+    /// @brief Where one of its controls is to be painted, in this panel's coordinates.
+    ///
+    /// That's the control's bounds(), unless this is a panel that scrolls. A scroll_panel leaves the bounds of what's in it
+    /// alone, and says how far it's scrolled in offset(). So a control at y = 300, in a panel that's scrolled down
+    /// by 250, has bounds() that still say 300, and this says 50.
+    /// @param c the control, which has to be in this panel
+    /// @return its bounds(), less offset(). It can be outside of the panel
     srect16 placed(const control_base& c) const { return c.bounds().offset(int16_t(-this->offset().x), int16_t(-this->offset().y)); }
-    /// @brief The control that hides everything behind it, in a part of this one: painting can begin there.
-    /// @param clip the part
-    /// @return the control, or null if there's none
+    /// @brief Finds how much can be left out of painting a part of the panel, because it would only be painted over.
+    ///
+    /// It looks for the frontmost control that's visible(), is opaque() (it paints every pixel in its bounds), and
+    /// has all of clip inside of it. Whatever's behind that one can't be seen there: neither the panel's own
+    /// background, nor the controls before it in the list. So on_paint() skips its background when there is
+    /// one, and has paint_controls() begin with it.
+    ///
+    /// It's there to save time. A panel that never calls it looks the same, and paints more.
+    /// @param clip the part to be painted: paint_context::clip
+    /// @return the control to begin painting with, or null if the background shows
     control_base* cover(const srect16& clip) const {
         control_base* from = nullptr;
         for (control_base* c = this->first(); c != nullptr; c = c->next())
             if (c->visible() && c->opaque() && placed(*c).contains(clip)) from = c;
         return from;
     }
-    /// @brief Paints what's in it.
-    /// @param destination this control
-    /// @param context the part to paint, and the display's caches
-    /// @param from the first to paint, or null for all of them
+    /// @brief Paints the controls that are in it, from the back to the front, each cut off at the panel's edges.
+    ///
+    /// panel::on_paint() calls it, so most panels never have to. **If you override on_paint(), call either
+    /// that or this, or nothing that's in the panel is drawn.** Anything that's painted before the call is behind the
+    /// controls, and anything after it is in front of them. button does the first, and scroll_panel's bars are the second:
+    ///
+    ///     void on_paint(SurfaceType& destination, const uix::paint_context& context) override {
+    ///         uix::control_base* const from = this->cover(context.clip);
+    ///         if (from == nullptr) paint_my_background(destination, context);
+    ///         this->paint_controls(destination, context, from);
+    ///     }
+    /// @param destination the panel's surface, as on_paint() was given it
+    /// @param context the part to paint, and the display's caches, as on_paint() was given it
+    /// @param from the first to paint: what cover() returned, or null for all of them
     void paint_controls(SurfaceType& destination, const paint_context& context, control_base* from = nullptr) {
         const srect16 clip = context.clip;
         const srect16 at = destination.target_bounds();
@@ -423,25 +598,25 @@ class panel : public control<SurfaceType>, public container_base {
         this->unlink_all();
         for (control_type* c : items) this->link(*this, *c);
     }
-    /// @brief Puts a control in it, in front of the others.
-    /// @param item the control
-    void add(control_type& item) { this->link(*this, item); }
-    /// @brief Takes a control out of it.
-    /// @param item the control
-    void remove(control_type& item) { this->unlink(item); }
-    /// @brief Takes them all out.
-    void clear() { this->unlink_all(); }
+    /// @brief The controls in it, to go over, add to or take from: panel.controls().push_back(label3)
+    ///
+    /// While something's open over everything else (a drop_down's list), that's among the root panel's.
+    /// @return the controls. The first is at the back
+    controls_type controls() { return controls_type(*this, *this); }
+    /// @brief The controls in it, read-only.
+    /// @return the controls. The first is at the back
+    const_controls_type controls() const { return const_controls_type(*this, *this); }
     /// @brief What's behind the controls.
     /// @return the color
-    gfx::rgba_pixel<32> background_color() const { return m_background; }
+    uix_pixel background_color() const { return m_background; }
     /// @brief Sets what's behind the controls.
     /// @param value the color
-    void background_color(gfx::rgba_pixel<32> value) {
+    void background_color(uix_pixel value) {
         if (value == m_background) return;
         m_background = value;
         this->invalidate();
     }
-    bool opaque() const override { return m_background.template channel<gfx::channel_name::A>() == 255; }
+    bool opaque() const override { return m_background.template channel<channel_name::A>() == 255; }
 };
 }  // namespace uix
 #endif

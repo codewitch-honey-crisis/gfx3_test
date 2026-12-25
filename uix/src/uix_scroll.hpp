@@ -90,10 +90,10 @@ class scroll_area : private ticker {
     /// @param context the part to paint
     /// @param color the theme's foreground
     template <typename SurfaceType>
-    void paint_bars(SurfaceType& destination, const paint_context& context, color32 color) {
+    void paint_bars(SurfaceType& destination, const paint_context& context, uix_pixel color) {
         srect16 r;
         for (int i = 0; i < 2; ++i)
-            if (bar(i != 0, &r)) helpers::box(destination, r, color.template channel<gfx::channel_name::A>(120), color, 0, 255, context.scratch(), context.clip);
+            if (bar(i != 0, &r)) helpers::box(destination, r, color.template channel<channel_name::A>(120), color, 0, 255, context.scratch(), context.clip);
     }
 
    public:
@@ -138,10 +138,10 @@ class scroll_panel : public panel<SurfaceType>, public scroll_area {
     control_base& scrolled_control() override { return *this; }
     void content_dimensions(int32_t* out_width, int32_t* out_height) override {
         int32_t w = 0, h = 0;
-        for (const control_base* c = this->first(); c != nullptr; c = c->next()) {
-            if (!c->visible()) continue;
-            if (c->bounds().x2 >= w) w = int32_t(c->bounds().x2) + 1;
-            if (c->bounds().y2 >= h) h = int32_t(c->bounds().y2) + 1;
+        for (const auto& c : this->controls()) {
+            if (!c.visible()) continue;
+            if (c.bounds().x2 >= w) w = int32_t(c.bounds().x2) + 1;
+            if (c.bounds().y2 >= h) h = int32_t(c.bounds().y2) + 1;
         }
         *out_width = w + m_margin;
         *out_height = h + m_margin;

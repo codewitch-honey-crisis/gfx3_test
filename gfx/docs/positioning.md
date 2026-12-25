@@ -82,6 +82,13 @@ spath16 path(points);
 path.offset_in_place(100, 50); // moves the points in the array
 ```
 
+You can go over a path, as you can [anything else like it](draw_targets.md#2.3.1). One in flash gives you copies of its points, and any other the points themselves:
+```cpp
+static const spoint16 points[] = {{0, 0}, {40, 0}, {20, 30}};
+int lowest = 0;
+for (const spoint16& p : const_spath16(points)) lowest = p.y > lowest ? p.y : lowest;
+```
+
 For shapes with curves, see [geometry](drawing.md#4.4).
 
 <a name="3.4"></a>

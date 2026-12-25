@@ -227,9 +227,9 @@ TEST(input_cancels_what_cannot_finish) {
     r.go();
     CHECK_EQ(r.count, 0);  // it wasn't pressed
     press();
-    root.remove(inner);
+    root.controls().remove(inner);
     CHECK(cancelled());
-    root.add(inner);
+    root.controls().push_back(inner);
     press();
     r.disp.root(other);
     CHECK(cancelled());
@@ -250,7 +250,7 @@ TEST(input_cancels_what_cannot_finish) {
     r.go();
     {
         box brief;
-        inner.add(brief);
+        inner.controls().push_back(brief);
         brief.bounds(srect16(0, 0, 49, 49));
         r.at(10, 10).go();
         CHECK(r.touch.target(0) == &brief);
@@ -278,12 +278,12 @@ TEST(input_handlers_can_change_anything) {
             switch (rnd(9)) {
                 case 0: b.visible(!b.visible()); break;
                 case 1: b.enabled(!b.enabled()); break;
-                case 2: inner[rnd(2)].add(b); break;
-                case 3: roots[rnd(2)].add(b); break;
-                case 4: if (b.parent() == &inner[0]) inner[0].remove(b); break;
+                case 2: inner[rnd(2)].controls().push_back(b); break;
+                case 3: roots[rnd(2)].controls().push_back(b); break;
+                case 4: if (b.parent() == &inner[0]) inner[0].controls().remove(b); break;
                 case 5: r.disp.root(roots[rnd(2)]); break;
                 case 6: inner[rnd(2)].visible(rnd(3) != 0); break;
-                case 7: roots[rnd(2)].add(inner[rnd(2)]); break;
+                case 7: roots[rnd(2)].controls().push_back(inner[rnd(2)]); break;
                 default: r.touch.capture(size_t(rnd(UIX_CONTACTS)), rnd(2) ? &b : nullptr); break;
             }
         }
@@ -291,11 +291,11 @@ TEST(input_handlers_can_change_anything) {
     for (panel_type& p : s.roots) p.bounds(srect16(0, 0, 99, 79));
     for (int i = 0; i < 2; ++i) {
         s.inner[i].bounds(srect16(int16_t(i * 40), 5, int16_t(i * 40 + 49), 70));
-        s.roots[i].add(s.inner[i]);
+        s.roots[i].controls().push_back(s.inner[i]);
     }
     for (int i = 0; i < N; ++i) {
         s.boxes[i].bounds(srect16(int16_t(i * 9), int16_t(i * 6), int16_t(i * 9 + 25), int16_t(i * 6 + 25)));
-        s.inner[i & 1].add(s.boxes[i]);
+        s.inner[i & 1].controls().push_back(s.boxes[i]);
     }
     for (int i = 0; i < N + 4; ++i) {
         s.any(i).on_event_callback([](const event& e, control_base& sender, void* p) {

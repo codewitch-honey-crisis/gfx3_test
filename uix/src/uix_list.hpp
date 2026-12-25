@@ -25,11 +25,15 @@ class list : public control<SurfaceType>, public scroll_area {
     on_item_callback_type m_on_item;
     void* m_on_item_state;
     size_t m_count;
-    const gfx::font* m_font;
-    gfx::fixed24_8 m_font_size;
+    const uix::font* m_font;
+    fixed24_8 m_font_size;
     int16_t m_row, m_margin;
     int32_t m_selected, m_pressed;
     bool m_selectable, m_lines;
+    struct item_at final {
+        const list* rows;
+        const char* operator()(size_t index) const { return rows->item(index); }
+    };
 
     int32_t row_at(const event& e) const {
         const spoint16 p = this->to_local(e.location);
@@ -95,7 +99,7 @@ class list : public control<SurfaceType>, public scroll_area {
         const int32_t top = scroll_y();
         int32_t row = (clip.y1 + top) / high;
         if (row < 0 || clip.y1 + top < 0) row = 0;
-        gfx::default_text_layout layout(gfx::text_justify::center_left, gfx::text_wrap::none);
+        default_text_layout layout(text_justify::center_left, text_wrap::none);
         for (; row < int32_t(m_count); ++row) {
             const int32_t y = int32_t(int64_t(row) * high - top);
             if (y > clip.y2) break;
@@ -106,7 +110,7 @@ class list : public control<SurfaceType>, public scroll_area {
             if (m_lines && !on) helpers::fill(destination, srect16(0, r.y2, int16_t(w - 1), r.y2), s.border);
             const char* const text = m_strings != nullptr ? m_strings[row] : m_on_item != nullptr ? m_on_item(size_t(row), m_on_item_state) : nullptr;
             if (text == nullptr || m_font == nullptr) continue;
-            gfx::text_info info(text, *m_font);
+            text_info info(text, *m_font);
             info.font_size = m_font_size;
             const srect16 t(m_margin, r.y1, int16_t(w - 1 - m_margin), r.y2);
             if (t.x2 < t.x1) continue;
@@ -118,6 +122,8 @@ class list : public control<SurfaceType>, public scroll_area {
     }
 
    public:
+    /// @brief What items() returns: a range of the rows' text, that's random access.
+    using items_type = gfx::range<gfx::index_iterator<item_at>>;
     /// @brief An empty one.
     list() : m_strings(nullptr), m_on_item(nullptr), m_on_item_state(nullptr), m_count(0), m_font(nullptr), m_font_size(16), m_row(0), m_margin(8), m_selected(-1), m_pressed(-1), m_selectable(false), m_lines(true) { scroll_ways(false, true); }
     bool opaque() const override { return helpers::alpha_of(this->style().background) == 255; }
@@ -145,6 +151,9 @@ class list : public control<SurfaceType>, public scroll_area {
         m_count = callback != nullptr ? count : 0;
         changed();
     }
+    /// @brief The rows' text, to go over: for (const char* text : choices.items()) ...
+    /// @return the text of each. From a callback, each is good until the next is asked for
+    items_type items() const { return items_type(gfx::index_iterator<item_at>(item_at{this}, 0), gfx::index_iterator<item_at>(item_at{this}, m_count)); }
     /// @brief The number of rows.
     /// @return the number of rows
     size_t count() const { return m_count; }
@@ -193,19 +202,19 @@ class list : public control<SurfaceType>, public scroll_area {
     }
     /// @brief The font.
     /// @return the font, or null
-    const gfx::font* font() const { return m_font; }
+    const uix::font* font() const { return m_font; }
     /// @brief Sets the font.
     /// @param value the font (it must outlive the list)
-    void font(const gfx::font& value) {
+    void font(const uix::font& value) {
         m_font = &value;
         this->invalidate();
     }
     /// @brief The font's size.
     /// @return the size in pixels
-    gfx::fixed24_8 font_size() const { return m_font_size; }
+    fixed24_8 font_size() const { return m_font_size; }
     /// @brief Sets the font's size: 16 to begin with.
     /// @param value the size in pixels
-    void font_size(gfx::coord value) {
+    void font_size(coord value) {
         m_font_size = value;
         changed();
     }
@@ -278,15 +287,15 @@ class drop_down : public control<SurfaceType> {
         helpers::box(destination, srect16(0, 0, int16_t(w - 1), int16_t(h - 1)), s.background, s.border, s.border_width, s.radius, context.scratch(), context.clip);
         // the arrow
         const float a = float(h) / 7.f < 3.f ? 3.f : float(h) / 7.f, x = float(w) - float(h) * .55f, y = float(h - 1) / 2.f;
-        const gfx::pointr points[3] = {gfx::pointr(x - a, y - a * .55f), gfx::pointr(x, y + a * .55f), gfx::pointr(x + a, y - a * .55f)};
-        (void)gfx::draw::polyline(destination, gfx::const_pathr(points), s.foreground, gfx::coord(a * .4f < 1.5f ? 1.5f : a * .4f), gfx::line_cap::round, gfx::line_join::round, 4, context.scratch(), context.clip);
+        const pointr points[3] = {pointr(x - a, y - a * .55f), pointr(x, y + a * .55f), pointr(x + a, y - a * .55f)};
+        (void)gfx::draw::polyline(destination, const_pathr(points), s.foreground, coord(a * .4f < 1.5f ? 1.5f : a * .4f), line_cap::round, line_join::round, 4, context.scratch(), context.clip);
         const char* const text = m_list.selected() >= 0 ? m_list.item(size_t(m_list.selected())) : m_hint;
         const srect16 t(8, 0, int16_t(float(w) - float(h) * .55f - a - 4.f), int16_t(h - 1));
         if (text == nullptr || m_list.font() == nullptr || t.x2 < t.x1) return;
-        gfx::text_info info(text, *m_list.font());
+        text_info info(text, *m_list.font());
         info.font_size = m_list.font_size();
-        const gfx::default_text_layout layout(gfx::text_justify::center_left, gfx::text_wrap::none);
-        const color32 color = m_list.selected() >= 0 ? s.foreground : s.foreground.template channel<gfx::channel_name::A>(140);
+        const default_text_layout layout(text_justify::center_left, text_wrap::none);
+        const uix_pixel color = m_list.selected() >= 0 ? s.foreground : s.foreground.template channel<channel_name::A>(140);
         if (context.glyphs != nullptr) (void)gfx::draw::fast_text(destination, t, info, layout, color, *context.glyphs);
         else (void)gfx::draw::fast_text(destination, t, info, layout, color);
     }
@@ -295,7 +304,7 @@ class drop_down : public control<SurfaceType> {
     /// @brief One with nothing to choose from.
     drop_down() : m_cover(*this), m_hint(nullptr), m_rows(5), m_pressed(false) {
         m_list.selectable(true);
-        m_cover.add(m_list);
+        m_cover.controls().push_back(m_list);
     }
     /// @brief The list that opens, to set its rows and its font, which are the drop_down's too.
     /// @return the list. (uix places it, and hears of its events)

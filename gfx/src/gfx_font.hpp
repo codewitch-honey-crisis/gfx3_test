@@ -368,9 +368,9 @@ constexpr size_t coverage_stride(size_t width, unsigned depth) { return (width *
 // Random access to a glyph too big to hold: a buffer that slides over it,
 // reloading through load() as pixels are asked for.
 struct coverage_window final {
-    using loader = gfx_result (*)(const void* context, const rect16& window, uint8_t* out_rows, size_t stride);
+    using loader_type = gfx_result (*)(const void* context, const rect16& window, uint8_t* out_rows, size_t stride);
     const void* context;
-    loader load;
+    loader_type load;
     uint8_t* buffer;
     size_t capacity;
     size16 size;
@@ -378,7 +378,7 @@ struct coverage_window final {
     rect16 held;
     size_t stride;
     gfx_result status;
-    coverage_window(const void* context_, loader load_, uint8_t* buffer_, size_t capacity_, size16 size_, uint8_t depth_)
+    coverage_window(const void* context_, loader_type load_, uint8_t* buffer_, size_t capacity_, size16 size_, uint8_t depth_)
         : context(context_), load(load_), buffer(buffer_), capacity(capacity_), size(size_), depth(depth_), held(1, 1, 0, 0), stride(0), status(gfx_result::success) {}
     // the pixel's coverage; 0 outside the glyph, or once a load has failed
     uint8_t at(int32_t x, int32_t y) {

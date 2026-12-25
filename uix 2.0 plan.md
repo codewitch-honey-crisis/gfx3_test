@@ -49,8 +49,8 @@ The **display** owns what `screen` had: the buffers, flushing, touch, the dirty 
 - **Containers take a fixed array of controls.** The array is walked once, linking the controls through a `next` pointer that each one has. So the array can be temporary, the order in it is the z-order, and adding a control later works as well and doesn't allocate either.
 
   ```cpp
-  main_panel.controls({&header, &list, &ok_button}); // (sketches: the names may change)
-  main_panel.add(late_arrival);
+  main_panel.controls({&header, &list, &ok_button}); // (as built: `controls()` is a container)
+  main_panel.controls().push_back(late_arrival);
   ```
 - A control is in one container at a time. A copy of one isn't in any.
 - **Cost of nesting:** a parent and a `next` pointer for each control, and a first child for each container.

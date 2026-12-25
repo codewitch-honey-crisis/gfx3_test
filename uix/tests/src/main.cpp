@@ -17,8 +17,13 @@ using namespace uix;
 static_assert(gfx::helpers::is_same_v<srect16, gfx::srect16>);
 static_assert(gfx::helpers::is_same_v<uix_result, gfx_result>);
 static_assert(gfx::helpers::is_same_v<text_encoder, gfx::text_encoder>);
+static_assert(gfx::helpers::is_same_v<angle, gfx::angle> && gfx::helpers::is_same_v<coord, gfx::coord>);
+// (a template too, and it can still work out its arguments)
+inline auto across(const gradient_stop<uix_pixel> (&stops)[2]) { return linear_gradient(point16(0, 0), point16(9, 0), stops); }
 }  // namespace both
 TEST(core_aliases) {
+    static const uix::gradient_stop<uix::uix_pixel> stops[2] = {{0, uix::color<uix::uix_pixel>::red}, {1, uix::color<uix::uix_pixel>::blue}};
+    CHECK_EQ(both::across(stops).stops_count, size_t(2));
     const uix::srect16 r(uix::spoint16(-4, 2), uix::ssize16(10, 5));
     CHECK_EQ(r.x2, 5);
     static const uix::spoint16 points[] = {{0, 0}, {9, 0}, {4, 7}};

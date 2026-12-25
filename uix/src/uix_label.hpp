@@ -29,9 +29,9 @@ enum struct icon_side : uint8_t {
 
 /// @brief A label's or a button's text, where it goes, and where an icon beside it does. Use label or button.
 class label_text final {
-    gfx::text_info m_info;
-    gfx::default_text_layout m_layout;
-    gfx::fixed24_8 m_size;  // what was asked for: 0 to fit
+    text_info m_info;
+    default_text_layout m_layout;
+    fixed24_8 m_size;  // what was asked for: 0 to fit
     size16 m_icon;          // the icon's size, or 0 by 0
     int16_t m_gap;
     icon_side m_side;
@@ -56,31 +56,31 @@ class label_text final {
     ssize16 measured() const;
     // draws the text, once it's been fitted. The icon's at icon_at()
     template <typename SurfaceType>
-    void paint(SurfaceType& destination, color32 color, const paint_context& context) const {
+    void paint(SurfaceType& destination, uix_pixel color, const paint_context& context) const {
         if (!has_text() || helpers::alpha_of(color) == 0 || m_text_at.x2 < m_text_at.x1 || m_text_at.y2 < m_text_at.y1) return;
         if (context.glyphs != nullptr) (void)gfx::draw::fast_text(destination, m_text_at, m_info, m_layout, color, *context.glyphs);
         else (void)gfx::draw::fast_text(destination, m_text_at, m_info, m_layout, color);
     }
     spoint16 icon_at() const { return m_icon_at; }
-    const gfx::text_info& info() const { return m_info; }
-    gfx::fixed24_8 size() const { return m_size; }
+    const text_info& info() const { return m_info; }
+    fixed24_8 size() const { return m_size; }
     bool autosize() const { return m_autosize; }
     text_orientation orientation() const { return m_orientation; }
-    gfx::text_justify justify() const { return m_layout.justify; }
-    gfx::text_wrap wrap() const { return m_layout.wrap; }
-    const gfx::smargins16& margins() const { return m_margins; }
+    uix::text_justify justify() const { return m_layout.justify; }
+    uix::text_wrap wrap() const { return m_layout.wrap; }
+    const smargins16& margins() const { return m_margins; }
     icon_side side() const { return m_side; }
     int16_t gap() const { return m_gap; }
     void dirty() { m_dirty = true; }
     void text(const char* value) { m_info.set_text(value); }
-    void font(const gfx::font& value) { m_info.text_font = &value; }
-    void size(gfx::fixed24_8 value) { m_size = value.raw < 0 ? gfx::fixed24_8() : value; }
+    void font(const uix::font& value) { m_info.text_font = &value; }
+    void size(fixed24_8 value) { m_size = value.raw < 0 ? fixed24_8() : value; }
     void autosize(bool value) { m_autosize = value; }
     void orientation(text_orientation value);
-    void justify(gfx::text_justify value) { m_layout.justify = value; }
-    void wrap(gfx::text_wrap value) { m_layout.wrap = value; }
-    void margins(const gfx::smargins16& value) { m_margins = value; }
-    void cache(gfx::text_layout_cache* value) { m_layout.cache = value; }
+    void justify(uix::text_justify value) { m_layout.justify = value; }
+    void wrap(uix::text_wrap value) { m_layout.wrap = value; }
+    void margins(const smargins16& value) { m_margins = value; }
+    void cache(text_layout_cache* value) { m_layout.cache = value; }
     void icon(size16 size, icon_side side, int16_t gap) {
         m_icon = size;
         m_side = side;
@@ -88,7 +88,7 @@ class label_text final {
     }
 
    private:
-    gfx::smargins16 m_margins;
+    smargins16 m_margins;
 };
 
 /// @brief Text, in any font that gfx has, and an icon beside it if you like. It's drawn with gfx's fast text and the display's
@@ -104,7 +104,7 @@ template <typename SurfaceType>
 class label : public control<SurfaceType> {
     label_text m_text;
     helpers::any_icon<SurfaceType> m_icon;
-    color32 m_color, m_background;
+    uix_pixel m_color, m_background;
     bool m_colored;
 
     void changed() {
@@ -142,25 +142,25 @@ class label : public control<SurfaceType> {
     }
     /// @brief The font.
     /// @return the font, or null
-    const gfx::font* font() const { return m_text.info().text_font; }
+    const uix::font* font() const { return m_text.info().text_font; }
     /// @brief Sets the font.
     /// @param value the font (it must outlive the label)
-    void font(const gfx::font& value) {
+    void font(const uix::font& value) {
         m_text.font(value);
         changed();
     }
     /// @brief The size that was asked for.
     /// @return the size in pixels, or 0 to fit the text to the control
-    gfx::fixed24_8 font_size() const { return m_text.size(); }
+    fixed24_8 font_size() const { return m_text.size(); }
     /// @brief Sets the size.
     /// @param value the size in pixels, or 0 for the largest that fits the control
-    void font_size(gfx::coord value) {
+    void font_size(coord value) {
         m_text.size(value);
         changed();
     }
     /// @brief The size that the text is drawn at: font_size(), or what fits.
     /// @return the size in pixels
-    gfx::fixed24_8 actual_font_size() {
+    fixed24_8 actual_font_size() {
         m_text.fit(this->dimensions());
         return m_text.info().font_size;
     }
@@ -191,29 +191,29 @@ class label : public control<SurfaceType> {
     /// @brief Where the text sits, as it's read: text that runs up a control and is top_center is
     /// at its left edge, halfway up.
     /// @return the justification
-    gfx::text_justify text_justify() const { return m_text.justify(); }
+    uix::text_justify text_justify() const { return m_text.justify(); }
     /// @brief Sets where the text sits.
     /// @param value the justification
-    void text_justify(gfx::text_justify value) {
+    void text_justify(uix::text_justify value) {
         m_text.justify(value);
         changed();
     }
     /// @brief How long lines are broken.
     /// @return the wrapping
-    gfx::text_wrap text_wrap() const { return m_text.wrap(); }
+    uix::text_wrap text_wrap() const { return m_text.wrap(); }
     /// @brief Sets how long lines are broken. (An autosize() label is as wide as its longest line,
     /// so it has nothing to break.)
     /// @param value the wrapping
-    void text_wrap(gfx::text_wrap value) {
+    void text_wrap(uix::text_wrap value) {
         m_text.wrap(value);
         changed();
     }
     /// @brief The space at each edge of the control. They're the control's edges, whichever way the text's turned.
     /// @return the margins in pixels
-    const gfx::smargins16& margins() const { return m_text.margins(); }
+    const smargins16& margins() const { return m_text.margins(); }
     /// @brief Sets the space at each edge.
     /// @param value the margins in pixels
-    void margins(const gfx::smargins16& value) {
+    void margins(const smargins16& value) {
         m_text.margins(value);
         changed();
     }
@@ -237,13 +237,13 @@ class label : public control<SurfaceType> {
     /// @brief Sets where the text's measurements are kept from one time to the next, for text that changes a lot.
     /// Several labels can share one.
     /// @param value the cache, or null
-    void layout_cache(gfx::text_layout_cache* value) { m_text.cache(value); }
+    void layout_cache(text_layout_cache* value) { m_text.cache(value); }
     /// @brief The text's color.
     /// @return the color
-    color32 color() const { return m_colored ? m_color : this->style().foreground; }
+    uix_pixel color() const { return m_colored ? m_color : this->style().foreground; }
     /// @brief Sets the text's color. Until then it's the theme's foreground.
     /// @param value the color
-    void color(gfx::rgba_pixel<32> value) {
+    void color(uix_pixel value) {
         if (m_colored && value == m_color) return;
         m_color = value;
         m_colored = true;
@@ -251,15 +251,15 @@ class label : public control<SurfaceType> {
     }
     /// @brief The color behind the text.
     /// @return the color
-    gfx::rgba_pixel<32> background_color() const { return m_background; }
+    uix_pixel background_color() const { return m_background; }
     /// @brief Sets the color behind the text. It's transparent to begin with.
     /// @param value the color
-    void background_color(gfx::rgba_pixel<32> value) {
+    void background_color(uix_pixel value) {
         if (value == m_background) return;
         m_background = value;
         this->invalidate();
     }
-    bool opaque() const override { return m_background.template channel<gfx::channel_name::A>() == 255; }
+    bool opaque() const override { return m_background.template channel<channel_name::A>() == 255; }
 };
 }  // namespace uix
 #endif

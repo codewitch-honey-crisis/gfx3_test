@@ -193,26 +193,26 @@ struct blend_lanes {
 template <typename Destination>
 struct blend_tag {
    private:
-    using P = typename Destination::pixel_type;
-    using lanes = blend_lanes<P>;
+    using pixel_type = typename Destination::pixel_type;
+    using lanes_type = blend_lanes<pixel_type>;
     // the in-place paths need row memory
-    static constexpr bool mem = P::byte_aligned && has_span_v<Destination> && !P::is_indexed;
-    static constexpr bool is888 = mem && lanes::bytes && !P::has_alpha && lanes::count == 3;
-    static constexpr bool is8888 = mem && lanes::bytes && P::bit_depth == 32 && lanes::count == 4 && (lanes::alpha_low || lanes::alpha_high);
-    static constexpr bool isgray = P::channels == 1 && channel_at<P, channel_name::L>(P::bit_depth, 0);
-    static constexpr bool isbits = isgray && !P::byte_aligned && (P::bit_depth == 1 || P::bit_depth == 2 || P::bit_depth == 4) && has_span_v<Destination>;
+    static constexpr bool mem = pixel_type::byte_aligned && has_span_v<Destination> && !pixel_type::is_indexed;
+    static constexpr bool is888 = mem && lanes_type::bytes && !pixel_type::has_alpha && lanes_type::count == 3;
+    static constexpr bool is8888 = mem && lanes_type::bytes && pixel_type::bit_depth == 32 && lanes_type::count == 4 && (lanes_type::alpha_low || lanes_type::alpha_high);
+    static constexpr bool isgray = pixel_type::channels == 1 && channel_at<pixel_type, channel_name::L>(pixel_type::bit_depth, 0);
+    static constexpr bool isbits = isgray && !pixel_type::byte_aligned && (pixel_type::bit_depth == 1 || pixel_type::bit_depth == 2 || pixel_type::bit_depth == 4) && has_span_v<Destination>;
 
    public:
-    using type = conditional_t<mem && lanes::is565, blend_rgb565,
+    using type = conditional_t<mem && lanes_type::is565, blend_rgb565,
                  conditional_t<is888, blend_rgb888,
                  conditional_t<is8888, blend_rgba8888,
-                 conditional_t<mem && isgray && P::bit_depth == 8, blend_gray8,
+                 conditional_t<mem && isgray && pixel_type::bit_depth == 8, blend_gray8,
 #ifndef GFX_NO_DIRECT_ROWS
                  conditional_t<isbits, blend_bits,
 #else
                  conditional_t<false, void,
 #endif
-                 conditional_t<P::is_indexed, blend_indexed, blend_generic>>>>>>;
+                 conditional_t<pixel_type::is_indexed, blend_indexed, blend_generic>>>>>>;
 };
 // a pixel's value for the 8-bit layouts' math, with alpha (if any) in the low byte,
 // and back
@@ -815,30 +815,30 @@ struct mem_blender final {
 #ifndef GFX_NO_DIRECT_ROWS
 template <typename P, typename Tag>
 struct mem_blender_base {
-    using I = typename P::int_type;
+    using int_type = typename P::int_type;
     static constexpr bool available = true;
     static constexpr size_t ps = P::packed_size;
-    static_assert(sizeof(I) == (ps == 3 ? 4 : ps), "a pixel's value is its memory");
+    static_assert(sizeof(int_type) == (ps == 3 ? 4 : ps), "a pixel's value is its memory");
     static bool ok(const uint8_t* p) { return ps == 2 ? (uintptr_t(p) & 1) == 0 : ps == 4 ? (uintptr_t(p) & 3) == 0 : true; }
-    GFX_FORCE_INLINE static I load(const uint8_t* p) {
-        if constexpr (ps == 1) return I(*p);
-        else if constexpr (ps == 2) return I(*(const alias_u16*)(const void*)p);
-        else if constexpr (ps == 4) return I(*(const alias_u32*)(const void*)p);
+    GFX_FORCE_INLINE static int_type load(const uint8_t* p) {
+        if constexpr (ps == 1) return int_type(*p);
+        else if constexpr (ps == 2) return int_type(*(const alias_u16*)(const void*)p);
+        else if constexpr (ps == 4) return int_type(*(const alias_u32*)(const void*)p);
         else return pixel_store<P>::load(p).value;
     }
-    GFX_FORCE_INLINE static void store(uint8_t* p, I v) {
+    GFX_FORCE_INLINE static void store(uint8_t* p, int_type v) {
         if constexpr (ps == 1) *p = uint8_t(v);
         else if constexpr (ps == 2) *(alias_u16*)(void*)p = uint16_t(v);
         else if constexpr (ps == 4) *(alias_u32*)(void*)p = uint32_t(v);
         else pixel_store<P>::store(p, P::from_value(v));
     }
-    GFX_FORCE_INLINE static uint32_t logical(I v) { return blend_from(P::from_value(v)); }
-    GFX_FORCE_INLINE static I stored(uint32_t v) { return blend_to<P>(v).value; }
+    GFX_FORCE_INLINE static uint32_t logical(int_type v) { return blend_from(P::from_value(v)); }
+    GFX_FORCE_INLINE static int_type stored(uint32_t v) { return blend_to<P>(v).value; }
 };
 // n pixels at one alpha (1..254): stretches of one background are blended once
 template <typename Blender>
 GFX_FORCE_INLINE void mem_put_run(Blender& b, uint8_t* p, int32_t n, uint32_t a) {
-    using I = typename Blender::I;
+    using I = typename Blender::int_type;
     uint8_t* const e = p + size_t(n) * Blender::ps;
     while (p != e) {
         const I s = Blender::load(p);
@@ -849,11 +849,11 @@ GFX_FORCE_INLINE void mem_put_run(Blender& b, uint8_t* p, int32_t n, uint32_t a)
 }
 template <typename P>
 struct mem_blender<P, blend_rgb565> final : mem_blender_base<P, blend_rgb565> {
-    using base = mem_blender_base<P, blend_rgb565>;
-    using I = typename base::I;
-    const I solid;
+    using base_type = mem_blender_base<P, blend_rgb565>;
+    using int_type = typename base_type::int_type;
+    const int_type solid;
     const uint32_t fg;  // spread out, as blend_rgb565_px() has it
-    I bg, out;
+    int_type bg, out;
     uint32_t level;
     explicit mem_blender(P px) : solid(px.value), fg(spread(uint32_t(px.logical_value()))), bg(px.value), out(px.value), level(0) {}
     GFX_FORCE_INLINE static uint32_t spread(uint32_t v) { return (v & 0xF81Fu) | ((v & 0x07E0u) << 16); }
@@ -862,15 +862,15 @@ struct mem_blender<P, blend_rgb565> final : mem_blender_base<P, blend_rgb565> {
         uint32_t a5 = (a + 4) >> 3;
         if (a5 > 31) a5 = 31;
         if (a5 == 0) return;
-        const I s = base::load(p);
+        const int_type s = base_type::load(p);
         if (s != bg || a5 != level) {
-            const uint32_t b = spread(base::logical(s));
+            const uint32_t b = spread(base_type::logical(s));
             const uint32_t v = (b + (((fg - b) * a5) >> 5)) & 0x07E0F81Fu;
-            out = base::stored((v & 0xFFFFu) | (v >> 16));
+            out = base_type::stored((v & 0xFFFFu) | (v >> 16));
             bg = s;
             level = a5;
         }
-        base::store(p, out);
+        base_type::store(p, out);
     }
     // n pixels at one alpha. fg * a5 is the same for them all, so each is one multiply:
     // (bg * (32 - a5) + fg * a5) / 32 is what put() works out. Two at a time, and a
@@ -881,11 +881,11 @@ struct mem_blender<P, blend_rgb565> final : mem_blender_base<P, blend_rgb565> {
         if (a5 == 0 || n <= 0) return;
         const uint32_t rest = 32u - a5, add = fg * a5;
         const auto mix = [rest, add](uint32_t s) -> uint32_t {
-            const uint32_t v = ((spread(base::logical(I(s))) * rest + add) >> 5) & 0x07E0F81Fu;
-            return uint32_t(uint16_t(base::stored((v & 0xFFFFu) | (v >> 16))));
+            const uint32_t v = ((spread(base_type::logical(int_type(s))) * rest + add) >> 5) & 0x07E0F81Fu;
+            return uint32_t(uint16_t(base_type::stored((v & 0xFFFFu) | (v >> 16))));
         };
         if ((uintptr_t(p) & 3u) != 0) {
-            base::store(p, I(mix(uint32_t(base::load(p)))));
+            base_type::store(p, int_type(mix(uint32_t(base_type::load(p)))));
             p += 2;
             --n;
         }
@@ -901,31 +901,31 @@ struct mem_blender<P, blend_rgb565> final : mem_blender_base<P, blend_rgb565> {
             } while (w != e);
             p = (uint8_t*)(void*)w;
         }
-        if ((n & 1) != 0) base::store(p, I(mix(uint32_t(base::load(p)))));
+        if ((n & 1) != 0) base_type::store(p, int_type(mix(uint32_t(base_type::load(p)))));
     }
 };
 template <typename P, typename Tag>
 struct mem_blender8 : mem_blender_base<P, Tag> {
-    using base = mem_blender_base<P, Tag>;
-    using I = typename base::I;
+    using base_type = mem_blender_base<P, Tag>;
+    using int_type = typename base_type::int_type;
     const uint32_t fg;
-    const I solid;
-    I bg, out;
+    const int_type solid;
+    int_type bg, out;
     uint32_t level;
-    explicit mem_blender8(uint32_t color) : fg(color), solid(base::stored(color)), bg(solid), out(solid), level(0) {}
+    explicit mem_blender8(uint32_t color) : fg(color), solid(base_type::stored(color)), bg(solid), out(solid), level(0) {}
     GFX_FORCE_INLINE void put(uint8_t* p, uint32_t a) {
-        const I s = base::load(p);
+        const int_type s = base_type::load(p);
         if (s != bg || a != level) {
-            const uint32_t b = base::logical(s);
+            const uint32_t b = base_type::logical(s);
             uint32_t v;
             if constexpr (is_same_v<Tag, blend_rgb888>) v = blend_rgb888_px(fg, b, a);
             else if constexpr (is_same_v<Tag, blend_rgba8888>) v = blend_rgba8888_px(fg, b, a);
             else v = blend_gray8_px(fg, b, a);
-            out = base::stored(v);
+            out = base_type::stored(v);
             bg = s;
             level = a;
         }
-        base::store(p, out);
+        base_type::store(p, out);
     }
     void put_run(uint8_t* p, int32_t n, uint32_t a) { mem_put_run(*this, p, n, a); }
 };
@@ -1103,13 +1103,13 @@ inline constexpr bool has_cov_rect_v = has_cov_rect<Destination>::value;
 template <typename Destination, typename PixelType>
 class solid_writer final {
     static_assert(is_pixel_v<PixelType>, "fast_* draws take a single color (a pixel type). Gradients and textures are for the rasterized draws.");
-    using dpx = typename Destination::pixel_type;
+    using destination_pixel_type = typename Destination::pixel_type;
     static constexpr bool can_blend = PixelType::has_alpha && is_draw_source_v<Destination>;
-    static constexpr bool direct = dpx::byte_aligned && has_span_v<Destination>;
+    static constexpr bool direct = destination_pixel_type::byte_aligned && has_span_v<Destination>;
 
     Destination& m_dst;
     srect16 m_clip;
-    dpx m_px;
+    destination_pixel_type m_px;
     uint8_t m_alpha;
     bool m_visible;
     bool m_blend;
@@ -1147,9 +1147,9 @@ class solid_writer final {
             }
             const size_t n = size_t(x2 - x1 + 1);
             if (m_row == nullptr || uint32_t(x2 - m_clip.x1) >= m_row_len) return false;
-            const size_t off = size_t(x1 - m_clip.x1) * dpx::packed_size;
+            const size_t off = size_t(x1 - m_clip.x1) * destination_pixel_type::packed_size;
             if (n == 1) {
-                pixel_store<dpx>::store(m_row + off, m_px);
+                pixel_store<destination_pixel_type>::store(m_row + off, m_px);
             } else {
                 fill_packed(m_row + off, n, m_px);
             }
@@ -1180,7 +1180,7 @@ class solid_writer final {
                 if (s0.data != nullptr && s1.data != nullptr && s0.length >= 1 && s1.data > s0.data) {
                     const size_t stride = size_t(s1.data - s0.data);
                     uint8_t* p = s0.data;
-                    for (int y = y1; y <= y2; ++y, p += stride) pixel_store<dpx>::store(p, m_px);
+                    for (int y = y1; y <= y2; ++y, p += stride) pixel_store<destination_pixel_type>::store(p, m_px);
                     return gfx_result::success;
                 }
             }
@@ -1201,7 +1201,7 @@ class solid_writer final {
     bool visible() const { return m_visible; }
     const srect16& clip() const { return m_clip; }
     // the color in the destination's pixel type, made opaque
-    const dpx& color() const { return m_px; }
+    const destination_pixel_type& color() const { return m_px; }
     // the color's alpha, 0..255
     uint8_t alpha() const { return m_alpha; }
     // a horizontal run, endpoints in either order, inclusive
@@ -1245,7 +1245,7 @@ class solid_writer final {
                 // straight to the pixel's own memory: no row cache to set up
                 const gfx_span s = m_dst.span(point16(uint16_t(x), uint16_t(y)));
                 if (s.data != nullptr && s.length >= 1) {
-                    pixel_store<dpx>::store(s.data, m_px);
+                    pixel_store<destination_pixel_type>::store(s.data, m_px);
                     return gfx_result::success;
                 }
             }

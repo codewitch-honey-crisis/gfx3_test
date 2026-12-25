@@ -13,7 +13,7 @@ class battery : public control<SurfaceType> {
     uint8_t m_level, m_low;
     bool m_charging;
     uix::orientation m_orientation;
-    color32 m_low_color;
+    uix_pixel m_low_color;
 
    protected:
     void on_paint(SurfaceType& destination, const paint_context& context) override {
@@ -26,12 +26,12 @@ class battery : public control<SurfaceType> {
         const auto part = [&](int from, int to, int side1, int side2) {
             return upright ? srect16(int16_t(side1), int16_t(l - 1 - to), int16_t(side2), int16_t(l - 1 - from)) : srect16(int16_t(from), int16_t(side1), int16_t(to), int16_t(side2));
         };
-        gfx::draw_cache& cache = context.scratch();
-        const color32 none(0, 0, 0, 0);
+        draw_cache& cache = context.scratch();
+        const uix_pixel none(0, 0, 0, 0);
         helpers::box(destination, part(body, l - 1, t / 4, t - 1 - t / 4), s.foreground, none, 0, line, cache, context.clip);
         helpers::box(destination, part(0, body - 1, 0, t - 1), none, s.foreground, line, t / 6, cache, context.clip);
         const int in = line * 2, room = body - in * 2, filled = (room * m_level + 50) / 100;
-        const color32 fill = m_level <= m_low && !m_charging ? m_low_color : s.accent;
+        const uix_pixel fill = m_level <= m_low && !m_charging ? m_low_color : s.accent;
         // (never nothing, unless it's empty)
         if (m_level > 0 && t > in * 2) helpers::box(destination, part(in, in + (filled < 1 ? 1 : filled) - 1, in, t - 1 - in), fill, none, 0, t / 12, cache, context.clip);
         if (m_charging) {
@@ -39,9 +39,9 @@ class battery : public control<SurfaceType> {
             const float w = float(upright ? t : body), h = float(upright ? body : t), x0 = 0.f, y0 = upright ? float(tip) : 0.f, u = (w < h ? w : h);
             const float cx = x0 + (w - 1) / 2.f, cy = y0 + (h - 1) / 2.f;
             static constexpr float shape[6][2] = {{.12f, -.36f}, {-.24f, .06f}, {-.03f, .06f}, {-.12f, .36f}, {.24f, -.07f}, {.03f, -.07f}};
-            gfx::pointr points[6];
-            for (int i = 0; i < 6; ++i) points[i] = gfx::pointr(cx + shape[i][0] * u, cy + shape[i][1] * u);
-            (void)gfx::draw::filled_polygon(destination, gfx::const_pathr(6, points), s.foreground, gfx::fill_rule::non_zero, cache, context.clip);
+            pointr points[6];
+            for (int i = 0; i < 6; ++i) points[i] = pointr(cx + shape[i][0] * u, cy + shape[i][1] * u);
+            (void)gfx::draw::filled_polygon(destination, const_pathr(6, points), s.foreground, fill_rule::non_zero, cache, context.clip);
         }
     }
 
@@ -80,10 +80,10 @@ class battery : public control<SurfaceType> {
     }
     /// @brief What it's filled with when it's low.
     /// @return the color
-    color32 low_color() const { return m_low_color; }
+    uix_pixel low_color() const { return m_low_color; }
     /// @brief Sets what it's filled with when it's low.
     /// @param value the color
-    void low_color(color32 value) {
+    void low_color(uix_pixel value) {
         m_low_color = value;
         this->invalidate();
     }

@@ -105,6 +105,23 @@ for (auto row : bmp.rows()) {              // or go through them
 
 On a bitmap you can write to, `[]` and the loops give you a *reference* to a pixel, so that you can assign through it. To keep a pixel or use its channels, copy it to its own type, `rgb_pixel<16> px = bmp[...]`, and not to `auto`.
 
+<a name="2.3.1"></a>
+
+### Going over things
+
+`pixels()` and `rows()` return *ranges*, and GFX's other views of several things (`array_view`, [paths](positioning.md#3.3), `palette_entries()`) work the same way. They have what you'd expect from the standard library: `begin()`, `end()`, `cbegin()`, `cend()`, `size()`, `empty()`, `front()`, `back()` and `[]`, and types such as `value_type` and `iterator`. They don't need the standard library, but if `<iterator>` is there, its algorithms take them:
+
+```cpp
+static static_bitmap<gsc_pixel<8>, 32, 32> bmp;
+const auto all = bmp.cpixels();            // read-only
+const auto bright = std::count_if(all.begin(), all.end(), [](gsc_pixel<8> p) { return p.channel<0>() > 127; });
+if (all.front() == all.back()) bmp.clear();
+```
+
+To write an iterator of your own, derive from `random_access_iterator_base`, or from `forward_iterator_base` for something that can only be gone over in order, such as a linked list. You write three small members, and it supplies the operators. `range` makes something to loop over out of two iterators.
+
+### Memory
+
 To get at the memory, `buffer()` and `cbuffer()` give all of it in bytes:
 ```cpp
 const gfx_cbuffer all = dst.cbuffer();

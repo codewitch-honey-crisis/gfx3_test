@@ -54,7 +54,7 @@ template <typename Target, bool Mem>
 struct row_reader;
 template <typename Target>
 struct row_reader<Target, true> {
-    using P = typename Target::pixel_type;
+    using pixel_type = typename Target::pixel_type;
     const Target& t;
     const uint8_t* row;
     explicit row_reader(const Target& target) : t(target), row(nullptr) {}
@@ -63,17 +63,17 @@ struct row_reader<Target, true> {
         row = s.cdata;
         return row != nullptr;
     }
-    GFX_FORCE_INLINE P get(int, int, int i) const { return pixel_store<P>::load(row + size_t(i) * P::packed_size); }
+    GFX_FORCE_INLINE pixel_type get(int, int, int i) const { return pixel_store<pixel_type>::load(row + size_t(i) * pixel_type::packed_size); }
 };
 template <typename Target>
 struct row_reader<Target, false> {
-    using P = typename Target::pixel_type;
+    using pixel_type = typename Target::pixel_type;
     const Target& t;
     const uint8_t* row;
     explicit row_reader(const Target& target) : t(target), row(nullptr) {}
     bool begin(int, int) { return true; }
-    GFX_FORCE_INLINE P get(int x, int y, int) const {
-        P px;
+    GFX_FORCE_INLINE pixel_type get(int x, int y, int) const {
+        pixel_type px;
         (void)t.point(point16(uint16_t(x), uint16_t(y)), &px);  // in bounds: can't fail
         return px;
     }
@@ -83,8 +83,8 @@ struct row_reader<Target, false> {
 // left to right (different types never overlap, so never backward).
 template <typename Target>
 struct progmem_row_reader {
-    using P = typename Target::pixel_type;
-    static constexpr size_t window = 64 / P::packed_size * P::packed_size;
+    using pixel_type = typename Target::pixel_type;
+    static constexpr size_t window = 64 / pixel_type::packed_size * pixel_type::packed_size;
     const Target& t;
     progmem_address row;
     size_t length;
@@ -95,26 +95,26 @@ struct progmem_row_reader {
     bool begin(int x, int y) {
         const auto s = t.pspan(point16(uint16_t(x), uint16_t(y)));
         row = s.pdata;
-        length = size_t(s.length) * P::packed_size;
+        length = size_t(s.length) * pixel_type::packed_size;
         start = 0;
         filled = 0;
         return row != nullptr;
     }
-    GFX_FORCE_INLINE P get(int, int, int i) {
-        const size_t off = size_t(i) * P::packed_size;
-        if (off < start || off + P::packed_size > start + filled) {
+    GFX_FORCE_INLINE pixel_type get(int, int, int i) {
+        const size_t off = size_t(i) * pixel_type::packed_size;
+        if (off < start || off + pixel_type::packed_size > start + filled) {
             start = off;
             filled = (length - off) < window ? (length - off) : window;
             progmem_copy(buf, row + off, filled);
         }
-        return pixel_store<P>::load(buf + (off - start));
+        return pixel_store<pixel_type>::load(buf + (off - start));
     }
 };
 template <typename Target, bool Mem>
 struct row_writer;
 template <typename Target>
 struct row_writer<Target, true> {
-    using P = typename Target::pixel_type;
+    using pixel_type = typename Target::pixel_type;
     Target& t;
     uint8_t* row;
     bool begin(int x, int y) {
@@ -122,20 +122,20 @@ struct row_writer<Target, true> {
         row = s.data;
         return row != nullptr;
     }
-    GFX_FORCE_INLINE P get(int, int, int i) const { return pixel_store<P>::load(row + size_t(i) * P::packed_size); }
-    GFX_FORCE_INLINE gfx_result put(int, int, int i, P px) {
-        pixel_store<P>::store(row + size_t(i) * P::packed_size, px);
+    GFX_FORCE_INLINE pixel_type get(int, int, int i) const { return pixel_store<pixel_type>::load(row + size_t(i) * pixel_type::packed_size); }
+    GFX_FORCE_INLINE gfx_result put(int, int, int i, pixel_type px) {
+        pixel_store<pixel_type>::store(row + size_t(i) * pixel_type::packed_size, px);
         return gfx_result::success;
     }
 };
 template <typename Target>
 struct row_writer<Target, false> {
-    using P = typename Target::pixel_type;
+    using pixel_type = typename Target::pixel_type;
     Target& t;
     uint8_t* row;
     bool begin(int, int) { return true; }
-    GFX_FORCE_INLINE P get(int x, int y, int) const {
-        P px;
+    GFX_FORCE_INLINE pixel_type get(int x, int y, int) const {
+        pixel_type px;
         if constexpr (is_draw_source_v<Target>) {
             (void)t.point(point16(uint16_t(x), uint16_t(y)), &px);  // in bounds: can't fail
         } else {
@@ -144,7 +144,7 @@ struct row_writer<Target, false> {
         }
         return px;
     }
-    GFX_FORCE_INLINE gfx_result put(int x, int y, int, P px) { return t.point(point16(uint16_t(x), uint16_t(y)), px); }
+    GFX_FORCE_INLINE gfx_result put(int x, int y, int, pixel_type px) { return t.point(point16(uint16_t(x), uint16_t(y)), px); }
 };
 
 // blends fg (opaque, in the destination's type) over bg by a (1..254), for

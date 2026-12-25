@@ -101,7 +101,7 @@ void inflate_reader::end() {
     m_tables = nullptr;
     m_step = step::done;
 }
-gfx_result inflate_reader::begin(source more, void* state, allocator& alloc, uint32_t max_output, bool zlib) {
+gfx_result inflate_reader::begin(source_type more, void* state, allocator& alloc, uint32_t max_output, bool zlib) {
     end();
     m_alloc = &alloc;
     m_bits = bit_reader{more, state, nullptr, 0, 0, 0, 0};

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Lists what's public in gfx and has no doc comment, or one that's missing a parameter, a
+"""Lists what's public in gfx (or in uix) and has no doc comment, or one that's missing a parameter, a
 return value or an enum's value, or that names a parameter there isn't. It needs doxygen.
 
-    python3 tests/doc_lint.py
+    python3 tests/doc_lint.py [gfx or uix]
 
 It gives 1 if there's anything to list. Whatever is in helpers, between @cond and @endcond, or
 private is left out, as are destructors and default constructors that are only protected."""
 import glob, os, re, subprocess, sys, tempfile
 import xml.etree.ElementTree as ET
 
-root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'gfx', 'src')
+root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', sys.argv[1] if len(sys.argv) > 1 else 'gfx', 'src')
 settings = f'''INPUT="{root}"
 FILE_PATTERNS=*.hpp
 GENERATE_HTML=NO

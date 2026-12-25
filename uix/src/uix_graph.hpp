@@ -9,23 +9,42 @@ namespace uix {
 class graph_line final {
     template <typename SurfaceType>
     friend class graph;
+    friend class graph_line_iterator;
     graph_line* m_next;
-    gfx::allocator* m_alloc;  // null for the caller's buffer
+    allocator* m_alloc;  // null for the caller's buffer
     int16_t* m_samples;
     uint16_t m_capacity, m_size, m_first;
-    color32 m_color;
+    uix_pixel m_color;
+    struct sample_at final {
+        const graph_line* line;
+        int16_t operator()(size_t index) const { return (*line)[index]; }
+    };
 
    public:
+    /// @brief The element type: a sample.
+    using value_type = int16_t;
+    /// @brief The type of sizes and indexes.
+    using size_type = size_t;
+    /// @brief Signed distance between iterators.
+    using difference_type = gfx::index_diff_t;
+    /// @brief What a sample is returned as: a value.
+    using reference = int16_t;
+    /// @brief The same.
+    using const_reference = int16_t;
+    /// @brief The iterator type. It's read-only, and random access.
+    using iterator = gfx::index_iterator<sample_at>;
+    /// @brief The same.
+    using const_iterator = iterator;
     /// @brief A line over your own memory.
     /// @param samples the memory
     /// @param capacity how many samples it's for: what fills the graph's width
     /// @param color the line's color
-    graph_line(int16_t* samples, uint16_t capacity, color32 color) : m_next(nullptr), m_alloc(nullptr), m_samples(samples), m_capacity(capacity), m_size(0), m_first(0), m_color(color) {}
+    graph_line(int16_t* samples, uint16_t capacity, uix_pixel color) : m_next(nullptr), m_alloc(nullptr), m_samples(samples), m_capacity(capacity), m_size(0), m_first(0), m_color(color) {}
     /// @brief A line with memory from an allocator: 2 bytes a sample.
     /// @param capacity how many samples it's for: what fills the graph's width
     /// @param color the line's color
     /// @param alloc the allocator (it must outlive the line). If it hasn't the memory, capacity() is 0
-    graph_line(uint16_t capacity, color32 color, gfx::allocator& alloc = gfx::default_allocator())
+    graph_line(uint16_t capacity, uix_pixel color, allocator& alloc = gfx::default_allocator())
         : m_next(nullptr), m_alloc(&alloc), m_samples((int16_t*)alloc.allocate(alloc.state, capacity * sizeof(int16_t), alignof(int16_t))), m_capacity(m_samples != nullptr ? capacity : uint16_t(0)), m_size(0), m_first(0), m_color(color) {}
     /// @brief Not copyable.
     graph_line(const graph_line&) = delete;
@@ -42,6 +61,9 @@ class graph_line final {
     /// @brief The samples in it.
     /// @return the number of samples
     size_t size() const { return m_size; }
+    /// @brief Whether there are none.
+    /// @return true if there are none
+    bool empty() const { return m_size == 0; }
     /// @brief Whether adding one loses the oldest.
     /// @return true if it does
     bool full() const { return m_size == m_capacity; }
@@ -52,12 +74,30 @@ class graph_line final {
         index += m_first;
         return m_samples[index >= m_capacity ? index - m_capacity : index];
     }
+    /// @brief The oldest sample. There has to be one.
+    /// @return the sample
+    int16_t front() const { return (*this)[0]; }
+    /// @brief The newest sample. There has to be one.
+    /// @return the sample
+    int16_t back() const { return (*this)[size_t(m_size) - 1]; }
+    /// @brief The oldest sample.
+    /// @return an iterator at it
+    iterator begin() const { return iterator(sample_at{this}, 0); }
+    /// @brief Past the newest sample.
+    /// @return an iterator past it
+    iterator end() const { return iterator(sample_at{this}, m_size); }
+    /// @brief The oldest sample.
+    /// @return an iterator at it
+    iterator cbegin() const { return begin(); }
+    /// @brief Past the newest sample.
+    /// @return an iterator past it
+    iterator cend() const { return end(); }
     /// @brief The line's color.
     /// @return the color
-    color32 color() const { return m_color; }
-    /// @brief Adds a sample, if it isn't in a graph. For one that is, use graph::add().
+    uix_pixel color() const { return m_color; }
+    /// @brief Adds a sample, in place of the oldest if it's full(). For a line that's in a graph, use graph::add().
     /// @param value the sample
-    void add(int16_t value) {
+    void push_back(int16_t value) {
         if (m_capacity == 0) return;
         if (m_size < m_capacity) {
             m_samples[m_size++] = value;
@@ -70,13 +110,31 @@ class graph_line final {
     void clear() { m_size = m_first = 0; }
 };
 
+/// @brief Goes over a graph's lines, from the one at the back to the one in front. It only goes forward.
+class graph_line_iterator final : public gfx::forward_iterator_base<graph_line_iterator, graph_line> {
+    using base_type = gfx::forward_iterator_base<graph_line_iterator, graph_line>;
+    friend base_type;
+    graph_line* m_at;
+
+    graph_line& deref() const { return *m_at; }
+    void increment() { m_at = m_at->m_next; }
+    bool equals(const graph_line_iterator& rhs) const { return m_at == rhs.m_at; }
+
+   public:
+    /// @brief One that's at the end of any graph's lines.
+    graph_line_iterator() : m_at(nullptr) {}
+    /// @brief One that's at a line.
+    /// @param at the line, or null for the end
+    explicit graph_line_iterator(graph_line* at) : m_at(at) {}
+};
+
 /// @brief Lines that scroll to the left as samples are added, over a grid.
 ///
 /// Give it a cache_allocator(), and what's drawn is kept, so that each sample only draws the end of the lines: that's
 /// many times faster. It takes the control's width times its height, in the display's pixels. It's at its best at
 /// a width() where samples are a whole number of pixels apart. At others all of it's drawn for each one.
 ///
-///     static uix::graph_line cpu(101, uix::color32(0, 200, 83, 255)), gpu(101, uix::color32(255, 160, 0, 255));
+///     static uix::graph_line cpu(101, uix::uix_pixel(0, 200, 83, 255)), gpu(101, uix::uix_pixel(255, 160, 0, 255));
 ///     static uix::graph<surface_type> usage;
 ///     usage.lines({&cpu, &gpu});
 ///     usage.range(0, 100);
@@ -87,11 +145,11 @@ class graph_line final {
 template <typename SurfaceType>
 class graph : public control<SurfaceType> {
     using pixel_type = typename SurfaceType::pixel_type;
-    using bitmap_type = gfx::bitmap<pixel_type>;
+    using bitmap_type = bitmap<pixel_type>;
     static constexpr int k_stack = 128;  // points that are worked out on the stack
 
     graph_line* m_first;
-    gfx::allocator* m_alloc;
+    allocator* m_alloc;
     void* m_memory;
     size_t m_memory_size;
     bitmap_type m_ring;
@@ -99,7 +157,7 @@ class graph : public control<SurfaceType> {
     int m_new;   // samples that aren't in it yet
     bool m_stale, m_failed, m_colored;
     pixel_type m_ring_background;
-    color32 m_background, m_grid;
+    uix_pixel m_background, m_grid;
     int16_t m_minimum, m_maximum;
     uint8_t m_columns, m_rows, m_line_width;
 
@@ -144,7 +202,7 @@ class graph : public control<SurfaceType> {
     }
     // the lines from a sample on, moved dx to the right, where they're in clip
     template <typename Destination>
-    void draw_lines(Destination& to, int from, int dx, const srect16& clip, gfx::draw_cache& cache) const {
+    void draw_lines(Destination& to, int from, int dx, const srect16& clip, draw_cache& cache) const {
         const int aw = width() - 2, ah = height() - 2, span = int(m_maximum) - m_minimum;
         for (const graph_line* l = m_first; l != nullptr; l = l->m_next) {
             const int n = int(l->m_size), all = int(l->m_capacity);
@@ -165,14 +223,14 @@ class graph : public control<SurfaceType> {
                     else if (count == k_stack) break;
                     points[count++] = p;
                 }
-                if (count >= 2) (void)gfx::draw::polyline(to, gfx::const_spath16(size_t(count), points), l->m_color, thickness(), gfx::line_cap::butt, gfx::line_join::bevel, 4, cache, clip);
+                if (count >= 2) (void)gfx::draw::polyline(to, const_spath16(size_t(count), points), l->m_color, thickness(), line_cap::butt, line_join::bevel, 4, cache, clip);
                 start = i < n ? i - 1 : n;
             }
         }
     }
-    void clear_ring(int x1, int x2, pixel_type px) { (void)m_ring.fill(gfx::rect16(uint16_t(x1), 0, uint16_t(x2), uint16_t(height() - 1)), px); }
+    void clear_ring(int x1, int x2, pixel_type px) { (void)m_ring.fill(rect16(uint16_t(x1), 0, uint16_t(x2), uint16_t(height() - 1)), px); }
     // draws what isn't in the ring yet
-    void update_ring(pixel_type back, gfx::draw_cache& cache) {
+    void update_ring(pixel_type back, draw_cache& cache) {
         if (!(back == m_ring_background)) m_stale = true;
         if (!m_stale && m_new == 0) return;
         const int w = width(), h = height(), aw = w - 2, by = step(), pad = thickness() / 2 + 1, strip = m_new * by + pad;
@@ -214,7 +272,7 @@ class graph : public control<SurfaceType> {
         if (!run.intersects(clip)) return;
         const srect16 r = run.crop(clip);
         for (int y = r.y1; y <= r.y2; ++y) {
-            const gfx::point16 at(uint16_t(r.x1), uint16_t(y));
+            const point16 at(uint16_t(r.x1), uint16_t(y));
             if constexpr (pixel_type::bit_depth == 16) {
                 gfx::gfx_span s = to.span(at);
                 if (s.data != nullptr && (uintptr_t(s.data) & 1u) == 0) {
@@ -225,7 +283,7 @@ class graph : public control<SurfaceType> {
                 }
             }
             for (int x = r.x1; x <= r.x2; ++x) {
-                const gfx::point16 p{uint16_t(x), uint16_t(y)};
+                const point16 p{uint16_t(x), uint16_t(y)};
                 if (to.point(p) == back) (void)to.point(p, color);
             }
         }
@@ -240,8 +298,8 @@ class graph : public control<SurfaceType> {
         if (reserve()) {
             update_ring(back, context.scratch());
             const int first = w - m_turn;
-            (void)gfx::draw::copy(to, spoint16(0, 0), m_ring, gfx::rect16(uint16_t(m_turn), 0, uint16_t(w - 1), uint16_t(h - 1)), gfx::copy_mode::blend, clip);
-            if (m_turn > 0) (void)gfx::draw::copy(to, spoint16(int16_t(first), 0), m_ring, gfx::rect16(0, 0, uint16_t(m_turn - 1), uint16_t(h - 1)), gfx::copy_mode::blend, clip);
+            (void)gfx::draw::copy(to, spoint16(0, 0), m_ring, rect16(uint16_t(m_turn), 0, uint16_t(w - 1), uint16_t(h - 1)), copy_mode::blend, clip);
+            if (m_turn > 0) (void)gfx::draw::copy(to, spoint16(int16_t(first), 0), m_ring, rect16(0, 0, uint16_t(m_turn - 1), uint16_t(h - 1)), copy_mode::blend, clip);
         } else {
             (void)gfx::draw::fast_filled_rectangle(to, clip, back);
             if (w < 3 || h < 3) return;
@@ -283,6 +341,9 @@ class graph : public control<SurfaceType> {
         }
         changed();
     }
+    /// @brief The lines in it, to go over: for (auto& l : usage.lines()) total += l.back();
+    /// @return the lines. The first is at the back
+    gfx::range<graph_line_iterator> lines() const { return gfx::range<graph_line_iterator>(graph_line_iterator(m_first), graph_line_iterator()); }
     /// @brief Adds a sample to each line.
     /// @param values the samples, in the lines' order
     template <size_t Count>
@@ -293,7 +354,7 @@ class graph : public control<SurfaceType> {
     void add(const int16_t* values, size_t count) {
         for (graph_line* l = m_first; l != nullptr; l = l->m_next) {
             if (!l->full()) m_stale = true;  // (it isn't scrolling yet)
-            l->add(count > 0 ? *values : int16_t(0));
+            l->push_back(count > 0 ? *values : int16_t(0));
             if (count > 0) ++values, --count;
         }
         if (m_new < 32767) ++m_new;
@@ -307,7 +368,7 @@ class graph : public control<SurfaceType> {
     /// @brief Changes a line's color.
     /// @param line the line, which has to be one of this graph's
     /// @param value the color
-    void line_color(graph_line& line, color32 value) {
+    void line_color(graph_line& line, uix_pixel value) {
         if (value == line.m_color) return;
         line.m_color = value;
         changed();
@@ -337,19 +398,19 @@ class graph : public control<SurfaceType> {
     }
     /// @brief The grid's color.
     /// @return the color
-    color32 grid_color() const { return helpers::alpha_of(m_grid) != 0 ? m_grid : this->style().border; }
+    uix_pixel grid_color() const { return helpers::alpha_of(m_grid) != 0 ? m_grid : this->style().border; }
     /// @brief Sets the grid's color. Until then it's the theme's border.
     /// @param value the color
-    void grid_color(color32 value) {
+    void grid_color(uix_pixel value) {
         m_grid = value;
         this->invalidate();
     }
     /// @brief The color behind it.
     /// @return the color
-    color32 background_color() const { return m_colored ? m_background : this->style().background; }
+    uix_pixel background_color() const { return m_colored ? m_background : this->style().background; }
     /// @brief Sets the color behind it. Until then it's the theme's background.
     /// @param value the color. It can't be seen through
-    void background_color(color32 value) {
+    void background_color(uix_pixel value) {
         m_background = value;
         m_colored = true;
         this->invalidate();
@@ -365,7 +426,7 @@ class graph : public control<SurfaceType> {
     }
     /// @brief Sets where what's drawn is kept. PSRAM is a good place for it.
     /// @param value the allocator (it must outlive the control), or null to keep nothing
-    void cache_allocator(gfx::allocator* value) {
+    void cache_allocator(allocator* value) {
         release();
         m_alloc = value;
         this->invalidate();

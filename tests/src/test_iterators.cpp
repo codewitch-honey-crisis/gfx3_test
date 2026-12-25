@@ -142,6 +142,78 @@ TEST(iter_palette_entries) {
     CHECK(e[15] == rgb_pixel<24>(0xFF, 0xFF, 0xFF));
 }
 
+TEST(iter_containers) {
+    // the members that a standard container has
+    int a[5] = {1, 2, 3, 4, 5};
+    const array_view<int> v(a);
+    CHECK_EQ(v.front(), 1);
+    CHECK_EQ(v.back(), 5);
+    CHECK(v.cbegin() == a && v.cend() == a + 5);
+    array_view<int>::value_type total = 0;
+    for (array_view<int>::const_iterator i = v.cbegin(); i != v.cend(); ++i) total += *i;
+    CHECK_EQ(total, 15);
+
+    static_bitmap<gsc_pixel<8>, 3, 2> b;
+    uint8_t k = 0;
+    for (auto px : b.pixels()) px = gsc_pixel<8>(k++);
+    CHECK_EQ(b.cpixels().front().channel<0>(), 0);
+    CHECK_EQ(b.cpixels().back().channel<0>(), 5);
+    CHECK_EQ(b.pixels().cbegin()[2].channel<0>(), 2);
+    CHECK_EQ(b.rows().front().size(), 3u);
+    CHECK_EQ(b.rows().back()[0].operator gsc_pixel<8>().channel<0>(), 3);
+
+    // -> where dereferencing gives a value, as well as where it's a pointer
+    CHECK_EQ(b.cpixels().begin()->channel<0>(), 0);
+    CHECK_EQ((b.crows().begin() + 1)->front().channel<0>(), 3);
+    decltype(b.cpixels().begin()) nowhere;
+    nowhere = b.cpixels().begin() + 4;
+    CHECK_EQ(nowhere->channel<0>(), 4);
+
+    // a path as the anti-aliased draws take it, over any points
+    const spoint16 pts[3] = {{1, 2}, {5, -1}, {3, 7}};
+    const coord_path p(pts);
+    CHECK(!p.empty() && coord_path().empty());
+    int32_t xs = 0;
+    for (const coord_point& at : p) xs += at.x.raw;
+    CHECK_EQ(xs, 9 * 256);
+    CHECK_EQ(p.begin()->y.raw, 2 * 256);
+    CHECK_EQ(p.back().y.raw, 7 * 256);
+    CHECK_EQ(p.end() - p.begin(), 3);
+}
+
+namespace {
+struct link {
+    int value;
+    link* next;
+};
+class link_iterator final : public forward_iterator_base<link_iterator, link> {
+    link* m_at;
+
+   public:
+    link_iterator() : m_at(nullptr) {}
+    explicit link_iterator(link* at) : m_at(at) {}
+    link& deref() const { return *m_at; }
+    void increment() { m_at = m_at->next; }
+    bool equals(const link_iterator& rhs) const { return m_at == rhs.m_at; }
+};
+}  // namespace
+
+TEST(iter_forward) {
+    link c{3, nullptr}, b{2, &c}, a{1, &b};
+    const range<link_iterator> r{link_iterator(&a), link_iterator()};
+    CHECK_EQ(r.size(), 3u);  // (it counts them)
+    CHECK(!r.empty());
+    CHECK_EQ(r.front().value, 1);
+    int sum = 0;
+    for (link& l : r) sum += l.value;
+    CHECK_EQ(sum, 6);
+    link_iterator i = r.begin();
+    CHECK_EQ(i++->value, 1);
+    CHECK_EQ((*i).value, 2);
+    CHECK_EQ((++i)->value, 3);
+    CHECK(++i == r.end() && i != r.begin());
+}
+
 #ifdef GFX_STL_ITERATORS
 TEST(iter_stl_interop) {
     // sort a bitmap's pixels in place through proxies
@@ -169,5 +241,9 @@ TEST(iter_stl_interop) {
     spoint16 pts[3] = {{1, 2}, {5, -1}, {3, 7}};
     spath16 p(pts);
     CHECK_EQ(std::max_element(p.begin(), p.end(), [](spoint16 a, spoint16 c) { return a.y < c.y; })->y, 7);
+    // a forward iterator
+    link c{3, nullptr}, d{2, &c}, e{1, &d};
+    CHECK(std::find_if(link_iterator(&e), link_iterator(), [](const link& l) { return l.value == 2; }) == link_iterator(&d));
+    CHECK_EQ(std::distance(link_iterator(&e), link_iterator()), 3);
 }
 #endif

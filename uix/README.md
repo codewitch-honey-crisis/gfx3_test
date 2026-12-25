@@ -2,6 +2,8 @@
 
 A user interface library for embedded and IoT devices, drawn with [gfx](https://github.com/codewitch-honey-crisis/gfx) 3.
 
+**[Read the documentation](docs/index.md).**
+
 **This is uix 2, and it's only just been started.** So far there's the display (its buffers, the areas to draw and the flushes, in partial and direct modes), a suite of controls, themes, events and touch. Animation, other gestures, keyboards and layouts are still to come. `../espmon` is Espmon's app on it, `../espmon_panels` has that on real panels, and what the rest will be is in [the plan](../uix%202.0%20plan.md).
 
 ```cpp
@@ -87,6 +89,8 @@ Until gfx 3.0.0 is published, the package managers can't find it, so point your 
 - **Arduino:** copy both into the sketchbook's `libraries` folder.
 
 ## Tests
+
+`tests/docs/check_docs.py` compiles the examples in the docs, and checks their links. It takes a build folder of the tests.
 
 ```
 cmake -S tests -B tests/build && cmake --build tests/build && ctest --test-dir tests/build --output-on-failure

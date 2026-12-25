@@ -47,7 +47,7 @@ class surface final {
     srect16 m_rect;
     srect16 m_clip;  // in the target's coordinates (all there are: no clip)
     static constexpr srect16 no_limit() { return srect16(-32768, -32768, 32767, 32767); }
-    using mutable_target = helpers::remove_const_t<Target>;
+    using mutable_target_type = helpers::remove_const_t<Target>;
 
     // maps a surface location to the target, or false if it lands outside either or the clip
     bool to_target(point16 location, point16* out_point) const {
@@ -250,7 +250,7 @@ class surface final {
     /// when the target has none. Only when the target has cspan().
     /// @param location the location
     /// @return the result
-    template <typename T = mutable_target, typename = helpers::enable_if_t<has_cspan_v<T>>>
+    template <typename T = mutable_target_type, typename = helpers::enable_if_t<has_cspan_v<T>>>
     gfx_cspan cspan(point16 location) const {
         point16 tp;
         if (!to_target(location, &tp)) return gfx_cspan{nullptr, 0};

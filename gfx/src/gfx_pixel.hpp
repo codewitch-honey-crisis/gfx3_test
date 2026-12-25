@@ -184,7 +184,7 @@ struct pixel_channel final {
     /// @brief The pixel type this channel belongs to.
     using pixel_type = PixelType;
     /// @brief The channel's traits.
-    using traits = ChannelTraits;
+    using traits_type = ChannelTraits;
     /// @brief The channel's name type.
     using name_type = typename ChannelTraits::name_type;
     /// @brief The channel's integer type.
@@ -400,7 +400,7 @@ struct pixel {
     struct make_list : make_list<N - 1, N - 1, Is...> {};
     template <size_t... Is>
     struct make_list<0, Is...> { using type = index_list<Is...>; };
-    using all_indices = typename make_list<channels>::type;
+    using all_indices_type = typename make_list<channels>::type;
 
    public:
     /// @brief The channel at Index (0 is the first declared).
@@ -544,7 +544,7 @@ struct pixel {
     template <size_t Index>
     constexpr pixel& channel_in_place(typename channel_by_index<Index>::int_type v) {
         using ch = channel_by_index<Index>;
-        value = to_memory(put_clamped<typename ch::traits>(logical_value(), ch::shift, v));
+        value = to_memory(put_clamped<typename ch::traits_type>(logical_value(), ch::shift, v));
         return *this;
     }
     /// @brief Returns a copy with channel Index set, clamped to its range.
@@ -596,7 +596,7 @@ struct pixel {
     template <size_t Index>
     constexpr pixel& channelr_in_place(typename channel_by_index<Index>::real_type v) {
         using ch = channel_by_index<Index>;
-        return channel_in_place<Index>(typename ch::int_type(real_to_int<typename ch::traits>(v)));
+        return channel_in_place<Index>(typename ch::int_type(real_to_int<typename ch::traits_type>(v)));
     }
     /// @brief Returns a copy with channel Index set from a real value.
     /// @param v the value
@@ -860,7 +860,7 @@ struct pixel {
     /// @param fn the function called for each element
     template <typename Fn>
     static constexpr void for_each_channel(Fn&& fn) {
-        for_each_impl(fn, all_indices{});
+        for_each_impl(fn, all_indices_type{});
     }
 
    private:

@@ -116,12 +116,12 @@ struct const_palette final {
     static constexpr size_t size = size_t(PixelType::template channel_by_name<channel_name::index>::max) + 1;
 
    private:
-    using pointer = typename helpers::memory_pointer<Space, mapped_pixel_type>::type;
-    pointer m_colors;
+    using pointer_type = typename helpers::memory_pointer<Space, mapped_pixel_type>::type;
+    pointer_type m_colors;
     template <memory_space S = Space>
-    static constexpr helpers::enable_if_t<S == memory_space::ram, pointer> from_pointer(const mapped_pixel_type* p) { return p; }
+    static constexpr helpers::enable_if_t<S == memory_space::ram, pointer_type> from_pointer(const mapped_pixel_type* p) { return p; }
     template <memory_space S = Space>
-    static helpers::enable_if_t<S != memory_space::ram, pointer> from_pointer(const mapped_pixel_type* p) { return progmem_address(p); }
+    static helpers::enable_if_t<S != memory_space::ram, pointer_type> from_pointer(const mapped_pixel_type* p) { return progmem_address(p); }
 
    public:
     /// @brief Constructs a palette over colors, which must hold at least size

@@ -1,0 +1,18 @@
+- enum struct orientation renamed uix_orientation. (what about top to bottom text for example?) - mayne we also have a text_orientation enum struct 
+- if it's possible to make milliseconds() work on windows and POSIX as well that would be great, as this lib is often built for PC for various reasons
+- i feel like theme should include optional shadowing
+- do events and input types support keyboard and joypads? they should
+- there should probably be a way to focus() a control
+- the example app at the beginning of the docs does not show flush_complete() (or whatever it is now in 2)
+- is there a way for a display to swap out entire screens? there should be like you could in 1 - moving from one screen to another during the app lifetime i mean
+- requires one single thread? how about one thread per display? does that work
+- why does UIX need gfx's floating point? it shouldn't.
+- if a label or icon has no text, but an icon, the icon goes in the center
+- what's the background panel? is it panel? what is the direct surface for display basically? in uix 1 the backcolor was the native color type of surface they were templatized for. part of the reason for that is an opacity channel would only make sense there if you were writing to like a PNG, or rather the equiv of. for a standard display, it has no alpha channel so what does red at 50% alpha even mean there?. this doesn't NECESSARILY mean a code change, i need to understand this first, and it probably needs a clarification in the docs, maybe under architecture
+- if a knob can be a guage it's going to need to not look like a knob anymore. it may be better to have a separate guage control that optionally uses a needle or an arc
+- can graphs have lines of different lengths? they should
+- for 8.6 Things That Move in the docs, that demands example code. it's hard to understand from just the explanation given
+- on the scroll panel, scroll_width() and scroll_height() should be scroll_dimensions()
+- in terms of accepting input, how does one "hover" (assuming the pointer is a mouse)
+- styles should be expanded, besides shadows they should have borders and such and textures and gradients maybe - in fact i'm wondering if colors shouldn't just be replaced with gfx paints everywhere. i'm a bit vexed by things like the knob on the slider, or on the switch. maybe it should have it's own style struct inherited from the parent
+- QR codes. I've always wanted to put a logo in the middle (bitmap, image?, or icon) but i don't know how it works when i've seen it done. If it purely relies on error correction and there's nothing special about it don't add the feature. otherwise, if the QR code must be modified in some way to accomodate it rather than just layering an icon_box over the QR, then add that feature.

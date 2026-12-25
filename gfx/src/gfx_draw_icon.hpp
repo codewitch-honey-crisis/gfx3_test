@@ -23,9 +23,9 @@ namespace helpers {
 // packed coverage, through cspan()
 template <typename Source>
 struct icon_packed {
-    using P = typename Source::pixel_type;
-    static constexpr unsigned bits = unsigned(P::bit_depth);
-    static constexpr bool value = has_cspan_v<Source> && P::channels == 1 && P::has_alpha && !P::is_indexed &&
+    using pixel_type = typename Source::pixel_type;
+    static constexpr unsigned bits = unsigned(pixel_type::bit_depth);
+    static constexpr bool value = has_cspan_v<Source> && pixel_type::channels == 1 && pixel_type::has_alpha && !pixel_type::is_indexed &&
                                   (bits == 1 || bits == 2 || bits == 4 || bits == 8);
 };
 template <typename Source>
@@ -211,8 +211,8 @@ struct icon_mask final {
 // untransformed (a stretch's snapped bounds) without moving either.
 template <typename Destination, typename Paint, typename Source, typename Transform>
 class icon_mask_renderer final {
-    using inner_t = span_renderer_t<Destination, Paint>;
-    inner_t m_inner;
+    using inner_type = span_renderer_t<Destination, Paint>;
+    inner_type m_inner;
     const Source& m_src;
     paint_mapper m_map;
     int32_t m_x0, m_y0, m_w, m_h;  // the source rectangle

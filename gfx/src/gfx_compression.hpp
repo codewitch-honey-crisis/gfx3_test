@@ -138,12 +138,12 @@ class byte_reader final {
 class inflate_reader final {
    public:
     // gives the next piece of input, and its size: 0 when there's no more
-    using source = size_t (*)(void* state, const uint8_t** out_data);
+    using source_type = size_t (*)(void* state, const uint8_t** out_data);
 
    private:
     struct tables;
     struct bit_reader final {
-        source more;
+        source_type more;
         void* state;
         const uint8_t* data;
         size_t left;
@@ -194,7 +194,7 @@ class inflate_reader final {
     inflate_reader& operator=(const inflate_reader&) = delete;
     ~inflate_reader() { end(); }
     // starts on a new input. max_output: the most that will be read (0: not known)
-    gfx_result begin(source more, void* state, allocator& alloc, uint32_t max_output = 0, bool zlib = true);
+    gfx_result begin(source_type more, void* state, allocator& alloc, uint32_t max_output = 0, bool zlib = true);
     // the next size bytes. invalid_format if the data ends first, or is damaged
     gfx_result read(uint8_t* out_coverage, size_t size);
     // true once every byte has been read

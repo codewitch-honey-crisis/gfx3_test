@@ -578,8 +578,8 @@ struct geometry_traits<float> {
 /// the view themselves.)
 template <typename Coord>
 class basic_geometry_view final {
-    using traits = helpers::geometry_traits<Coord>;
-    using store_type = typename traits::store_type;
+    using traits_type = helpers::geometry_traits<Coord>;
+    using store_type = typename traits_type::store_type;
     const store_type* m_data;
     size_t m_count;
     srect16 m_bounds;
@@ -589,7 +589,7 @@ class basic_geometry_view final {
     int32_t m_tolerance;  // 24.8
     uint32_t m_scale;     // 16.16, at least 1
 
-    static GFX_FORCE_INLINE int32_t r(store_type s) { return traits::raster(s); }
+    static GFX_FORCE_INLINE int32_t r(store_type s) { return traits_type::raster(s); }
     static int corner_steps(int32_t rx, int32_t ry, uint32_t scale) {
         const int32_t rr = (rx > ry ? rx : ry) >> helpers::raster_shift;
         return helpers::raster_quarter_steps(helpers::raster_scaled_radius(rr, scale));
@@ -943,17 +943,17 @@ class basic_geometry_view final {
 /// @tparam Coord a signed gfx::math::fixed type, or float
 template <typename Coord>
 class basic_geometry final {
-    using traits = helpers::geometry_traits<Coord>;
-    using work = typename traits::work_type;
+    using traits_type = helpers::geometry_traits<Coord>;
+    using work_type = typename traits_type::work_type;
 
    public:
     /// @brief The coordinate type: a gfx::math::fixed type, or float.
     using coord_type = Coord;
     /// @brief What each stored value is.
-    using store_type = typename traits::store_type;
+    using store_type = typename traits_type::store_type;
     /// @brief What coordinates are passed as: an integer, a float or any
     /// gfx::math::fixed converts to it.
-    using value_type = typename traits::value;
+    using value_type = typename traits_type::value;
     /// @brief A point, for the commands that take one instead of x and y. It converts from
     /// a point of any coordinate type.
     struct point_type final {
@@ -980,7 +980,7 @@ class basic_geometry final {
     size_t m_first_cap;
     store_type* m_data;
     size_t m_cap, m_count, m_max;  // in store_type values (m_max 0: no limit)
-    work m_cx, m_cy, m_sx, m_sy, m_kx, m_ky;  // current point, subpath start, last control
+    work_type m_cx, m_cy, m_sx, m_sy, m_kx, m_ky;  // current point, subpath start, last control
     uint8_t m_last;                           // the last command, for the smooth forms
     bool m_open;                              // a subpath is open
     size_t m_move_at;                         // where a trailing move starts, or npos
@@ -1003,7 +1003,7 @@ class basic_geometry final {
     bool owns() const { return m_data != nullptr && m_data != m_first; }
     void init_state() {
         m_count = 0;
-        m_cx = m_cy = m_sx = m_sy = m_kx = m_ky = work(0);
+        m_cx = m_cy = m_sx = m_sy = m_kx = m_ky = work_type(0);
         m_last = last_none;
         m_open = false;
         m_move_at = npos;
@@ -1045,21 +1045,21 @@ class basic_geometry final {
         if (y > m_y2) m_y2 = y;
     }
     // appends a value (already clamped); returns it as stored, worked back
-    work put(work w) {
-        const store_type s = traits::store(w);
+    work_type put(work_type w) {
+        const store_type s = traits_type::store(w);
         m_data[m_count++] = s;
-        if constexpr (helpers::is_same_v<work, int32_t>) {
-            return traits::raster(s);
+        if constexpr (helpers::is_same_v<work_type, int32_t>) {
+            return traits_type::raster(s);
         } else {
             return w;
         }
     }
     void put_tag(uint8_t tag) { m_data[m_count++] = store_type(tag); }
     // appends a point; returns it as stored
-    void put_point(work* x, work* y) {
-        *x = put(traits::clamp(*x));
-        *y = put(traits::clamp(*y));
-        grow_bounds(traits::to_raster(*x), traits::to_raster(*y));
+    void put_point(work_type* x, work_type* y) {
+        *x = put(traits_type::clamp(*x));
+        *y = put(traits_type::clamp(*y));
+        grow_bounds(traits_type::to_raster(*x), traits_type::to_raster(*y));
     }
     // starts a segment of n values: an implicit move to the current point
     // first when no subpath is open. Reserves everything up front.
@@ -1070,7 +1070,7 @@ class basic_geometry final {
             if (!reserve(4 + n)) return false;
             m_move_at = m_count;
             put_tag(helpers::geometry_move);
-            work x = m_cx, y = m_cy;
+            work_type x = m_cx, y = m_cy;
             put_point(&x, &y);
             m_sx = m_cx = x;
             m_sy = m_cy = y;
@@ -1079,14 +1079,14 @@ class basic_geometry final {
         m_move_at = npos;
         return true;
     }
-    work ax(const value_type& v, bool absolute) const { return absolute ? v.w : m_cx + v.w; }
-    work ay(const value_type& v, bool absolute) const { return absolute ? v.w : m_cy + v.w; }
+    work_type ax(const value_type& v, bool absolute) const { return absolute ? v.w : m_cx + v.w; }
+    work_type ay(const value_type& v, bool absolute) const { return absolute ? v.w : m_cy + v.w; }
     void end_shape() {
         m_open = false;
         m_move_at = npos;
         m_last = last_none;
     }
-    gfx_result line_abs(work x, work y) {
+    gfx_result line_abs(work_type x, work_type y) {
         if (!begin(2)) return gfx_result::out_of_memory;
         put_tag(helpers::geometry_line);
         put_point(&x, &y);
@@ -1095,7 +1095,7 @@ class basic_geometry final {
         m_last = last_none;
         return gfx_result::success;
     }
-    gfx_result quad_abs(work x1, work y1, work x, work y) {
+    gfx_result quad_abs(work_type x1, work_type y1, work_type x, work_type y) {
         if (!begin(4)) return gfx_result::out_of_memory;
         put_tag(helpers::geometry_quad);
         put_point(&x1, &y1);
@@ -1107,7 +1107,7 @@ class basic_geometry final {
         m_last = last_quad;
         return gfx_result::success;
     }
-    gfx_result cubic_abs(work x1, work y1, work x2, work y2, work x, work y) {
+    gfx_result cubic_abs(work_type x1, work_type y1, work_type x2, work_type y2, work_type x, work_type y) {
         if (!begin(6)) return gfx_result::out_of_memory;
         put_tag(helpers::geometry_cubic);
         put_point(&x1, &y1);
@@ -1213,7 +1213,7 @@ class basic_geometry final {
     /// @param pixels the tolerance, in pixels
     /// @return gfx_result::success, or an error
     gfx_result tolerance(value_type pixels) {
-        const int32_t t = traits::to_raster(pixels.w);
+        const int32_t t = traits_type::to_raster(pixels.w);
         if (t < 1) return gfx_result::invalid_argument;
         m_tolerance = t;
         return gfx_result::success;
@@ -1229,7 +1229,7 @@ class basic_geometry final {
     /// @param absolute true for absolute coordinates, false for coordinates relative to the current point
     /// @return gfx_result::success, or an error
     gfx_result move_to(value_type x, value_type y, bool absolute = true) {
-        work px = ax(x, absolute), py = ay(y, absolute);
+        work_type px = ax(x, absolute), py = ay(y, absolute);
         if (m_move_at != npos && m_move_at + 3 == m_count) {
             m_count = m_move_at;
         } else if (!reserve(3)) {
@@ -1289,7 +1289,7 @@ class basic_geometry final {
     /// @return gfx_result::success, or an error
     gfx_result smooth_quad_to(value_type x, value_type y, bool absolute = true) {
         const bool refl = m_last == last_quad;
-        return quad_abs(refl ? traits::twice(m_cx, m_kx) : m_cx, refl ? traits::twice(m_cy, m_ky) : m_cy, ax(x, absolute), ay(y, absolute));
+        return quad_abs(refl ? traits_type::twice(m_cx, m_kx) : m_cx, refl ? traits_type::twice(m_cy, m_ky) : m_cy, ax(x, absolute), ay(y, absolute));
     }
     /// @brief A cubic Bézier through controls (x1, y1) and (x2, y2) to (x, y) (SVG C/c).
     /// @param x1 the first x coordinate
@@ -1314,7 +1314,7 @@ class basic_geometry final {
     /// @return gfx_result::success, or an error
     gfx_result smooth_cubic_to(value_type x2, value_type y2, value_type x, value_type y, bool absolute = true) {
         const bool refl = m_last == last_cubic;
-        return cubic_abs(refl ? traits::twice(m_cx, m_kx) : m_cx, refl ? traits::twice(m_cy, m_ky) : m_cy, ax(x2, absolute), ay(y2, absolute), ax(x, absolute),
+        return cubic_abs(refl ? traits_type::twice(m_cx, m_kx) : m_cx, refl ? traits_type::twice(m_cy, m_ky) : m_cy, ax(x2, absolute), ay(y2, absolute), ax(x, absolute),
                          ay(y, absolute));
     }
     /// @brief quad_to() with points.
@@ -1360,14 +1360,14 @@ class basic_geometry final {
     /// @return gfx_result::success, or an error
     gfx_result arc_to(value_type rx, value_type ry, value_type x_axis_rotation, bool large_arc, bool sweep, value_type x, value_type y,
                       bool absolute = true) {
-        const work ex = traits::clamp(ax(x, absolute)), ey = traits::clamp(ay(y, absolute));
-        work out[48];
-        const int k = traits::arc(m_cx, m_cy, traits::clamp(rx.w), traits::clamp(ry.w), x_axis_rotation.w, large_arc, sweep, ex, ey, out);
+        const work_type ex = traits_type::clamp(ax(x, absolute)), ey = traits_type::clamp(ay(y, absolute));
+        work_type out[48];
+        const int k = traits_type::arc(m_cx, m_cy, traits_type::clamp(rx.w), traits_type::clamp(ry.w), x_axis_rotation.w, large_arc, sweep, ex, ey, out);
         if (k == 0) return gfx_result::success;
         if (k < 0) return line_abs(ex, ey);
         if (!begin(size_t(7 * k - 1))) return gfx_result::out_of_memory;
         for (int i = 0; i < k; ++i) {
-            const work* o = out + 6 * i;
+            const work_type* o = out + 6 * i;
             // begin() reserved for all of them; each cubic_abs reserves nothing new
             const gfx_result r = cubic_abs(o[0], o[1], o[2], o[3], o[4], o[5]);
             if (r != gfx_result::success) return r;
@@ -1418,15 +1418,15 @@ class basic_geometry final {
     gfx_result rectangle(value_type x, value_type y, value_type width, value_type height, value_type rx = 0, value_type ry = 0) {
         if (!(width.w > 0) || !(height.w > 0)) return gfx_result::success;
         if (!reserve(7)) return gfx_result::out_of_memory;
-        work x1 = x.w, y1 = y.w, x2 = traits::clamp(x.w + width.w), y2 = traits::clamp(y.w + height.w);
-        work wx = rx.w > 0 ? rx.w : work(0), wy = ry.w > 0 ? ry.w : work(0);
+        work_type x1 = x.w, y1 = y.w, x2 = traits_type::clamp(x.w + width.w), y2 = traits_type::clamp(y.w + height.w);
+        work_type wx = rx.w > 0 ? rx.w : work_type(0), wy = ry.w > 0 ? ry.w : work_type(0);
         put_tag(helpers::geometry_rrect);
         put_point(&x1, &y1);
         put_point(&x2, &y2);
-        const work hw = (x2 - x1) / 2, hh = (y2 - y1) / 2;
+        const work_type hw = (x2 - x1) / 2, hh = (y2 - y1) / 2;
         if (wx > hw) wx = hw;
         if (wy > hh) wy = hh;
-        if (!(wx > 0) || !(wy > 0)) wx = wy = work(0);
+        if (!(wx > 0) || !(wy > 0)) wx = wy = work_type(0);
         (void)put(wx);
         (void)put(wy);
         end_shape();
@@ -1442,12 +1442,12 @@ class basic_geometry final {
     gfx_result ellipse(value_type cx, value_type cy, value_type rx, value_type ry) {
         if (!(rx.w > 0) || !(ry.w > 0)) return gfx_result::success;
         if (!reserve(5)) return gfx_result::out_of_memory;
-        work x = cx.w, y = cy.w;
-        const work wx = traits::clamp(rx.w), wy = traits::clamp(ry.w);
+        work_type x = cx.w, y = cy.w;
+        const work_type wx = traits_type::clamp(rx.w), wy = traits_type::clamp(ry.w);
         put_tag(helpers::geometry_ellipse);
         put_point(&x, &y);
-        const int32_t rrx = traits::to_raster(put(wx)), rry = traits::to_raster(put(wy));
-        const int32_t px = traits::to_raster(x), py = traits::to_raster(y);
+        const int32_t rrx = traits_type::to_raster(put(wx)), rry = traits_type::to_raster(put(wy));
+        const int32_t px = traits_type::to_raster(x), py = traits_type::to_raster(y);
         grow_bounds(px - rrx, py - rry);
         grow_bounds(px + rrx, py + rry);
         end_shape();
@@ -1511,7 +1511,7 @@ class basic_geometry final {
 
     /// @brief The current point (as stored), in 24.8.
     /// @return the current point (as stored), in 24.8
-    spoint32 current_raw() const { return spoint32(traits::to_raster(m_cx), traits::to_raster(m_cy)); }
+    spoint32 current_raw() const { return spoint32(traits_type::to_raster(m_cx), traits_type::to_raster(m_cy)); }
     /// @brief The geometry as an edge source (see basic_geometry_view).
     /// @return the geometry as an edge source (see basic_geometry_view)
     view_type view() const {

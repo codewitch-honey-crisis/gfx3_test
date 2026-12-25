@@ -21,16 +21,16 @@ namespace helpers {
 // about a negated unsigned in the branch a conditional never takes.)
 template <typename T, bool Signed = (T(-1) < T(0))>
 struct pos_limits {
-    using U = bits::unsignedx<T>;
+    using unsigned_type = bits::unsignedx<T>;
     static constexpr bool is_signed = true;
-    static constexpr T max = T(U(U(~U(0)) >> 1));
+    static constexpr T max = T(unsigned_type(unsigned_type(~unsigned_type(0)) >> 1));
     static constexpr T min = T(-max - 1);
 };
 template <typename T>
 struct pos_limits<T, false> {
-    using U = bits::unsignedx<T>;
+    using unsigned_type = bits::unsignedx<T>;
     static constexpr bool is_signed = false;
-    static constexpr T max = T(U(~U(0)));
+    static constexpr T max = T(unsigned_type(~unsigned_type(0)));
     static constexpr T min = T(0);
 };
 #ifndef GFX_NO_FLOATING_POINT
@@ -630,7 +630,7 @@ using path_view_t = conditional_t<Space == memory_space::ram, array_view<PointT>
 /// Use pathx<T> for a mutable view and const_pathx<T> for a read-only one; a
 /// mutable path converts implicitly to a const one. progmem_pathx<T> is a
 /// read-only view of a PROGMEM array: its points are read with memcpy_P and
-/// returned by value, and it has no data()/begin()/end(). Where flash reads
+/// returned by value, by its iterators too, and it has no data(). Where flash reads
 /// like RAM (no GFX_HAS_PROGMEM), it is const_pathx<T>.
 /// @tparam PointT pointx<T>, or const pointx<T> for a read-only view
 /// @tparam Space where the points live
@@ -659,8 +659,9 @@ struct basic_path final : helpers::path_view_t<PointT, Space> {
     /// @brief True for a read-only view.
     static constexpr bool is_const_path = helpers::is_const_v<PointT>;
 
-    // size(), empty(), subview() and operator[] come from the view; in RAM,
-    // so do data(), begin() and end() (plain pointers)
+    // size(), empty(), subview(), operator[], front(), back(), begin() and end() come from
+    // the view, and in RAM data() does too. value_type is a coordinate here, and not the
+    // element: that's point_type
 
     /// @brief Constructs an empty path.
     constexpr basic_path() : view_type() {}
@@ -1002,13 +1003,17 @@ struct corner_radii final {
 /// It converts implicitly from any path and from an array of points. The
 /// points aren't copied, and must outlive it.
 class coord_path final {
-    using reader = coord_point (*)(progmem_address, size_t);
+    using reader_type = coord_point (*)(progmem_address, size_t);
     progmem_address m_points;
     size_t m_size;
     // reads one point. A pointer rather than a type parameter, so every path
     // type shares one copy of the draws' code (and only the types a program
     // uses link their conversions: no float code without float paths).
-    reader m_read;
+    reader_type m_read;
+    struct point_at final {
+        const coord_path* path;
+        coord_point operator()(size_t index) const { return (*path)[index]; }
+    };
 
     template <typename PointT, memory_space Space>
     static progmem_address address(const basic_path<PointT, Space>& path) {
@@ -1029,6 +1034,18 @@ class coord_path final {
     }
 
    public:
+    /// @brief The element type: a point.
+    using value_type = coord_point;
+    /// @brief The type of sizes and indexes.
+    using size_type = size_t;
+    /// @brief Signed distance between iterators.
+    using difference_type = index_diff_t;
+    /// @brief What a point is returned as: a value.
+    using reference = coord_point;
+    /// @brief The iterator type. The path must outlive its iterators.
+    using iterator = index_iterator<point_at>;
+    /// @brief The same: it's read-only.
+    using const_iterator = iterator;
     /// @brief An empty path.
     constexpr coord_path() : m_points(), m_size(0), m_read(nullptr) {}
     /// @brief A view of a path.
@@ -1046,6 +1063,27 @@ class coord_path final {
     /// @param index which point (below size())
     /// @return the point
     coord_point operator[](size_t index) const { return m_read(m_points, index); }
+    /// @brief True if there are no points.
+    /// @return true if there are no points
+    constexpr bool empty() const { return m_size == 0; }
+    /// @brief The first point. There has to be one.
+    /// @return the first point
+    coord_point front() const { return (*this)[0]; }
+    /// @brief The last point. There has to be one.
+    /// @return the last point
+    coord_point back() const { return (*this)[m_size - 1]; }
+    /// @brief The first point.
+    /// @return an iterator at the first point
+    iterator begin() const { return iterator(point_at{this}, 0); }
+    /// @brief One past the last point.
+    /// @return an iterator one past the last point
+    iterator end() const { return iterator(point_at{this}, m_size); }
+    /// @brief The first point.
+    /// @return an iterator at the first point
+    iterator cbegin() const { return begin(); }
+    /// @brief One past the last point.
+    /// @return an iterator one past the last point
+    iterator cend() const { return end(); }
     /// @brief The points' extent.
     /// @param out_bounds receives the smallest rectangle around the points
     /// @return false when there are none

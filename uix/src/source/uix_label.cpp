@@ -11,7 +11,7 @@ label_text::label_text()
       m_text_at(0, 0, -1, -1), m_icon_at(0, 0), m_margins() {}
 ssize16 label_text::measured() const {
     srect16 area;
-    if (!has_text() || m_text_at.x2 < m_text_at.x1 || m_text_at.y2 < m_text_at.y1 || m_layout.measure(m_info, m_text_at, &area) != gfx::gfx_result::success) return ssize16(0, 0);
+    if (!has_text() || m_text_at.x2 < m_text_at.x1 || m_text_at.y2 < m_text_at.y1 || m_layout.measure(m_info, m_text_at, &area) != uix_result::success) return ssize16(0, 0);
     return ssize16(int16_t(area.width()), int16_t(area.height()));
 }
 void label_text::fit(ssize16 dimensions) {
@@ -33,7 +33,7 @@ void label_text::fit(ssize16 dimensions) {
             // (here, once, rather than each time that a part of it's drawn)
             srect16 area;
             gfx::fixed24_8 fitted;
-            if (m_layout.measure(m_info, srect16(in.x1, in.y1, int16_t(in.x1 + rw - 1), int16_t(in.y1 + rh - 1)), &area, &fitted) == gfx::gfx_result::success) {
+            if (m_layout.measure(m_info, srect16(in.x1, in.y1, int16_t(in.x1 + rw - 1), int16_t(in.y1 + rh - 1)), &area, &fitted) == uix_result::success) {
                 if (m_size.raw == 0) m_info.font_size = fitted;
                 tw = area.width();
                 th = area.height();
@@ -66,7 +66,7 @@ bool label_text::wanted(ssize16* out_size) const {
         gfx::default_text_layout all(gfx::text_justify::top_left, gfx::text_wrap::none, m_layout.turned);
         all.cache = m_layout.cache;
         srect16 area;
-        if (all.measure(info, srect16(0, 0, 16383, 16383), &area) == gfx::gfx_result::success) {
+        if (all.measure(info, srect16(0, 0, 16383, 16383), &area) == uix_result::success) {
             w = area.width();
             h = area.height();
         }

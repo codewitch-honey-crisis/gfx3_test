@@ -1,0 +1,58 @@
+#### [← Back to index](index.md)
+
+<a name="7"></a>
+
+# 7. Scrolling
+
+<a name="7.1"></a>
+
+## 7.1 scroll_panel
+
+It's a panel, and it scrolls when what's in it is bigger than it is.
+
+```cpp
+scroller.bounds({0, 0, 319, 239});
+tall.bounds({0, 0, 319, 899});
+scroller.controls({&tall});
+scroller.margin(8);                                   // space after the last of what's in it
+```
+
+What's in it has coordinates that begin at its top left *when it isn't scrolled*, and **scrolling doesn't change anything's `bounds()`**. You never have to work out where something has got to.
+
+`scroll_ways(across, down)` keeps it to one way. It's both to begin with.
+
+<a name="7.2"></a>
+
+## 7.2 How it feels
+
+It follows the finger, goes on when it's let go of, slowing by a tenth every 33 milliseconds, and pulls past its ends and springs back. It goes by the clock, so it covers the same ground at 10 frames a second as at 60.
+
+- **A finger on a button in it presses that.** Once it's moved `UIX_SCROLL_DISTANCE` pixels (10) it's scrolling, and the button gets a `cancel`.
+- **A slider or a knob keeps the finger**, if it's going the slider's way.
+- **In a panel inside another,** the inner one scrolls if it has somewhere to go, and otherwise the outer one does.
+- **Touching it while it's going** stops it, and does nothing else.
+
+<a name="7.3"></a>
+
+## 7.3 From code
+
+`scroll_panel` and `list` both have these, from `scroll_area`:
+
+| | |
+| --- | --- |
+| `scroll_to(x, y, smooth)` | Goes there: gradually, unless `smooth` is false. |
+| `scroll_x()` `scroll_y()` | How far it's scrolled. It's less than 0, or too many, while it's pulled past an end. |
+| `scroll_width()` `scroll_height()` | The most that it can be. |
+| `scrolling()` | Whether it's being dragged, or is still going. |
+
+A list also has `show(row)`, which scrolls just far enough for a row to be seen.
+
+<a name="7.4"></a>
+
+## 7.4 What it costs
+
+Each step draws all of the panel again. Most of the time goes there, and to sending it: an SPI panel of 320x240 at 40 MHz takes 31 milliseconds to send, however fast it's drawn. So keep what scrolls simple, give pictures a `cache_allocator()`, and give things that are solid a solid background, as then what's behind them isn't drawn.
+
+[→ Writing a control](custom_controls.md)
+
+[← Events and touch](input.md)

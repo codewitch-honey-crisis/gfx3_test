@@ -1,0 +1,38 @@
+// What the examples in the docs take to be there: see "About these docs" in docs/index.md, and check_docs.py
+#include <algorithm>
+#include <stdint.h>
+#include <stdio.h>
+#include <gfx.hpp>
+#include <uix.hpp>
+
+bool read_touch(uint16_t* out_x, uint16_t* out_y);
+void start_transfer(const uix::rect16& bounds, void* data);
+void send_and_wait(const uix::rect16& bounds, void* data);
+bool transfer_is_done();
+void sleep_a_little();
+void save_settings();
+void connect();
+void report(int32_t average, int32_t last);
+void pinch(const uix::event& e);
+
+namespace given {
+using display_type = uix::display<gfx::rgb_pixel<16, gfx::endian::big>>;
+using surface_type = display_type::surface_type;
+extern display_type disp;
+extern uix::panel<surface_type> main_panel, settings_panel, header, tall;
+extern uix::scroll_panel<surface_type> scroller;
+extern uix::label<surface_type> title;
+extern uix::button<surface_type> ok;
+extern uix::slider<surface_type> volume;
+extern uix::switch_control<surface_type> wifi;
+extern uix::image_box<surface_type> picture;
+extern uix::painter<surface_type> dial;
+extern uix::graph<surface_type> usage;
+extern uix::qr_code<surface_type> link;
+extern uix::barcode<surface_type> product;
+extern uix::list<surface_type> list1;
+extern uix::drop_down<surface_type> theme_choice;
+extern const gfx::font& face;
+extern gfx::vector_image photo_image;
+extern gfx::allocator psram;
+}  // namespace given

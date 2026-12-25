@@ -35,6 +35,17 @@ TEST(dirty_rects_never_lose_a_pixel) {
     CHECK_EQ(lost, 0);
     CHECK_EQ(overfull, 0);
 }
+TEST(dirty_rects_are_a_container) {
+    dirty_rects d;
+    CHECK(d.begin() == d.end());
+    d.add(rect16(0, 0, 3, 3));
+    d.add(rect16(100, 100, 103, 103));
+    uint32_t pixels = 0;
+    for (const rect16& r : d) pixels += uint32_t(r.width()) * r.height();
+    CHECK_EQ(pixels, d.pixels());
+    CHECK(d.data() == d.begin() && d.end() - d.begin() == 2);
+    CHECK(d.front() == d[0] && d.back() == d[1]);
+}
 TEST(dirty_rects_join_what_is_cheaper_joined) {
     dirty_rects d;
     d.add(rect16(0, 0, 9, 9));

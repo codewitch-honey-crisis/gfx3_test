@@ -76,9 +76,9 @@ inline size16 image_fitted(size16 size, int32_t width, int32_t height) {
 // Puts an image's pieces on a destination, turned, converted and blended.
 template <typename Destination>
 class image_put final : public raster_image_sink {
-    using D = typename Destination::pixel_type;
-    using row_rgb = rgb_pixel<24>;
-    static constexpr bool mem = D::byte_aligned && has_span_v<Destination>;
+    using destination_pixel_type = typename Destination::pixel_type;
+    using row_pixel_type = rgb_pixel<24>;
+    static constexpr bool mem = destination_pixel_type::byte_aligned && has_span_v<Destination>;
     static constexpr bool readable = is_draw_source_v<Destination>;
     Destination& m_dst;
     srect16 m_clip;  // inside the destination
@@ -88,12 +88,12 @@ class image_put final : public raster_image_sink {
     uint8_t m_opacity;
     // the last color, for destinations where converting one is a search
     uint32_t m_last;
-    D m_last_out;
+    destination_pixel_type m_last_out;
     bool m_have;
 
-    GFX_FORCE_INLINE gfx_result color(uint32_t r, uint32_t g, uint32_t b, D* out_pixel) {
-        const row_rgb c{uint8_t(r), uint8_t(g), uint8_t(b)};
-        if constexpr (D::is_indexed) {
+    GFX_FORCE_INLINE gfx_result color(uint32_t r, uint32_t g, uint32_t b, destination_pixel_type* out_pixel) {
+        const row_pixel_type c{uint8_t(r), uint8_t(g), uint8_t(b)};
+        if constexpr (destination_pixel_type::is_indexed) {
             const uint32_t key = r << 16 | g << 8 | b;
             if (!m_have || key != m_last) {
                 const gfx_result res = convert_palette_from(m_dst, c, &m_last_out);
@@ -103,7 +103,7 @@ class image_put final : public raster_image_sink {
             }
             *out_pixel = m_last_out;
         } else {
-            *out_pixel = convert<D>(c);
+            *out_pixel = convert<destination_pixel_type>(c);
         }
         return gfx_result::success;
     }
@@ -112,7 +112,7 @@ class image_put final : public raster_image_sink {
         row_writer<Destination, mem> wr{m_dst, nullptr};
         if (!wr.begin(x, y)) return gfx_result::invalid_state;
         for (int i = 0; i < count; ++i, s += step) {
-            D px;
+            destination_pixel_type px;
             gfx_result r = color(s[0], s[g], s[b], &px);
             if (r == gfx_result::success) r = wr.put(x + i, y, i, px);
             if (r != gfx_result::success) return r;
@@ -126,12 +126,12 @@ class image_put final : public raster_image_sink {
             uint32_t a = alpha ? s[3] : 255u;
             if (m_opacity != 255) a = div255(a * m_opacity);
             if (a == 0) continue;
-            D px;
+            destination_pixel_type px;
             gfx_result r = gfx_result::success;
             if constexpr (!readable) {
                 if (a < 128) continue;
                 r = color(s[0], s[g], s[b], &px);
-            } else if constexpr (D::is_indexed) {
+            } else if constexpr (destination_pixel_type::is_indexed) {
                 rgba_pixel<32> c(s[0], s[g], s[b], 255);
                 if (a < 255) {
                     rgba_pixel<32> under;
@@ -151,14 +151,14 @@ class image_put final : public raster_image_sink {
     }
     // through the destination's own copy_from(), a stack buffer at a time
     static constexpr bool by_copy() {
-        if constexpr (D::is_indexed || !D::byte_aligned || mem) {
+        if constexpr (destination_pixel_type::is_indexed || !destination_pixel_type::byte_aligned || mem) {
             return false;
         } else {
-            return has_copy_from_v<Destination, const_bitmap<D>>;
+            return has_copy_from_v<Destination, const_bitmap<destination_pixel_type>>;
         }
     }
     gfx_result copied(int x1, int y1, int x2, int y2, const image_block& b, ptrdiff_t across, unsigned gi, unsigned bi) {
-        constexpr int room = int(GFX_IMAGE_STACK_SIZE / D::packed_size);
+        constexpr int room = int(GFX_IMAGE_STACK_SIZE / destination_pixel_type::packed_size);
         alignas(uint32_t) uint8_t buffer[GFX_IMAGE_STACK_SIZE];
         for (int x = x1; x <= x2; x += room) {
             const int w = x2 - x + 1 < room ? x2 - x + 1 : room, rows = room / w;
@@ -167,13 +167,13 @@ class image_put final : public raster_image_sink {
                 uint8_t* d = buffer;
                 for (int j = 0; j < h; ++j) {
                     const uint8_t* s = from(b, x, y + j);
-                    for (int i = 0; i < w; ++i, s += across, d += D::packed_size) {
-                        D px;
+                    for (int i = 0; i < w; ++i, s += across, d += destination_pixel_type::packed_size) {
+                        destination_pixel_type px;
                         (void)color(s[0], s[gi], s[bi], &px);
-                        pixel_store<D>::store(d, px);
+                        pixel_store<destination_pixel_type>::store(d, px);
                     }
                 }
-                const gfx_result r = draw::copy(m_dst, spoint16(int16_t(x), int16_t(y)), const_bitmap<D>(size16(uint16_t(w), uint16_t(h)), buffer), copy_mode::replace);
+                const gfx_result r = draw::copy(m_dst, spoint16(int16_t(x), int16_t(y)), const_bitmap<destination_pixel_type>(size16(uint16_t(w), uint16_t(h)), buffer), copy_mode::replace);
                 if (r != gfx_result::success) return r;
             }
         }
@@ -329,12 +329,12 @@ struct paint_context_select<W, shapes_row_paint, void> {
 };
 template <typename Destination, typename Wrap>
 class shapes_put final : public shapes_target {
-    using wrapped = decltype(declval_helper<const Wrap&>()(declval_helper<const shapes_row_paint&>()));
+    using wrapped_type = decltype(declval_helper<const Wrap&>()(declval_helper<const shapes_row_paint&>()));
     using solid_type = solid_span_renderer<Destination, paint_rgba>;
     Destination& m_dst;
     srect16 m_clip;
     shapes_row m_row;
-    span_renderer_t<Destination, wrapped> m_pixels;
+    span_renderer_t<Destination, wrapped_type> m_pixels;
     // the current color's renderer, made anew for each (it has nothing to destroy)
     union solid_room {
         solid_type renderer;
@@ -585,14 +585,14 @@ inline matrix image_matrix(const matrixr& xform) {
 // renderer lasts the whole draw, so Floyd-Steinberg carries on from strip to strip.
 template <typename Destination, typename PixelType, typename Edges, typename Wrap, typename Clip>
 class image_strip_draw final : public image_strips {
-    using paint = image_strip_paint<PixelType>;
-    using wrapped = decltype(declval_helper<const Wrap&>()(declval_helper<const paint&>()));
+    using strip_paint_type = image_strip_paint<PixelType>;
+    using wrapped_type = decltype(declval_helper<const Wrap&>()(declval_helper<const strip_paint_type&>()));
     const Edges& m_edges;
     matrix m_forward;  // the picture's pixels to the destination's, near enough
     draw_cache* m_cache;
     const Clip& m_clip;
     image_strip_source<PixelType> m_source;
-    span_renderer_t<Destination, wrapped> m_renderer;
+    span_renderer_t<Destination, wrapped_type> m_renderer;
 
     static const srect16* rect_of(const Clip& clip) {
         if constexpr (is_shape_clip_v<Clip>) {
@@ -620,7 +620,7 @@ class image_strip_draw final : public image_strips {
     image_strip_draw(Destination& destination, size16 size, const Edges& edges, const matrix& placement, const Transform& xform, resample_mode interpolation, uint8_t opacity,
                      const Wrap& wrap, draw_cache* cache, const Clip& clip, allocator& alloc)
         : image_strips(alloc, size), m_edges(edges), m_forward(placement * image_matrix(xform)), m_cache(cache), m_clip(clip), m_source(m_strip),
-          m_renderer(destination, wrap(paint{m_source, m_strip, placement, interpolation, opacity}), rect_of(clip), xform, cache) {}
+          m_renderer(destination, wrap(strip_paint_type{m_source, m_strip, placement, interpolation, opacity}), rect_of(clip), xform, cache) {}
     // what's visible; false for nothing
     bool visible(srect16* out_bounds) const {
         srect16 b;

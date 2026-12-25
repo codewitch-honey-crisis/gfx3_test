@@ -289,25 +289,25 @@ class knob : public range_control<SurfaceType> {
         const control_style& plain = this->style();
         const int d = size();
         if (d < 8) return;
-        gfx::draw_cache& cache = context.scratch();
+        draw_cache& cache = context.scratch();
         const float cx = float(this->dimensions().width - 1) / 2.f, cy = float(this->dimensions().height - 1) / 2.f;
         const float line = float(d) / 12.f < 2.f ? 2.f : float(d) / 12.f, r = float(d - 1) / 2.f - line / 2.f;
-        const gfx::coord_rect ring(gfx::coord(cx - r), gfx::coord(cy - r), gfx::coord(cx + r), gfx::coord(cy + r));
+        const coord_rect ring(coord(cx - r), coord(cy - r), coord(cx + r), coord(cy + r));
         const float turned = float(this->position(this->value(), m_sweep * 64)) / 64.f, at = float(m_start) + turned;
-        const auto arc = [&](float from, float to, color32 c) {
-            if (to - from >= .5f) (void)gfx::draw::arc(destination, ring, c, gfx::math::fixed<int32_t, 8>(from), gfx::math::fixed<int32_t, 8>(to), gfx::coord(line), gfx::line_cap::butt, cache, context.clip);
+        const auto arc = [&](float from, float to, uix_pixel c) {
+            if (to - from >= .5f) (void)gfx::draw::arc(destination, ring, c, gfx::math::fixed<int32_t, 8>(from), gfx::math::fixed<int32_t, 8>(to), coord(line), line_cap::butt, cache, context.clip);
         };
         arc(at, float(m_start + m_sweep), plain.border);
         arc(float(m_start), at, s.accent);
         // the knob itself, and its mark
         const float k = r - line * 1.5f;
         if (k < 2.f) return;
-        const gfx::coord_rect face(gfx::coord(cx - k), gfx::coord(cy - k), gfx::coord(cx + k), gfx::coord(cy + k));
+        const coord_rect face(coord(cx - k), coord(cy - k), coord(cx + k), coord(cy + k));
         (void)gfx::draw::filled_ellipse(destination, face, s.background, cache, context.clip);
         if (s.border_width != 0) (void)gfx::draw::ellipse(destination, face, s.border, s.border_width, cache, context.clip);
         const float a = at / 57.29578f, m = k * .68f, q = k * .16f < 1.5f ? 1.5f : k * .16f;
         const float mx = cx + cosf(a) * m, my = cy + sinf(a) * m;
-        (void)gfx::draw::filled_ellipse(destination, gfx::coord_rect(gfx::coord(mx - q), gfx::coord(my - q), gfx::coord(mx + q), gfx::coord(my + q)), s.handle, cache, context.clip);
+        (void)gfx::draw::filled_ellipse(destination, coord_rect(coord(mx - q), coord(my - q), coord(mx + q), coord(my + q)), s.handle, cache, context.clip);
     }
 
    public:

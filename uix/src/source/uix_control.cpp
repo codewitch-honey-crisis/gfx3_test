@@ -122,26 +122,30 @@ void control_base::invalidate(const srect16& area) {
     }
 }
 
-void container_base::link(control_base& self, control_base& child) {
+void container_base::link(control_base& self, control_base& child, control_base* before) {
+    if (before == &child) return;  // (it's there)
     // (not into itself, or into something in it)
     for (const control_base* c = &self; c != nullptr; c = c->m_parent)
         if (c == &child) return;
     if (child.m_parent != nullptr) child.m_parent->container()->unlink(child);
     child.m_parent = &self;
-    child.m_next = nullptr;
     control_base** p = &m_first;
-    while (*p != nullptr) p = &(*p)->m_next;
+    while (*p != before && *p != nullptr) p = &(*p)->m_next;
+    child.m_next = *p;
     *p = &child;
+    ++m_count;
     child.invalidate();
 }
 void container_base::unlink(control_base& child) {
-    if (child.m_parent != nullptr) child.forget();  // (while events still go to what it's in)
+    if (child.m_parent == nullptr || child.m_parent->container() != this) return;
+    child.forget();  // (while events still go to what it's in)
     for (control_base** p = &m_first; *p != nullptr; p = &(*p)->m_next) {
         if (*p != &child) continue;
         child.invalidate();
         *p = child.m_next;
         child.m_parent = nullptr;
         child.m_next = nullptr;
+        --m_count;
         return;
     }
 }

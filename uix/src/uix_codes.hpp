@@ -27,7 +27,7 @@ enum struct barcode_type : uint8_t {
 namespace helpers {
 // A QR code's squares. (Its working memory's on the stack, if it's a small one)
 class qr_grid final {
-    gfx::allocator& m_alloc;
+    allocator& m_alloc;
     uint8_t* m_data;
     size_t m_capacity;
     uint8_t m_size;
@@ -36,7 +36,7 @@ class qr_grid final {
     bool reserve(size_t bytes);
 
    public:
-    explicit qr_grid(gfx::allocator& alloc) : m_alloc(alloc), m_data(nullptr), m_capacity(0), m_size(0) {}
+    explicit qr_grid(allocator& alloc) : m_alloc(alloc), m_data(nullptr), m_capacity(0), m_size(0) {}
     qr_grid(const qr_grid&) = delete;
     qr_grid& operator=(const qr_grid&) = delete;
     ~qr_grid();
@@ -69,7 +69,7 @@ struct bar_row final {
 template <typename SurfaceType>
 class qr_code : public control<SurfaceType> {
     helpers::qr_grid m_grid;
-    color32 m_color, m_background;
+    uix_pixel m_color, m_background;
     qr_correction m_correction;
 
    protected:
@@ -97,7 +97,7 @@ class qr_code : public control<SurfaceType> {
    public:
     /// @brief One with nothing in it.
     /// @param alloc where its squares are kept: 56 bytes for 14 characters, 211 for 100, and 3917 at the most
-    explicit qr_code(gfx::allocator& alloc = gfx::default_allocator()) : m_grid(alloc), m_color(0, 0, 0, 255), m_background(255, 255, 255, 255), m_correction(qr_correction::medium) {}
+    explicit qr_code(allocator& alloc = gfx::default_allocator()) : m_grid(alloc), m_color(0, 0, 0, 255), m_background(255, 255, 255, 255), m_correction(qr_correction::medium) {}
     /// @brief Sets the text. It isn't needed afterward.
     /// @param value the text, in UTF-8
     /// @param correction how much of it can be dirty or missing
@@ -112,19 +112,19 @@ class qr_code : public control<SurfaceType> {
     int modules() const { return m_grid.size(); }
     /// @brief The squares' color.
     /// @return the color
-    color32 color() const { return m_color; }
+    uix_pixel color() const { return m_color; }
     /// @brief Sets the squares' color.
     /// @param value the color. Keep it darker than what's behind it
-    void color(color32 value) {
+    void color(uix_pixel value) {
         m_color = value;
         this->invalidate();
     }
     /// @brief The color behind them.
     /// @return the color
-    color32 background_color() const { return m_background; }
+    uix_pixel background_color() const { return m_background; }
     /// @brief Sets the color behind them.
     /// @param value the color
-    void background_color(color32 value) {
+    void background_color(uix_pixel value) {
         m_background = value;
         this->invalidate();
     }
@@ -138,7 +138,7 @@ template <typename SurfaceType>
 class barcode : public control<SurfaceType> {
     static constexpr int k_margin = 10;
     helpers::bar_row m_row;
-    color32 m_color, m_background;
+    uix_pixel m_color, m_background;
     uix::orientation m_orientation;
 
    protected:
@@ -186,19 +186,19 @@ class barcode : public control<SurfaceType> {
     }
     /// @brief The bars' color.
     /// @return the color
-    color32 color() const { return m_color; }
+    uix_pixel color() const { return m_color; }
     /// @brief Sets the bars' color.
     /// @param value the color. Keep it darker than what's behind it
-    void color(color32 value) {
+    void color(uix_pixel value) {
         m_color = value;
         this->invalidate();
     }
     /// @brief The color behind them.
     /// @return the color
-    color32 background_color() const { return m_background; }
+    uix_pixel background_color() const { return m_background; }
     /// @brief Sets the color behind them.
     /// @param value the color
-    void background_color(color32 value) {
+    void background_color(uix_pixel value) {
         m_background = value;
         this->invalidate();
     }

@@ -151,19 +151,19 @@ inline uint32_t dither_gray(uint32_t rgba) {
 // This one is for destinations whose channels are levels.
 template <typename Destination, bool Mixes = dither_mixes<typename Destination::pixel_type>>
 class dither_quantizer final {
-    using D = typename Destination::pixel_type;
-    static constexpr bool rgb = dither_is_rgb<D>;
+    using destination_pixel_type = typename Destination::pixel_type;
+    static constexpr bool rgb = dither_is_rgb<destination_pixel_type>;
     template <typename N>
-    using ch = typename D::template channel_by_name<N>;
+    using ch = typename destination_pixel_type::template channel_by_name<N>;
     template <typename N>
-    static GFX_FORCE_INLINE void put(D* out_pixel, uint32_t v, uint32_t t) {
+    static GFX_FORCE_INLINE void put(destination_pixel_type* out_pixel, uint32_t v, uint32_t t) {
         if constexpr (ch<N>::bit_depth < 8) {
             // v * max / 255 rounded up or down by the threshold: exact at 0 and 255
             out_pixel->template channel_in_place<N>(typename ch<N>::int_type((v * 257u * uint32_t(ch<N>::max) + t * 1024u + 512u) >> 16));
         }
     }
     template <typename N>
-    static GFX_FORCE_INLINE int32_t nearest(D* out_pixel, int32_t v) {
+    static GFX_FORCE_INLINE int32_t nearest(destination_pixel_type* out_pixel, int32_t v) {
         constexpr int32_t top = ch<N>::bit_depth < 8 ? int32_t(ch<N>::max) : 255;
         const int32_t level = (v * top + 127) / 255;
         if constexpr (ch<N>::bit_depth < 8) {
@@ -180,8 +180,8 @@ class dither_quantizer final {
    public:
     static constexpr int channels = rgb ? 3 : 1;
     explicit dither_quantizer(const Destination&) {}
-    D ordered(uint32_t c, uint32_t t) {
-        D out = paint_from_rgba<D>(c);  // (its other channels, as they are)
+    destination_pixel_type ordered(uint32_t c, uint32_t t) {
+        destination_pixel_type out = paint_from_rgba<destination_pixel_type>(c);  // (its other channels, as they are)
         if constexpr (rgb) {
             put<channel_name::R>(&out, dither_red(c), t);
             put<channel_name::G>(&out, dither_green(c), t);
@@ -200,16 +200,16 @@ class dither_quantizer final {
             v[0] = int32_t(dither_gray(c));
         }
     }
-    D closest(const int32_t* v, int32_t* got) {
+    destination_pixel_type closest(const int32_t* v, int32_t* got) {
         if constexpr (rgb) {
-            D out = paint_from_rgba<D>(uint32_t(v[0]) << 24 | uint32_t(v[1]) << 16 | uint32_t(v[2]) << 8 | 0xFFu);
+            destination_pixel_type out = paint_from_rgba<destination_pixel_type>(uint32_t(v[0]) << 24 | uint32_t(v[1]) << 16 | uint32_t(v[2]) << 8 | 0xFFu);
             got[0] = nearest<channel_name::R>(&out, v[0]);
             got[1] = nearest<channel_name::G>(&out, v[1]);
             got[2] = nearest<channel_name::B>(&out, v[2]);
             return out;
         } else {
             const uint32_t l = uint32_t(v[0]);
-            D out = paint_from_rgba<D>(l << 24 | l << 16 | l << 8 | 0xFFu);
+            destination_pixel_type out = paint_from_rgba<destination_pixel_type>(l << 24 | l << 16 | l << 8 | 0xFFu);
             got[0] = nearest<channel_name::L>(&out, v[0]);
             return out;
         }
@@ -224,19 +224,19 @@ class dither_quantizer final {
 // a draw cache: a gradient has 256 colors at most.
 template <typename Destination>
 class dither_quantizer<Destination, true> final {
-    using D = typename Destination::pixel_type;
-    using pal_t = typename Destination::palette_type;
-    static constexpr bool indexed = D::is_indexed;
-    static constexpr size_t entries = pal_t::size;  // (0 when it isn't indexed)
+    using destination_pixel_type = typename Destination::pixel_type;
+    using palette_type = typename Destination::palette_type;
+    static constexpr bool indexed = destination_pixel_type::is_indexed;
+    static constexpr size_t entries = palette_type::size;  // (0 when it isn't indexed)
     static constexpr size_t held = indexed && entries <= 16 ? entries : 1;
     static constexpr int parts = 16;
     // an index, or a pixel's value
-    using entry = conditional_t<!indexed, typename D::int_type, conditional_t<(entries <= 256), uint8_t, uint16_t>>;
+    using entry_type = conditional_t<!indexed, typename destination_pixel_type::int_type, conditional_t<(entries <= 256), uint8_t, uint16_t>>;
 
    public:
     struct mix final {
         uint32_t color;  // (an opaque one ends in 0xFF, so 0 is none)
-        entry part[size_t(parts)];
+        entry_type part[size_t(parts)];
     };
 
    private:
@@ -251,24 +251,24 @@ class dither_quantizer<Destination, true> final {
         if constexpr (held == entries) {
             return m_colors[i];
         } else {
-            return paint_to_rgba(m_dst, index_pixel<D>(i));
+            return paint_to_rgba(m_dst, index_pixel<destination_pixel_type>(i));
         }
     }
-    static D pixel_of(entry e) {
-        if constexpr (indexed) return index_pixel<D>(e);
-        else return D::from_value(e);
+    static destination_pixel_type pixel_of(entry_type e) {
+        if constexpr (indexed) return index_pixel<destination_pixel_type>(e);
+        else return destination_pixel_type::from_value(e);
     }
     static uint32_t level(int32_t v) { return uint32_t(v < 0 ? 0 : v > 255 ? 255 : v); }
-    entry nearest(int32_t r, int32_t g, int32_t b, uint32_t* out_color) const {
+    entry_type nearest(int32_t r, int32_t g, int32_t b, uint32_t* out_color) const {
         if constexpr (indexed) {
             return nearest_index(r, g, b, out_color);
         } else {
-            const D px = paint_from_rgba<D>(level(r) << 24 | level(g) << 16 | level(b) << 8 | 0xFFu);
+            const destination_pixel_type px = paint_from_rgba<destination_pixel_type>(level(r) << 24 | level(g) << 16 | level(b) << 8 | 0xFFu);
             *out_color = paint_to_rgba(m_dst, px);
             return px.value;
         }
     }
-    entry nearest_index(int32_t r, int32_t g, int32_t b, uint32_t* out_color) const {
+    entry_type nearest_index(int32_t r, int32_t g, int32_t b, uint32_t* out_color) const {
         size_t best = 0;
         uint32_t least = 0xFFFFFFFFu;
         for (size_t i = 0; i < entries; ++i) {
@@ -282,7 +282,7 @@ class dither_quantizer<Destination, true> final {
                 if (d == 0) break;
             }
         }
-        return entry(best);
+        return entry_type(best);
     }
     void work_out(uint32_t c, mix* out_mix) const {
         out_mix->color = c;
@@ -291,7 +291,7 @@ class dither_quantizer<Destination, true> final {
         uint16_t light[size_t(parts)];
         for (int n = 0; n < parts; ++n) {
             uint32_t got = 0;
-            const entry i = nearest(r + er, g + eg, b + eb, &got);
+            const entry_type i = nearest(r + er, g + eg, b + eb, &got);
             const int32_t gr = int32_t(dither_red(got)), gg = int32_t(dither_green(got)), gb = int32_t(dither_blue(got));
             er += r - gr;
             eg += g - gg;
@@ -316,7 +316,7 @@ class dither_quantizer<Destination, true> final {
     static constexpr int channels = 3;
     explicit dither_quantizer(const Destination& dst) : m_dst(dst), m_colors(), m_mixes(), m_more(nullptr), m_shift(29), m_turn(0) {
         if constexpr (indexed && entries <= 16) {
-            for (size_t i = 0; i < entries; ++i) m_colors[i] = paint_to_rgba(dst, index_pixel<D>(i));
+            for (size_t i = 0; i < entries; ++i) m_colors[i] = paint_to_rgba(dst, index_pixel<destination_pixel_type>(i));
         }
     }
     // somewhere to keep 2^(32 - shift) mixes, cleared
@@ -324,7 +324,7 @@ class dither_quantizer<Destination, true> final {
         m_more = more;
         m_shift = shift;
     }
-    D ordered(uint32_t c, uint32_t t) {
+    destination_pixel_type ordered(uint32_t c, uint32_t t) {
         c |= 0xFFu;
         // one of four places from its hash; a new one takes them in turn
         mix* const set = (m_more != nullptr ? m_more : m_mixes) + ((((c >> 8) * 2654435769u) >> m_shift) & ~3u);
@@ -340,9 +340,9 @@ class dither_quantizer<Destination, true> final {
         v[1] = int32_t(dither_green(c));
         v[2] = int32_t(dither_blue(c));
     }
-    D closest(const int32_t* v, int32_t* got) {
+    destination_pixel_type closest(const int32_t* v, int32_t* got) {
         uint32_t c = 0;
-        const entry i = nearest(v[0], v[1], v[2], &c);
+        const entry_type i = nearest(v[0], v[1], v[2], &c);
         split(c, got);
         return pixel_of(i);
     }
@@ -356,9 +356,9 @@ template <typename Destination, dither_mode Mode>
 class dither_picker;
 template <typename Destination>
 class dither_picker<Destination, dither_mode::bayer> final {
-    using quantizer = dither_quantizer<Destination>;
+    using quantizer_type = dither_quantizer<Destination>;
     static constexpr bool mixes = dither_mixes<typename Destination::pixel_type>;
-    quantizer m_q;
+    quantizer_type m_q;
     draw_cache* m_cache;  // holding mixes, or null
     size_t m_at;
     unsigned m_shift;
@@ -366,7 +366,7 @@ class dither_picker<Destination, dither_mode::bayer> final {
    public:
     dither_picker(const Destination& dst, const srect16&, draw_cache* cache, bool one_color) : m_q(dst), m_cache(nullptr), m_at(0), m_shift(0) {
         if constexpr (mixes) {
-            using mix = typename quantizer::mix;
+            using mix = typename quantizer_type::mix;
             if (cache == nullptr || one_color) return;
             // 256 or 64 of them, but no more than a quarter of a fixed cache
             for (unsigned shift = 24; shift <= 26 && m_cache == nullptr; shift += 2) {
@@ -390,7 +390,7 @@ class dither_picker<Destination, dither_mode::bayer> final {
     gfx_result begin() {
         if constexpr (mixes) {
             // (they move when the rasterizer makes the cache grow)
-            if (m_cache != nullptr) m_q.keep(reinterpret_cast<typename quantizer::mix*>(static_cast<uint8_t*>(m_cache->front()) + m_at), m_shift);
+            if (m_cache != nullptr) m_q.keep(reinterpret_cast<typename quantizer_type::mix*>(static_cast<uint8_t*>(m_cache->front()) + m_at), m_shift);
         }
         return gfx_result::success;
     }
@@ -402,10 +402,10 @@ class dither_picker<Destination, dither_mode::bayer> final {
 // so nothing more is needed. Pixels it skips pass nothing on.
 template <typename Destination>
 class dither_picker<Destination, dither_mode::floyd_steinberg> final {
-    using quantizer = dither_quantizer<Destination>;
-    using D = typename Destination::pixel_type;
-    static constexpr int N = quantizer::channels;
-    quantizer m_q;
+    using quantizer_type = dither_quantizer<Destination>;
+    using destination_pixel_type = typename Destination::pixel_type;
+    static constexpr int N = quantizer_type::channels;
+    quantizer_type m_q;
     draw_cache* m_cache;
     size_t m_at;
     int m_left, m_width;
@@ -464,17 +464,17 @@ class dither_picker<Destination, dither_mode::floyd_steinberg> final {
         m_row = reinterpret_cast<int16_t*>(static_cast<uint8_t*>(m_cache->front()) + m_at);
         return gfx_result::success;
     }
-    D pick(int x, int y, uint32_t c) {
+    destination_pixel_type pick(int x, int y, uint32_t c) {
         x -= m_left;
         if (y != m_y || x != m_x + 1) jump(x, y);
         int32_t v[size_t(N)], got[size_t(N)];
-        quantizer::split(c, v);
+        quantizer_type::split(c, v);
         int16_t* const slot = m_row + x * N;
         for (int k = 0; k < N; ++k) {
             v[k] += (int32_t(slot[k]) + m_right[k] + 8) >> 4;
             v[k] = v[k] < 0 ? 0 : v[k] > 255 ? 255 : v[k];
         }
-        const D out = m_q.closest(v, got);
+        const destination_pixel_type out = m_q.closest(v, got);
         for (int k = 0; k < N; ++k) {
             const int32_t e = v[k] - got[k];  // whole levels: e sixteenths go to each share
             m_right[k] = int16_t(e * 7);
@@ -491,18 +491,18 @@ class dither_picker<Destination, dither_mode::floyd_steinberg> final {
 // what's under it, and then dithered.
 template <typename Destination, typename Paint, dither_mode Mode>
 class dithered_span_renderer final {
-    using D = typename Destination::pixel_type;
-    using select = paint_context_select<paint_rgba, Paint>;
-    using context = typename select::type;
+    using destination_pixel_type = typename Destination::pixel_type;
+    using select_type = paint_context_select<paint_rgba, Paint>;
+    using context_type = typename select_type::type;
     static constexpr bool readable = is_draw_source_v<Destination>;
-    static constexpr bool mem = D::byte_aligned && has_span_v<Destination>;
+    static constexpr bool mem = destination_pixel_type::byte_aligned && has_span_v<Destination>;
     Destination& m_dst;
     bool m_visible;
     srect16 m_clip;
     bool m_sharp;
     // (its row before a gradient's table, which can do without)
     dither_picker<Destination, Mode> m_pick;
-    context m_ctx;
+    context_type m_ctx;
 
     static srect16 clipped(Destination& dst, const srect16* clip, bool* visible) {
         srect16 c;
@@ -544,7 +544,7 @@ class dithered_span_renderer final {
     template <typename Transform>
     dithered_span_renderer(Destination& dst, const dithered_paint<Paint, Mode>& paint, const srect16* clip, const Transform& xform, draw_cache* cache)
         : m_dst(dst), m_visible(false), m_clip(clipped(dst, clip, &m_visible)), m_sharp(paint.edges == dither_edges::threshold), m_pick(dst, m_clip, m_visible ? cache : nullptr, is_solid_paint_v<Paint>),
-          m_ctx(select::make(paint.paint, xform, cache)) {
+          m_ctx(select_type::make(paint.paint, xform, cache)) {
         m_visible = m_visible && m_ctx.valid();
     }
     bool visible() const { return m_visible; }

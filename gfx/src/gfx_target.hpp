@@ -53,8 +53,6 @@
 
 namespace gfx {
 namespace helpers {
-template <typename...>
-using void_t = void;
 template <typename T>
 T&& declval_helper() noexcept;
 

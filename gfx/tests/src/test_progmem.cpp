@@ -285,3 +285,19 @@ TEST(progmem_stream_reads) {
     const progmem_stream empty;
     CHECK(empty.size() == 0);
 }
+
+TEST(progmem_view_iterates) {
+    static const uint16_t values[4] = {10, 20, 30, 40};
+    const progmem_array_view<const uint16_t, memory_space::progmem> v(values);
+    unsigned sum = 0;
+    for (uint16_t x : v) sum += x;
+    CHECK_EQ(sum, 100u);
+    CHECK_EQ(v.front(), 10);
+    CHECK_EQ(v.back(), 40);
+    CHECK_EQ(v.end() - v.begin(), 4);
+    CHECK_EQ(v.begin()[2], 30);
+    static const spoint16 pts[2] = {{1, 2}, {3, 4}};
+    int xs = 0;
+    for (const spoint16& p : progmem_spath16(pts)) xs += p.x;
+    CHECK_EQ(xs, 4);
+}

@@ -56,7 +56,7 @@ struct rig {
         disp.glyph_cache(&glyphs);
         disp.on_clock_callback([](void* s) { return ((rig*)s)->time; }, this);
         disp.add(touch);
-        root.background_color(color32(0, 0, 0, 255));
+        root.background_color(uix_pixel(0, 0, 0, 255));
         root.on_event_callback([](const event& e, control_base&, void* s) {
             rig& r = *(rig*)s;
             r.changes += e.type == event_type::value_changed;
@@ -110,7 +110,7 @@ struct rig {
         return n;
     }
 };
-gfx::vector_font& font() {
+gfx::vector_font& test_font() {
     static gfx::const_buffer_stream stream(monoxbold_data, sizeof(monoxbold_data));
     static gfx::ttf_font_decoder decoder(stream);
     static const bool ready = decoder.initialize() == gfx::gfx_result::success;
@@ -131,7 +131,7 @@ TEST(button_shows_what_letting_go_would_do) {
     button<surface_type> b;
     label<surface_type> on;
     b.bounds(srect16(10, 10, 69, 39));
-    b.font(font());
+    b.font(test_font());
     b.text("OK");
     b.controls({&on});
     on.bounds(srect16(0, 0, 9, 9));
@@ -268,8 +268,8 @@ TEST(label_and_button_icons_go_beside_text) {
     rig r;
     label<surface_type> l;
     r.root.controls({&l});
-    l.font(font());
-    l.color(color32(255, 255, 255, 255));
+    l.font(test_font());
+    l.color(uix_pixel(255, 255, 255, 255));
     const auto box_of = [&](uint16_t color) {
         srect16 b(W, H, -1, -1);
         for (int y = 0; y < H; ++y)
@@ -332,7 +332,7 @@ TEST(graph_scrolls_as_a_whole_redraw_would) {
             graph<surface_type> g;
             // (more samples than are worked out at a time, as well)
             const uint16_t samples = cached == 2 ? 300 : 29;
-            graph_line a(samples, color32(255, 0, 0, 255), heap.alloc), b(samples, color32(0, 255, 0, 160), heap.alloc);
+            graph_line a(samples, uix_pixel(255, 0, 0, 255), heap.alloc), b(samples, uix_pixel(0, 255, 0, 160), heap.alloc);
             const int64_t lines = heap.now;
             CHECK_EQ(lines, int64_t(samples) * 4);
             const int w = graph<surface_type>::best_width(100, 29);
@@ -362,9 +362,9 @@ TEST(graph_scrolls_as_a_whole_redraw_would) {
             CHECK(a.full() && a.size() == samples);
             CHECK_EQ(g.cache_size(), size_t(cached ? w * 60 * 2 : 0));
             CHECK_EQ(heap.now, lines + int64_t(g.cache_size()));
-            g.background_color(color32(255, 255, 255, 255));
+            g.background_color(uix_pixel(255, 255, 255, 255));
             CHECK(r.right());
-            g.line_color(a, color32(0, 0, 255, 255));
+            g.line_color(a, uix_pixel(0, 0, 255, 255));
             CHECK(r.right());
             g.clear_data();
             CHECK(r.right() && a.size() == 0);
@@ -378,8 +378,8 @@ TEST(graph_scrolls_as_a_whole_redraw_would) {
             g.bounds(srect16(10, 10, 90, 60));
             g.add({1, 2});
             CHECK(r.right() && g.cache_size() == 0 && r.lit() > 100);
-            graph_line none(10, color32(0, 0, 0, 255), heap.alloc);
-            none.add(1);
+            graph_line none(10, uix_pixel(0, 0, 0, 255), heap.alloc);
+            none.push_back(1);
             CHECK(none.capacity() == 0 && none.size() == 0);
         }
         CHECK_EQ(heap.now, 0);
@@ -396,7 +396,7 @@ TEST(image_box_draws_the_same_from_its_cache) {
     {
         image_box<surface_type> i;
         i.bounds(srect16(10, 10, 89, 69));
-        i.background_color(color32(0, 0, 64, 255));
+        i.background_color(uix_pixel(0, 0, 64, 255));
         i.image(&picture);
         r.root.controls({&i});
         for (const image_fit fit : {image_fit::contain, image_fit::cover, image_fit::none})
@@ -417,7 +417,7 @@ TEST(image_box_draws_the_same_from_its_cache) {
                 CHECK(r.right() && heap.count == count);
             }
         // it can't be seen through, and there's nothing to put behind it
-        i.background_color(color32(0, 0, 0, 0));
+        i.background_color(uix_pixel(0, 0, 0, 0));
         CHECK(r.right() && !i.cached() && heap.now == 0);
         image_box<surface_type, gfx::rgba_pixel<32>> clear;
         clear.bounds(i.bounds());
@@ -497,9 +497,9 @@ TEST(scroll_panel_follows_goes_on_and_springs_back) {
     p.bounds(srect16(10, 10, 109, 79));
     for (int i = 0; i < 6; ++i) {
         b[i].bounds(srect16(0, int16_t(i * 40), 99, int16_t(i * 40 + 36)));
-        b[i].font(font());
+        b[i].font(test_font());
         b[i].text("x");
-        p.add(b[i]);
+        p.controls().push_back(b[i]);
     }
     p.margin(3);
     CHECK_EQ(p.scroll_height(), 170);
@@ -578,8 +578,8 @@ TEST(scroll_panel_follows_goes_on_and_springs_back) {
     r.wait(1000);
     CHECK_EQ(p.scroll_y(), 100);
     // less in it
-    p.remove(b[5]);
-    p.remove(b[4]);
+    p.controls().remove(b[5]);
+    p.controls().remove(b[4]);
     p.bounds(srect16(10, 10, 109, 78));
     r.wait(1000);
     CHECK_EQ(p.scroll_y(), 160 - 69);
@@ -660,18 +660,18 @@ TEST(scrolling_inside_of_scrolling) {
     reset();
     // taken away in the middle of it
     r.drag(30, 45, 30, 15, 6, 16);
-    outer.remove(inner);
+    outer.controls().remove(inner);
     r.at(30, 10);
     r.up();
     r.wait(1000);
-    outer.add(inner);
+    outer.controls().push_back(inner);
     CHECK(!inner.scrolling() && r.right());
     {
         scroll_panel<surface_type> brief;
         panel<surface_type> t;
-        r.root.add(brief);
+        r.root.controls().push_back(brief);
         brief.bounds(srect16(0, 0, 119, 89));
-        brief.add(t);
+        brief.controls().push_back(t);
         t.bounds(srect16(0, 0, 9, 999));
         r.drag(30, 45, 30, 15, 6, 16);
         CHECK(brief.scrolling());
@@ -688,7 +688,7 @@ TEST(list_only_draws_what_shows) {
     } a;
     r.root.controls({&l});
     l.bounds(srect16(10, 10, 109, 69));
-    l.font(font());
+    l.font(test_font());
     l.font_size(10);
     CHECK_EQ(l.row_height(), 20);
     l.items([](size_t i, void* s) -> const char* {
@@ -747,7 +747,7 @@ TEST(drop_down_opens_over_everything) {
         in.controls({&d});
         d.bounds(srect16(5, 2, 69, 21));
         under.bounds(srect16(0, 40, 119, 89));
-        d.items().font(font());
+        d.items().font(test_font());
         d.items().font_size(8);
         d.items().items(items);
         d.hint("pick");
@@ -797,7 +797,7 @@ TEST(drop_down_opens_over_everything) {
         d.open();
         CHECK_EQ(d.items().bounds().y2, 200 + 2 - s.scroll_y() - 1);
         CHECK(r.right());
-        r.root.clear();
+        r.root.controls().clear();
     }
     CHECK(r.right());
     // one that goes away while it's open
@@ -810,4 +810,38 @@ TEST(drop_down_opens_over_everything) {
         CHECK(d.is_open());
     }
     CHECK(r.root.first() == nullptr && r.right());
+}
+TEST(graph_and_list_are_containers) {
+    int16_t memory[4], memory2[4];
+    graph_line a(memory, 4, uix_pixel(255, 0, 0, 255)), b(memory2, 4, uix_pixel(0, 255, 0, 255));
+    CHECK(a.empty() && a.begin() == a.end());
+    for (int16_t i = 1; i <= 6; ++i) a.push_back(i);  // (the first two are lost)
+    int sum = 0, last = 2;
+    bool rising = true;
+    for (int16_t s : a) {
+        rising = rising && s == ++last;
+        sum += s;
+    }
+    CHECK(rising && sum == 3 + 4 + 5 + 6);
+    CHECK(a.full() && a.front() == 3 && a.back() == 6 && a.end() - a.begin() == 4);
+    graph<surface_type> g;
+    CHECK(g.lines().empty() && g.lines().size() == 0);
+    g.lines({&a, &b});
+    CHECK(g.lines().size() == 2 && &g.lines().front() == &a);
+    g.add({7, 70});
+    int newest = 0;
+    for (graph_line& l : g.lines()) newest += l.back();
+    CHECK_EQ(newest, 77);
+
+    list<surface_type> l;
+    CHECK(l.items().empty());
+    l.items({"one", "two", "three"});
+    size_t letters = 0;
+    for (const char* t : l.items()) letters += strlen(t);
+    CHECK_EQ(letters, size_t(11));
+    CHECK(l.items().size() == 3 && strcmp(l.items()[1], "two") == 0 && strcmp(l.items().back(), "three") == 0);
+    l.items([](size_t i, void*) { return i % 2 != 0 ? "odd" : "even"; }, 5);
+    int odd = 0;
+    for (const char* t : l.items()) odd += strcmp(t, "odd") == 0;
+    CHECK_EQ(odd, 2);
 }

@@ -81,10 +81,10 @@ class edge_view final {
 /// buffer first and then an allocator. A line that carries on from the one
 /// before costs 8 bytes, any other 16.
 class edge_list final {
-    using vertex = edge_view::vertex;
-    vertex* m_data;
+    using vertex_type = edge_view::vertex;
+    vertex_type* m_data;
     size_t m_cap;
-    vertex* m_buffer;  // the caller's
+    vertex_type* m_buffer;  // the caller's
     size_t m_buffer_cap;
     allocator* m_alloc;
     size_t m_max;  // in vertices; 0: no limit
@@ -94,14 +94,14 @@ class edge_list final {
     bool grow() {
         if (m_alloc == nullptr || (m_max != 0 && m_cap >= m_max)) return false;
         size_t cap = m_cap < 16 ? 32 : m_cap * 2;
-        if (cap <= m_cap || cap > size_t(~size_t(0)) / sizeof(vertex)) return false;
+        if (cap <= m_cap || cap > size_t(~size_t(0)) / sizeof(vertex_type)) return false;
         if (m_max != 0 && cap > m_max) cap = m_max;
-        vertex* p;
+        vertex_type* p;
         if (owns()) {
-            p = reallocate_array<vertex>(*m_alloc, m_data, m_cap, cap);
+            p = reallocate_array<vertex_type>(*m_alloc, m_data, m_cap, cap);
         } else {
-            p = allocate_array<vertex>(*m_alloc, cap);
-            if (p != nullptr && m_view.m_count != 0) memcpy(static_cast<void*>(p), m_data, m_view.m_count * sizeof(vertex));
+            p = allocate_array<vertex_type>(*m_alloc, cap);
+            if (p != nullptr && m_view.m_count != 0) memcpy(static_cast<void*>(p), m_data, m_view.m_count * sizeof(vertex_type));
         }
         if (p == nullptr) return false;
         m_data = p;
@@ -110,7 +110,7 @@ class edge_list final {
     }
     bool put(int32_t x, int32_t y, bool start) {
         if (m_view.m_count == m_cap && !grow()) return false;
-        m_data[m_view.m_count++] = vertex{x * 2 + (start ? 1 : 0), y};
+        m_data[m_view.m_count++] = vertex_type{x * 2 + (start ? 1 : 0), y};
         return true;
     }
     // collects lines
@@ -188,10 +188,10 @@ class edge_list final {
     bool empty() const { return m_view.m_count == 0; }
     /// @brief The bytes the lines take.
     /// @return the bytes the lines take
-    size_t size_bytes() const { return m_view.m_count * sizeof(vertex); }
+    size_t size_bytes() const { return m_view.m_count * sizeof(vertex_type); }
     /// @brief The bytes the list holds, used or not.
     /// @return the bytes the list holds
-    size_t capacity_bytes() const { return m_cap * sizeof(vertex); }
+    size_t capacity_bytes() const { return m_cap * sizeof(vertex_type); }
 
     /// @brief The pixels the shape can touch.
     /// @param out_bounds receives the result
@@ -209,12 +209,12 @@ class edge_list final {
 
    private:
     edge_list(void* buffer, size_t size, allocator* alloc, size_t max_size)
-        : m_data(nullptr), m_cap(0), m_buffer(nullptr), m_buffer_cap(0), m_alloc(alloc), m_max(max_size / sizeof(vertex)), m_view() {
+        : m_data(nullptr), m_cap(0), m_buffer(nullptr), m_buffer_cap(0), m_alloc(alloc), m_max(max_size / sizeof(vertex_type)), m_view() {
         if (max_size != 0 && m_max == 0) m_max = 1;  // too small to hold a line, but still a limit
-        const uintptr_t skip = (0u - uintptr_t(buffer)) & uintptr_t(alignof(vertex) - 1);
-        if (buffer != nullptr && size >= skip + sizeof(vertex)) {
-            m_buffer = reinterpret_cast<vertex*>(static_cast<uint8_t*>(buffer) + skip);
-            m_buffer_cap = (size - size_t(skip)) / sizeof(vertex);
+        const uintptr_t skip = (0u - uintptr_t(buffer)) & uintptr_t(alignof(vertex_type) - 1);
+        if (buffer != nullptr && size >= skip + sizeof(vertex_type)) {
+            m_buffer = reinterpret_cast<vertex_type*>(static_cast<uint8_t*>(buffer) + skip);
+            m_buffer_cap = (size - size_t(skip)) / sizeof(vertex_type);
         }
         m_data = m_buffer;
         m_cap = m_buffer_cap;

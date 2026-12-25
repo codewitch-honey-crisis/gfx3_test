@@ -67,7 +67,7 @@ class controls_demo final {
     }
     void look(bool light) {
         m_scroll.theme(light ? &uix::light_theme : nullptr);
-        for (int i = 0; i < 3; ++i) m_pages[i].background_color(light ? (i & 1 ? uix::color32(236, 240, 245, 255) : uix::color32(250, 251, 253, 255)) : i & 1 ? uix::color32(26, 30, 38, 255) : uix::color32(16, 18, 22, 255));
+        for (int i = 0; i < 3; ++i) m_pages[i].background_color(light ? (i & 1 ? uix::uix_pixel(236, 240, 245, 255) : uix::uix_pixel(250, 251, 253, 255)) : i & 1 ? uix::uix_pixel(26, 30, 38, 255) : uix::uix_pixel(16, 18, 22, 255));
         m_picture.background_color(m_pages[1].background_color());
         m_root.background_color(m_pages[0].background_color());
     }
@@ -104,7 +104,7 @@ class controls_demo final {
    public:
     explicit controls_demo(display_type& display, gfx::allocator& big = gfx::default_allocator(), gfx::allocator& small = gfx::default_allocator())
         : m_font_stream(monoxbold_data, sizeof(monoxbold_data)), m_decoder(m_font_stream), m_font(m_decoder), m_picture_stream((const uint8_t*)svg(), strlen(svg())), m_picture_decoder(m_picture_stream),
-          m_picture_image(m_picture_decoder), m_star(), m_cache(small), m_glyphs(small, 32768), m_display(display), m_line1(k_samples, uix::color32(0, 200, 83, 255), small), m_line2(k_samples, uix::color32(255, 171, 0, 255), small),
+          m_picture_image(m_picture_decoder), m_star(), m_cache(small), m_glyphs(small, 32768), m_display(display), m_line1(k_samples, uix::uix_pixel(0, 200, 83, 255), small), m_line2(k_samples, uix::uix_pixel(255, 171, 0, 255), small),
           m_qr(small), m_row_text(), m_chip_text(), m_clicks(0), m_status_text(), m_last(0), m_seed(7), m_touched(0), m_sampled(0), m_at(0) {
         (void)m_decoder.initialize();
         (void)m_picture_decoder.initialize();
@@ -190,12 +190,12 @@ class controls_demo final {
         m_picture.cache_allocator(&big);
         m_picture.bounds(cell(0, 9, 3, 13));
         m_icon.icon(m_star);
-        m_icon.color(uix::color32(255, 213, 79, 255));
+        m_icon.color(uix::uix_pixel(255, 213, 79, 255));
         m_icon.bounds(cell(3, 9, 4, 11));
         m_painter.on_paint_callback([](surface_type& to, const uix::paint_context& context, void* s) {
             const uix::ssize16 d = ((controls_demo*)s)->m_painter.dimensions();
-            static const gfx::gradient_stop<uix::color32> stops[] = {{0.f, uix::color32(255, 64, 129, 255)}, {1.f, uix::color32(64, 196, 255, 255)}};
-            const gfx::linear_gradient<uix::color32> rainbow(uix::spoint16(0, 0), uix::spoint16(int16_t(d.width - 1), 0), stops);
+            static const gfx::gradient_stop<uix::uix_pixel> stops[] = {{0.f, uix::uix_pixel(255, 64, 129, 255)}, {1.f, uix::uix_pixel(64, 196, 255, 255)}};
+            const gfx::linear_gradient<uix::uix_pixel> rainbow(uix::spoint16(0, 0), uix::spoint16(int16_t(d.width - 1), 0), stops);
             (void)gfx::draw::filled_ellipse(to, srect16(uix::spoint16(0, 0), d), rainbow, context.scratch());
         }, this);
         m_painter.bounds(cell(3, 11, 4, 13));
@@ -207,7 +207,7 @@ class controls_demo final {
         m_down.font(m_font);
         m_down.text("down");
         m_down.text_orientation(uix::text_orientation::vertical_down);
-        m_down.color(uix::color32(255, 138, 128, 255));
+        m_down.color(uix::uix_pixel(255, 138, 128, 255));
         m_down.bounds(cell(5, 9, 6, 13));
         m_pages[1].controls({&m_titles[1], &m_next[1], &m_graph, &m_qr, &m_bars, &m_tall_bars, &m_picture, &m_icon, &m_painter, &m_up, &m_down});
 
@@ -245,7 +245,7 @@ class controls_demo final {
             m_chips[i].text(m_chip_text[i]);
             m_chips[i].icon(m_star, uix::icon_side::left);
             m_chips[i].bounds(srect16(int16_t(i * w / 4), 0, int16_t((i + 1) * w / 4 - 1 - w / 60), int16_t(m_strip.dimensions().height - 1 - h / 40)));
-            m_strip.add(m_chips[i]);
+            m_strip.controls().push_back(m_chips[i]);
         }
         m_pages[2].controls({&m_titles[2], &m_next[2], &m_list, &m_choice, &m_choice2, &m_strip});
 

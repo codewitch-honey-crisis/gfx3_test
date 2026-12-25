@@ -459,7 +459,7 @@ class espmon final {
         m_disconnected.background_color(black());
         for (section* s : {&m_top, &m_bottom}) {
             s->label.font(m_font);
-            m_main.add(s->label);
+            m_main.controls().push_back(s->label);
             for (value_entry* e : {&s->value1, &s->value2}) {
                 e->label.font(m_font);
                 e->label.color(white());
@@ -469,9 +469,9 @@ class espmon final {
                 e->unit.color(white());
                 e->unit.text_orientation(uix::text_orientation::vertical_up);
                 e->unit.visible(false);
-                m_main.add(e->label);
-                m_main.add(e->unit);
-                m_main.add(e->bar);
+                m_main.controls().push_back(e->label);
+                m_main.controls().push_back(e->unit);
+                m_main.controls().push_back(e->bar);
             }
         }
         m_graph.lines({&m_lines[0], &m_lines[1], &m_lines[2], &m_lines[3]});
@@ -479,11 +479,11 @@ class espmon final {
         m_graph.background_color(black());
         m_graph.grid_color(color_type(128, 128, 128, 255));
         m_graph.cache_allocator(&graph_alloc);
-        m_main.add(m_graph);
+        m_main.controls().push_back(m_graph);
         m_message.font(m_font);
         m_message.color(white());
         m_message.text("[ disconnected ]");
-        m_disconnected.add(m_message);
+        m_disconnected.controls().push_back(m_message);
         m_display.draw_cache(&m_cache);
         m_display.glyph_cache(&m_glyphs);
         m_display.root(m_disconnected);

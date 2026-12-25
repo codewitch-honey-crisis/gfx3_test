@@ -20,14 +20,14 @@ uint8_t channel_of(uint32_t bits) {
 
 // one decode's memory
 struct tvg_image_decoder::run final {
-    using color = rgba_pixel<32>;
+    using color_type = rgba_pixel<32>;
     // a paint, and what it points to
     struct style final {
         uint8_t kind;
-        color flat;
-        gradient_stop<color> stops[2];
-        linear_gradient<color> linear;
-        radial_gradient<color> radial;
+        color_type flat;
+        gradient_stop<color_type> stops[2];
+        linear_gradient<color_type> linear;
+        radial_gradient<color_type> radial;
         style() : kind(style_flat), flat(), stops(), linear({}, {}, stops, 2), radial({}, 0, stops, 2) {}
         vector_paint paint() const { return kind == style_linear ? vector_paint(linear) : kind == style_radial ? vector_paint(radial) : vector_paint(flat); }
     };
@@ -38,7 +38,7 @@ struct tvg_image_decoder::run final {
     const tvg_image_decoder& d;
     helpers::byte_reader in;
     vector_image_sink& sink;
-    color* colors;
+    color_type* colors;
     uint32_t color_count, color_room;
     uint32_t* lengths;  // a path's, for each of its segments
     uint32_t length_room;
@@ -135,7 +135,7 @@ struct tvg_image_decoder::run final {
             } else {
                 for (uint8_t& v : c) v = d.m_colors == color_rgbaf32 ? channel_of(little(4)) : in.u8();
             }
-            colors[i] = color(c[0], c[1], c[2], c[3]);
+            colors[i] = color_type(c[0], c[1], c[2], c[3]);
             color_count = i + 1u;
         }
         return good();
@@ -143,10 +143,10 @@ struct tvg_image_decoder::run final {
 
     // ---- commands ----
 
-    color color_at(uint32_t index) {
+    color_type color_at(uint32_t index) {
         if (index < color_count) return colors[index];
         (void)fail(gfx_result::invalid_format);
-        return color();
+        return color_type();
     }
     bool read_style(unsigned kind, style& s) {
         s.kind = uint8_t(kind);
@@ -156,18 +156,18 @@ struct tvg_image_decoder::run final {
         }
         if (kind > style_radial) return fail(gfx_result::invalid_format);
         const point a = at(), b = at();
-        s.stops[0] = gradient_stop<color>(ufixed16_16(0), color_at(number()));
-        s.stops[1] = gradient_stop<color>(ufixed16_16(1), color_at(number()));
+        s.stops[0] = gradient_stop<color_type>(ufixed16_16(0), color_at(number()));
+        s.stops[1] = gradient_stop<color_type>(ufixed16_16(1), color_at(number()));
         if (a.x.raw == b.x.raw && a.y.raw == b.y.raw) {
             // it's all past its end
             s.kind = style_flat;
             s.flat = s.stops[1].color;
         } else if (kind == style_linear) {
-            s.linear = linear_gradient<color>({a.x, a.y}, {b.x, b.y}, s.stops, 2);
+            s.linear = linear_gradient<color_type>({a.x, a.y}, {b.x, b.y}, s.stops, 2);
         } else {
             const int64_t dx = int64_t(b.x.raw) - a.x.raw, dy = int64_t(b.y.raw) - a.y.raw;
             const uint32_t r = uint32_t(math::isqrt(uint64_t(dx * dx + dy * dy)));
-            s.radial = radial_gradient<color>({a.x, a.y}, fixed24_8::from_raw(int32_t(r > uint32_t(helpers::geometry_limit) ? uint32_t(helpers::geometry_limit) : r)), s.stops, 2);
+            s.radial = radial_gradient<color_type>({a.x, a.y}, fixed24_8::from_raw(int32_t(r > uint32_t(helpers::geometry_limit) ? uint32_t(helpers::geometry_limit) : r)), s.stops, 2);
         }
         return good();
     }
