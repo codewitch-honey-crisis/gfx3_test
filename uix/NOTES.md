@@ -10,7 +10,7 @@ The plan is `../uix 2.0 plan.md`, and the history is in `../NOTES.md`.
 - **The whole examples** in `examples.md` are `docs/samples/examples.hpp`, word for word, and `check_docs.py` complains if they aren't. Change both.
 - **The logo** is `logo.svg`, and it's kept to what gfx reads: the `pictures_and_icons` picture draws it with `skip_unreadable(false)`. The letters are strokes, so there's no font. `logo.png` and `logo.webp` were drawn from it with gfx, at twice its size.
 - `cover()`, `placed()` and `paint_controls()` are explained in section 8.5, with an example of each way to override a panel's `on_paint()`. The doc comments have the short version. If the names still aren't clear after that, it's the names that need changing.
-- The website is `../uix_web_tmp`, which reads these pages from GitHub (`DOCS_ROOT` in its `src/docs/DocPage.jsx`), so they show there once they're pushed.
+- The website is `../uix_web`, which reads these pages from GitHub (`DOCS_ROOT` in its `src/docs/DocPage.jsx`), so they show there once they're pushed.
 
 ## Where the docs weren't clear
 
