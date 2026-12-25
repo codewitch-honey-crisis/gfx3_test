@@ -1,3 +1,4 @@
+import Loading from '../components/Loading.jsx';
 import { useState, useEffect } from 'react';
 import Markdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
@@ -81,7 +82,7 @@ const DocPage = () => {
   }, [content, anchor])
 
   if (error) return <p className="error">Error: {error}</p>
-  if (!content) return <p>Loading...</p>
+  if (!content) return <Loading />
 
   return (
     <div className="doc">

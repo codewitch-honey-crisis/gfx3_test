@@ -310,13 +310,19 @@ class graph : public control<SurfaceType> {
     void on_paint(SurfaceType& to, const paint_context& context) override {
         const int w = width(), h = height();
         const srect16& clip = context.clip;
-        const pixel_type back = gfx::convert<pixel_type>(background_color()), line = gfx::convert<pixel_type>(grid_color());
-        if (reserve()) {
-            update_ring(back, context.scratch());
-            const int first = w - m_turn;
-            (void)gfx::draw::copy(to, spoint16(0, 0), m_ring, rect16(uint16_t(m_turn), 0, uint16_t(w - 1), uint16_t(h - 1)), copy_mode::blend, clip);
-            if (m_turn > 0) (void)gfx::draw::copy(to, spoint16(int16_t(first), 0), m_ring, rect16(0, 0, uint16_t(m_turn - 1), uint16_t(h - 1)), copy_mode::blend, clip);
-        } else {
+        const pixel_type back = helpers::to_pixel(to, background_color()), line = helpers::to_pixel(to, grid_color());
+        bool kept = false;
+        // (what's kept is in the display's pixels, without its palette, so there's no drawing lines on it if it has one)
+        if constexpr (!pixel_type::is_indexed) {
+            if (reserve()) {
+                kept = true;
+                update_ring(back, context.scratch());
+                const int first = w - m_turn;
+                (void)gfx::draw::copy(to, spoint16(0, 0), m_ring, rect16(uint16_t(m_turn), 0, uint16_t(w - 1), uint16_t(h - 1)), copy_mode::blend, clip);
+                if (m_turn > 0) (void)gfx::draw::copy(to, spoint16(int16_t(first), 0), m_ring, rect16(0, 0, uint16_t(m_turn - 1), uint16_t(h - 1)), copy_mode::blend, clip);
+            }
+        }
+        if (!kept) {
             (void)gfx::draw::fast_filled_rectangle(to, clip, back);
             if (w < 3 || h < 3) return;
             draw_lines(to, 0, 65536, 0, clip, context.scratch());
@@ -441,7 +447,7 @@ class graph : public control<SurfaceType> {
         changed();
     }
     /// @brief Sets where what's drawn is kept. PSRAM is a good place for it.
-    /// @param value the allocator (it must outlive the control), or null to keep nothing
+    /// @param value the allocator (it must outlive the control), or null to keep nothing. A display with a palette never does
     void cache_allocator(allocator* value) {
         release();
         m_alloc = value;

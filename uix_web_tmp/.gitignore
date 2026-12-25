@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Emscripten, which build-web.ps1 installs, and what it builds in
+.emsdk
+wasm/build

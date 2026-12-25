@@ -155,7 +155,7 @@ class list : public control<SurfaceType>, public scroll_area {
             if (t.x2 < t.x1) continue;
             helpers::text(destination, t, info, layout, look.foreground, r, context);
         }
-        for (int i = 0; i < int(s.border_width) && i * 2 < w && i * 2 < h; ++i) (void)gfx::draw::fast_rectangle(destination, all.inflate(int16_t(-i), int16_t(-i)), gfx::convert<typename SurfaceType::pixel_type>(s.border.color()));
+        for (int i = 0; i < int(s.border_width) && i * 2 < w && i * 2 < h; ++i) (void)gfx::draw::fast_rectangle(destination, all.inflate(int16_t(-i), int16_t(-i)), helpers::to_pixel(destination, s.border.color()));
         paint_bars(destination, context, s.foreground.color());
     }
 

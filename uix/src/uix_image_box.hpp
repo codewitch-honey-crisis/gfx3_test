@@ -61,18 +61,21 @@ class image_box : public control<SurfaceType> {
         return gfx::draw::fast_image(to, spoint16(int16_t((int(room.width) - size.width) / 2), int16_t((int(room.height) - size.height) / 2)), *m_image, scale, m_rotation);
     }
     bool fill_cache() {
-        if (m_cache != nullptr) return true;
-        if (m_alloc == nullptr || m_failed || (!k_see_through && helpers::alpha_of(m_background) != 255)) return false;
-        const size16 d(uint16_t(this->dimensions().width), uint16_t(this->dimensions().height));
-        m_cache_size = size_t(bitmap_type::sizeof_buffer(d));
-        m_cache = m_alloc->allocate(m_alloc->state, m_cache_size, gfx::max_align);
-        if (m_cache != nullptr) {
-            bitmap_type bmp(d, m_cache);
-            (void)bmp.fill(gfx::convert<CachePixelType>(m_background));
-            if (draw(bmp) == uix_result::success) return true;
-            release();
+        // (pixels that are indices need the display's palette, so they aren't cached)
+        if constexpr (!CachePixelType::is_indexed) {
+            if (m_cache != nullptr) return true;
+            if (m_alloc == nullptr || m_failed || (!k_see_through && helpers::alpha_of(m_background) != 255)) return false;
+            const size16 d(uint16_t(this->dimensions().width), uint16_t(this->dimensions().height));
+            m_cache_size = size_t(bitmap_type::sizeof_buffer(d));
+            m_cache = m_alloc->allocate(m_alloc->state, m_cache_size, gfx::max_align);
+            if (m_cache != nullptr) {
+                bitmap_type bmp(d, m_cache);
+                (void)bmp.fill(gfx::convert<CachePixelType>(m_background));
+                if (draw(bmp) == uix_result::success) return true;
+                release();
+            }
+            m_failed = true;  // (there's no use trying every time)
         }
-        m_failed = true;  // (there's no use trying every time)
         return false;
     }
 
@@ -80,10 +83,12 @@ class image_box : public control<SurfaceType> {
     void on_resize() override { release(); }
     void on_paint(SurfaceType& destination, const paint_context& context) override {
         if (m_image == nullptr) return helpers::fill(destination, context.clip, m_background);
-        if (fill_cache()) {
-            const const_bitmap<CachePixelType> bmp(size16(uint16_t(this->dimensions().width), uint16_t(this->dimensions().height)), m_cache);
-            (void)gfx::draw::copy(destination, spoint16(context.clip.x1, context.clip.y1), bmp, rect16(context.clip));
-            return;
+        if constexpr (!CachePixelType::is_indexed) {
+            if (fill_cache()) {
+                const const_bitmap<CachePixelType> bmp(size16(uint16_t(this->dimensions().width), uint16_t(this->dimensions().height)), m_cache);
+                (void)gfx::draw::copy(destination, spoint16(context.clip.x1, context.clip.y1), bmp, rect16(context.clip));
+                return;
+            }
         }
         helpers::fill(destination, context.clip, m_background);
         (void)draw(destination);

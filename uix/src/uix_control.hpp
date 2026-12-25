@@ -457,11 +457,24 @@ void with_paint(const uix_paint& paint, const srect16& fit, const Draw& draw) {
 #endif
     if (alpha_of(paint.color()) != 0) draw(paint.color());
 }
+// a color as one of a surface's own pixels: the nearest in its palette, if it has one
+template <typename SurfaceType>
+typename SurfaceType::pixel_type to_pixel(const SurfaceType& to, uix_pixel c) {
+    using pixel_type = typename SurfaceType::pixel_type;
+    if constexpr (pixel_type::is_indexed) {
+        pixel_type result;
+        if (to.palette() != nullptr) (void)to.palette()->nearest(gfx::convert<typename SurfaceType::palette_type::mapped_pixel_type>(c), &result);
+        return result;
+    } else {
+        (void)to;
+        return gfx::convert<pixel_type>(c);
+    }
+}
 // a rectangle in a color that may be seen through
 template <typename SurfaceType>
 void fill(SurfaceType& to, const srect16& r, uix_pixel c) {
     if (r.x2 < r.x1 || r.y2 < r.y1) return;
-    if (alpha_of(c) == 255) (void)gfx::draw::fast_filled_rectangle(to, r, gfx::convert<typename SurfaceType::pixel_type>(c));
+    if (alpha_of(c) == 255) (void)gfx::draw::fast_filled_rectangle(to, r, to_pixel(to, c));
     else if (alpha_of(c) != 0) (void)gfx::draw::filled_rectangle(to, r, c);
 }
 // part of a rectangle in any paint: one that's fitted, is to all of it

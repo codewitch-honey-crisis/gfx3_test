@@ -1,4 +1,5 @@
-import { Light as SyntaxHighlighter } from 'react-syntax-highlighter';
+// (from the file it's in. The package's own index brings in every language there is, which is 500 files when it's being worked on)
+import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/light';
 import c from 'react-syntax-highlighter/dist/esm/languages/hljs/c';
 import cmake from 'react-syntax-highlighter/dist/esm/languages/hljs/cmake';
 import cpp from 'react-syntax-highlighter/dist/esm/languages/hljs/cpp';

@@ -2,6 +2,7 @@ import logo from './assets/logo.svg';
 
 const BASE = import.meta.env.BASE_URL;
 const PAGES = [
+  ["designer", "Designer"],
   ["docs", "Documentation"]
 ];
 
