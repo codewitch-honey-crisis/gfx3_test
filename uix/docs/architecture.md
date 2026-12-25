@@ -26,6 +26,18 @@ your loop ── update() ──► display ──► reads each input ──►
 
 There's no "screen" that's apart from these. A screen is a panel, and [changing screens](display.md#2.6) is giving the display another root.
 
+![A display that shows a title and a box with a slider and a button in it, beside a tree: the display has a root panel, that has a label and a framed panel, and the slider and the button are in that](images/parts.png)
+
+In code, that tree is two calls to `controls()` and one to `root()`:
+
+```cpp
+static uix::panel<surface_type> card;
+card.framed(true);                                  // it's drawn as a box
+card.controls({&volume, &ok});
+main_panel.controls({&title, &card});
+disp.root(main_panel);
+```
+
 <a name="1.2"></a>
 
 ## 1.2 The display is hardware independent
@@ -139,6 +151,8 @@ So a root panel at 50% red is half red and half the display's background color. 
 main_panel.background(uix::uix_pixel(255, 0, 0, 128));                     // half red...
 disp.background_color(gfx::color<display_type::pixel_type>::white);        // ...on white, which makes it pink
 ```
+
+![Four root panels with a button on each: solid red, half red over black which is dark red, half red over white which is pink, and a gradient that fades out to white](images/backgrounds.png)
 
 [→ The display](display.md)
 

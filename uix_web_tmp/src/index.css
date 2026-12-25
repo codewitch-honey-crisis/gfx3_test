@@ -1,0 +1,294 @@
+/* The style of the whole site. It's GFX's, in the colors of UIX's logo: the slate of its
+   letters, and the silver of its window. */
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+
+:root {
+  --slate: #22384f;
+  --silver: #b4c2d1;
+
+  --page: #ffffff;
+  --surface: #f1f4f8;
+  --line: #d0d9e3;
+  --ink: #1b2b3c;
+  --muted: #54667a;
+  --link: #1c5d94;
+  --error: #c01818;
+
+  --code-keyword: #1c5d94;
+  --code-type: #086484;
+  --code-string: #0f6b48;
+  --code-number: #a81f64;
+  --code-meta: #7336a8;
+  --code-comment: #5c6b7d;
+
+  --sans: "IBM Plex Sans Variable", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+
+  color-scheme: light dark;
+  font-family: var(--sans);
+  font-size: 100%;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--page);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #121c27;
+    --surface: #1a2735;
+    --line: #33465a;
+    --ink: #e3eaf2;
+    --muted: #a2b2c3;
+    --link: #9cc8ee;
+    --error: #ff8f8f;
+
+    --code-keyword: #9cc8ee;
+    --code-type: #8edbe0;
+    --code-string: #8fdcb3;
+    --code-number: #ff9fc2;
+    --code-meta: #cdaaf5;
+    --code-comment: #91a2b4;
+  }
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+/* ---- text ---- */
+h1, h2, h3, h4 {
+  line-height: 1.25;
+  font-weight: 650;
+  margin: 2.25rem 0 0.75rem;
+}
+h1 {
+  font-size: 2.1rem;
+  margin-top: 0;
+}
+h2 {
+  font-size: 1.5rem;
+}
+h3 {
+  font-size: 1.2rem;
+}
+h4 {
+  font-size: 1rem;
+}
+a {
+  color: var(--link);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+}
+.error {
+  color: var(--error);
+}
+
+/* ---- the frame around every page ---- */
+.siteBar {
+  background: var(--slate);
+  color: #ffffff;
+}
+.siteBar > div {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0.75rem 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 2rem;
+}
+.siteBar img {
+  display: block;
+  height: 2.25rem;
+  width: auto;
+}
+.siteBar nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+}
+.siteBar nav a {
+  color: #ffffff;
+  text-decoration: none;
+  padding: 0.25rem 0;
+  border-bottom: 2px solid transparent;
+}
+.siteBar nav a:hover {
+  border-bottom-color: #ffffff80;
+}
+.siteBar nav a[aria-current] {
+  border-bottom-color: var(--silver);
+}
+.siteBar :focus-visible {
+  outline-color: var(--silver);
+}
+main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.5rem 5rem;
+}
+main > p {
+  max-width: 44rem;
+}
+/* the front page: what it is, beside a picture of it */
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 3rem;
+  align-items: center;
+}
+.intro .logo {
+  display: block;
+  width: 9rem;
+  height: auto;
+  margin-bottom: 1.5rem;
+}
+.intro > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.toolList {
+  list-style: none;
+  padding: 0;
+  margin: 2rem 0;
+  border-top: 1px solid var(--line);
+  max-width: 44rem;
+}
+.toolList li {
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.toolList a {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+.toolList p {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+}
+
+/* ---- code, here and in the docs ---- */
+code, pre {
+  font-family: var(--mono);
+  font-size: 0.875rem;
+}
+:not(pre) > code {
+  background: var(--surface);
+  border-radius: 3px;
+  padding: 0.1em 0.3em;
+  overflow-wrap: break-word;
+}
+pre {
+  margin: 1rem 0;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  line-height: 1.55;
+  overflow: auto;
+  tab-size: 4;
+}
+.hljs-keyword, .hljs-literal, .hljs-attribute {
+  color: var(--code-keyword);
+}
+.hljs-type, .hljs-built_in, .hljs-title, .hljs-section, .hljs-attr {
+  color: var(--code-type);
+}
+.hljs-string {
+  color: var(--code-string);
+}
+.hljs-number, .hljs-symbol {
+  color: var(--code-number);
+}
+.hljs-meta, .hljs-meta .hljs-keyword {
+  color: var(--code-meta);
+}
+.hljs-meta .hljs-string {
+  color: var(--code-string);
+}
+.hljs-comment, .hljs-doctag {
+  color: var(--code-comment);
+}
+
+/* ---- the documentation ---- */
+.doc > :first-child {
+  margin-top: 0;
+}
+.doc h5 {
+  margin: 0 0 1rem;
+  font-size: 1rem;
+  color: var(--muted);
+}
+.doc > p, .doc > ul, .doc > ol, .doc > blockquote {
+  max-width: 46rem;
+}
+.doc h2 {
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.doc li {
+  margin: 0.2rem 0;
+}
+/* the pictures have a light background of their own, so it's the same in either theme */
+.doc img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.doc table {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 1rem 0;
+}
+.doc th, .doc td {
+  padding: 0.45rem 1.25rem 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.doc th {
+  border-bottom: 2px solid var(--muted);
+}
+.doc thead:not(:has(th:not(:empty))) {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  main {
+    padding: 1.5rem 1rem 3rem;
+  }
+  .intro {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+  }
+  .siteBar > div {
+    padding: 0.75rem 1rem;
+  }
+  .siteBar nav {
+    gap: 0.25rem 1.1rem;
+    font-size: 0.95rem;
+  }
+}

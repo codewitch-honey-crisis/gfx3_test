@@ -20,6 +20,19 @@ UIX takes none by itself. Controls, displays and inputs are objects of yours, an
 
 If there isn't enough memory for a cache, the control draws without it. If there isn't enough for something that it can't do without, you're told: `qr_code::text()` returns `out_of_memory`, and `graph_line::capacity()` is 0.
 
+So on a board with a little fast memory and a lot of slow memory, the buffers go in the first and the caches in the second:
+
+```cpp
+alignas(4) static uint8_t fast1[320 * 24 * 2], fast2[320 * 24 * 2];
+disp.buffers(uix::update_mode::partial, sizeof(fast1), fast1, fast2);
+
+usage.cache_allocator(&psram);                        // width x height x 2 bytes, at 16 bits a pixel
+picture.background_color(uix::uix_pixel(0, 0, 0, 255));
+picture.cache_allocator(&psram);
+static uix::graph_line day_long(1440, uix::uix_pixel(0, 200, 83, 255), psram);     // 2880 bytes
+static uix::qr_code<surface_type> code(psram);
+```
+
 **What you don't use isn't linked.** Each control is a template, and scrolling and touch are objects that you make.
 
 To hold it all in one place, make a class that has the controls as members, and sets them up in its constructor. `controls_demo.hpp`, in the test repository's `uix_demo`, does that with every control there is.

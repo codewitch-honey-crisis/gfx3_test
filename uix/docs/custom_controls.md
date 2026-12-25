@@ -38,6 +38,10 @@ A setter does three things: it stops if nothing's changed, stores the value, and
 
 (`this->` is because the base class is a template. If you only have one display, derive from `uix::control<surface_type>` and leave out both.)
 
+![An led that's off and one that's on, framed_panel, sky_panel, and spinner four times as it goes round](images/custom.png)
+
+These are the controls that are written on this page.
+
 <a name="8.2"></a>
 
 ## 8.2 Painting
@@ -169,6 +173,8 @@ There are three helpers:
                        ▲
                        cover() returns this: nothing before it can be seen
   ```
+
+  ![Rectangles A, B and C, each over the last. Where the clip's all inside C, cover() gives C, and where it's over parts of all three it gives null](images/covering.png)
 
   So the background needn't be painted, and `paint_controls()` can begin with C. It's null if there's no such control, and then the background shows. **It only saves time.** Without it you'd paint your background and call `paint_controls(destination, context)`, and it would look the same.
 

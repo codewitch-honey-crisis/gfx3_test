@@ -36,6 +36,12 @@ If it's in more than one of those states, the first of them is the one that's us
 
 There are two themes to begin with: `default_theme`, which is light on dark, and `light_theme`.
 
+![The same screen in default_theme and in light_theme](images/themes.png)
+
+And this is each of their states:
+
+![A button, a slider, a switch and a list in both themes, when they're normal, hovered, focused, pressed and disabled](images/states.png)
+
 <a name="5.2"></a>
 
 ## 5.2 Which theme a control has
@@ -68,6 +74,35 @@ A theme can be `constexpr` too, and then it's in flash. It's about 680 bytes on 
 
 If you change a theme that's being used, call `invalidate()` on what uses it: nothing else says that it's changed.
 
+![Three themes: square and orange, one with gradients and shadows, and a round pink one with no outlines](images/own_themes.png)
+
+The one in the middle is `light_theme` with a few changes. (For an application, make them in the other states too.)
+
+```cpp
+static constexpr uix::uix_stop silver[] = {{0, uix::uix_pixel(255, 255, 255, 255)}, {1, uix::uix_pixel(206, 216, 230, 255)}};
+static constexpr uix::uix_stop bright[] = {{0, uix::uix_pixel(255, 145, 0, 255)}, {1, uix::uix_pixel(245, 0, 87, 255)}};
+static uix::control_theme glossy = uix::light_theme;
+glossy.normal.background = silver;
+glossy.normal.accent = {bright, uix::gradient_fit::across};
+glossy.normal.handle.background = {bright, uix::gradient_fit::diagonal};
+glossy.normal.handle.border = uix::uix_pixel(255, 255, 255, 255);
+glossy.normal.shadow_color = uix::uix_pixel(20, 40, 80, 90);
+glossy.normal.shadow = uix::shadow_style({0, 2}, 4);
+main_panel.theme(&glossy);
+```
+
+And the round one has a color of its own for everything:
+
+```cpp
+static uix::control_theme soft = uix::light_theme;
+soft.normal.radius = 255;
+soft.normal.border_width = 0;
+soft.normal.background = uix::uix_pixel(248, 218, 230, 255);
+soft.normal.accent = uix::uix_pixel(216, 67, 130, 255);
+soft.normal.foreground = uix::uix_pixel(96, 24, 56, 255);
+soft.normal.handle.border = soft.normal.accent;
+```
+
 <a name="5.4"></a>
 
 ## 5.4 Paints: colors, gradients and textures
@@ -78,6 +113,8 @@ Wherever something takes a `uix_paint`, **give it a color, and that's all there 
 main_panel.background(uix::uix_pixel(16, 18, 22, 255));
 main_panel.background(gfx::color<gfx::rgb_pixel<16>>::navy);
 ```
+
+![A panel in a color, in gradients that go down, across, diagonally and outward, and in a woven texture](images/paints.png)
 
 It takes these as well:
 
@@ -123,6 +160,10 @@ raised.pressed.shadow = uix::shadow_style({0, 2}, 4).as_inset();   // pressed in
 main_panel.theme(&raised);
 ```
 
+![White buttons with a small shadow, a big one, a blue glow, a hard one, and an inset one](images/shadows.png)
+
+Under each is what its `shadow_style` was made with: how far it's moved, and its blur. With no offset and a bright color it's a glow, and with no blur it's a hard edge.
+
 Buttons, switches, drop-downs and panels that are `framed()` have them, and so do handles.
 
 - **It's outside of the control**, on the panel that it's in, and doesn't change its `bounds()`. Leave room for it: it's cut off at the panel's edges, and other controls that are behind are drawn under it.
@@ -145,6 +186,8 @@ square.normal.handle.border_width = 1;
 square.normal.track_radius = 4;                       // or its corners would stick out of a switch's round ends
 volume.theme(&square);
 ```
+
+![Sliders and switches with four kinds of handle: round and white, square and yellow as in the example, metal with a shadow, and pink on dark pink](images/handles.png)
 
 A slider makes its handle smaller to leave room for a shadow. A switch doesn't draw its handle's border, and the mark on a knob is only the handle's background.
 

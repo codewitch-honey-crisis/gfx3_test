@@ -7,3 +7,4 @@ dependencies:
 files:
   exclude:
     - "tests/**/*"
+    - "docs/samples/**/*"

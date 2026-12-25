@@ -33,6 +33,10 @@ and whatever knows that the transfer is done, usually an interrupt, calls `lcd.f
 
 **Partial** is for panels with memory of their own: most SPI, I2C and parallel ones. The buffers hold a piece of the display at a time, and a tenth of it is a good size.
 
+![A screen that's outlined where each of its 10 flushes was, and the same screen with only its slider outlined, which is 9% of the pixels](images/strips.png)
+
+These are the flushes of a display whose buffer is a tenth of it. The first frame takes ten. After that, only what's changed is drawn and sent.
+
 | buffers | |
 | --- | --- |
 | 1 | It's drawn in, then sent, by turns. All there's any use for without DMA. |
@@ -48,6 +52,15 @@ and whatever knows that the transfer is done, usually an interrupt, calls `lcd.f
 | 3 | For those frames: there's always one to draw in. |
 
 In direct mode UIX keeps track of what each buffer has missed while the others were showing, and brings it up to date. You don't have to copy anything.
+
+```cpp
+// two whole frames, in external memory, for an RGB panel of 800x480
+static uix::display<gfx::rgb_pixel<16>> wide({800, 480});
+const size_t frame = 800 * 480 * 2;
+void* const frame1 = psram.allocate(psram.state, frame, 64);
+void* const frame2 = psram.allocate(psram.state, frame, 64);
+wide.buffers(uix::update_mode::direct, frame, frame1, frame2);
+```
 
 `buffers()` can be called again to change them. It's `invalid_state` while the panel has one.
 
@@ -140,6 +153,8 @@ ok.on_event_callback([](const uix::event& e, uix::control_base&, void*) {
     return true;
 });
 ```
+
+![Two screens, with an arrow each way between them: main_panel has a button that says Settings, and settings_panel has one that says Back](images/screens.png)
 
 It can be done at any time, even in an event handler or the middle of a frame. The panel that was showing keeps its controls and what they hold, so going back to it is only `disp.root(main_panel)`. Fingers that were on it are let go of, with a `cancel`, and it loses the focus.
 

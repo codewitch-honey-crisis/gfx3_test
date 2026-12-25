@@ -20,6 +20,18 @@ const uix::ssize16 size = title.dimensions();
 
 As everywhere in GFX, x2 and y2 are the last pixels that are *in* it.
 
+```cpp
+static uix::panel<surface_type> inner;
+inner.bounds({60, 50, 299, 159});                                  // in the root
+ok.bounds({40, 30, 159, 79});                                      // in inner, so at (100, 80) on the display
+inner.controls({&ok});
+main_panel.controls({&inner});
+```
+
+![A panel at (60, 50) in the root, with a button at (40, 30) in the panel. Another button goes past the panel's edges, and is cut off there](images/bounds.png)
+
+So to move a panel and all that's in it, move the panel.
+
 A new control has no size, so it isn't seen until it's given one. A control is cut off at its panel's edges, whatever it draws.
 
 To turn a place on the display into a control's own coordinates, as in an event handler, use `to_local()`.
@@ -58,6 +70,22 @@ main_panel.background(uix::uix_pixel(16, 18, 22, 255));
 ```
 
 **`framed(true)` draws it as a box**, in its theme's style: with a border, round corners and a shadow, if the theme has them. That makes a card. What's in it is only cut off at its edges, and not at its round corners, so leave a little room there.
+
+```cpp
+static uix::control_theme card_theme = uix::light_theme;
+card_theme.normal.background = uix::uix_pixel(255, 255, 255, 255);
+card_theme.normal.border_width = 0;
+card_theme.normal.radius = 14;
+card_theme.normal.shadow_color = uix::uix_pixel(20, 40, 80, 80);
+card_theme.normal.shadow = uix::shadow_style({0, 4}, 10);
+
+static uix::panel<surface_type> card;
+card.framed(true);
+card.theme(&card_theme);                                           // what's in it has this one too, unless it has its own
+card.controls({&title});
+```
+
+![Three panels: one with only a background, one that's framed in the light theme, and one that's framed in the theme above, which is white with round corners and a shadow](images/frames.png)
 
 <a name="3.4"></a>
 

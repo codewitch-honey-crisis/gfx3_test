@@ -19,7 +19,8 @@ gfx/                    gfx3 library under development (CMake target htcw_gfx)
   docs/                 the documentation: start at docs/index.md. samples/ draws its pictures
 uix/                    uix 2, the user interface library on gfx3 (CMake target htcw_uix; see `uix 2.0 plan.md`)
   src/, tests/          as gfx's
-  docs/                 the documentation: start at docs/index.md. tests/docs/check_docs.py compiles what's in it
+  docs/                 the documentation: start at docs/index.md. samples/ draws its pictures, and tests/docs/check_docs.py compiles what's in it
+uix_web_tmp/            uix's website: the documentation, read from uix/docs on GitHub (React and Vite)
 gfx2/                   gfx 2.11.9, patched to survive running out of memory; the bench's other half (see gfx2/CHANGES.md)
 tests/                  the test program (gfx3_test)
   CMakeLists.txt

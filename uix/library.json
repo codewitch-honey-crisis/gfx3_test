@@ -29,7 +29,8 @@
             "lib",
             "build",
             "dist",
-            "tests"
+            "tests",
+            "docs/samples"
         ]
     }
 }

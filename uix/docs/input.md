@@ -34,6 +34,20 @@ main_panel.on_event_callback([](const uix::event& e, uix::control_base& sender, 
 
 An `event` also has the `time`, and the `device` that it's from. From a touch panel or a mouse it has the `contact`, the `pointer` and the `location`, in the *display's* coordinates, and from a keyboard or a joypad the `key`, its `modifiers`, the `character` and whether it's a `repeat`.
 
+So a panel's handler can look after a whole page:
+
+```cpp
+main_panel.on_event_callback([](const uix::event& e, uix::control_base&, void*) {
+    if (e.type == uix::event_type::value_changed && e.target == &volume) level.value(volume.value());
+    else if (e.type == uix::event_type::value_changed && e.target == &wifi) connect();
+    else if (e.type == uix::event_type::click && e.target == &ok) save_settings();
+    else return false;                                // it's none of those, so somebody else may want it
+    return true;
+});
+```
+
+A class of yours can have its handler as a member. Give it `this`, and get it back from the `void*`. [The examples](examples.md) are all made that way.
+
 **Only return `true` for what you've handled.** A handler on the root panel that returns it for everything also takes the keys that would have moved the focus.
 
 **A handler can move, hide, add and remove controls**, and change the display's root. It mustn't destroy the control that the event's for, or anything that it's in.
@@ -117,6 +131,8 @@ A control can have it if it's `focusable()`, visible, enabled and on a display. 
 | an arrow, a joypad's pad or left stick | the nearest one that way |
 
 **A control that has it is drawn in the theme's `focused` style, once a key's been used.** Touching something gives it the focus too, but it doesn't look any different for it, so an application with only a touch panel never sees any of this.
+
+![Three buttons and a switch. After a touch, nothing's marked. After tab, the first has a yellow outline. After right and then down, the switch has it](images/focus.png)
 
 <a name="6.6"></a>
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compiles every C++ example in uix's docs, and checks that the links between the pages go somewhere.
+"""Compiles every C++ example in uix's docs, and checks that the links between the pages go somewhere, that
+every picture is there and is used, and that the whole examples are the ones that the pictures are drawn with.
 
     python3 tests/docs/check_docs.py <a build folder of the tests> [compiler]
 
@@ -21,13 +22,24 @@ for name, s in pages.items():
             continue
         page, _, anchor = link.partition('#')
         page = page or name
-        if page.startswith('../'):
+        if not page.endswith('.md') or page.startswith('../'):
             ok = os.path.exists(os.path.join(docs, page))
         else:
             ok = page in pages and (not anchor or anchor in anchors[page])
         if not ok:
             print('%s: a link to nothing: %s' % (name, link))
             bad += 1
+
+used = set(re.findall(r'\]\(images/([^)]+)\)', ''.join(pages.values())))
+for file in sorted(glob.glob(docs + '/images/*')):
+    if os.path.basename(file) not in used:
+        print('a picture that no page has: ' + os.path.basename(file))
+        bad += 1
+samples = open(os.path.join(docs, 'samples', 'examples.hpp'), encoding='utf-8').read()
+for code in re.findall(r'```cpp\n(class .*?)```', pages['examples.md'], re.S):
+    if code not in samples:
+        print('examples.md: not the same as in samples/examples.hpp: ' + code.partition('\n')[0])
+        bad += 1
 
 out, count = ['#include "doc_setup.hpp"\n'], 0
 for name, s in pages.items():

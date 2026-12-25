@@ -7,7 +7,11 @@ UIX is a user interface library for embedded and IoT devices. It draws with [GFX
 
 **It allocates nothing.** Every object is yours.
 
+![The same controls in the dark theme and in the light one: buttons, a switch, sliders, a progress bar, a battery, a knob, a gauge, a list, a drop-down and a QR code](images/gallery.png)
+
 > UIX 2 hasn't been released, and names can still change. What isn't in yet: encoders, animation, gestures other than scrolling, and layouts.
+
+![The words Hello from uix over a button that says OK, on a dark background](images/hello.png)
 
 ```cpp
 #include <gfx.hpp>
@@ -67,7 +71,7 @@ void loop_ui() {
 }
 ```
 
-There's more about `flush_complete()` in [section 2.3](display.md#2.3).
+There's more about `flush_complete()` in [section 2.3](display.md#2.3). For whole screens to begin from, see [the examples](examples.md).
 
 ---
 
@@ -93,6 +97,8 @@ In the examples, these exist unless an example makes its own:
 | `psram` | a `gfx::allocator` for external memory |
 
 Most calls that can fail return a `uix_result`, which is GFX's `gfx_result`. The examples leave out the checks where they'd get in the way.
+
+The pictures were drawn by UIX, by the program in [samples](samples/main.cpp).
 
 ---
 
@@ -167,5 +173,10 @@ Most calls that can fail return a `uix_result`, which is GFX's `gfx_result`. The
 9. [Memory](memory.md)
 10. [Configuration](configuration.md)
 11. [Migrating from UIX 1.x](migrating.md)
+12. [Whole examples](examples.md)
+    - 12.1 [A thermostat](examples.md#12.1)
+    - 12.2 [A monitor](examples.md#12.2)
+    - 12.3 [A page of settings](examples.md#12.3)
+    - 12.4 [Running them](examples.md#12.4)
 
 [→ How it fits together](architecture.md)

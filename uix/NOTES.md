@@ -4,13 +4,13 @@ The plan is `../uix 2.0 plan.md`, and the history is in `../NOTES.md`.
 
 ## Docs
 
-`docs/` has a page for each topic, made like gfx's. `tests/docs/check_docs.py` compiles every example in them, so run it when the API changes.
+`docs/` has a page for each topic, made like gfx's. `tests/docs/check_docs.py` compiles every example in them, so run it when the API changes. It also checks that each picture is there and is used.
 
-Still to be done, once the API review is over:
-
-- **Pictures**, drawn by a sample program as gfx's are. The ones that would help the most: each control in the control reference, the two themes side by side, the three `image_fit`s, and a panel in slices for `cover()`.
+- **The pictures** are drawn by `docs/samples`, with uix itself. Run it again when how a control looks changes: `cmake -S docs/samples -B docs/samples/build && cmake --build docs/samples/build && docs/samples/build/uix_doc_samples`. There's one function for each picture.
+- **The whole examples** in `examples.md` are `docs/samples/examples.hpp`, word for word, and `check_docs.py` complains if they aren't. Change both.
+- **The logo** is `logo.svg`, and it's kept to what gfx reads: the `pictures_and_icons` picture draws it with `skip_unreadable(false)`. The letters are strokes, so there's no font. `logo.png` and `logo.webp` were drawn from it with gfx, at twice its size.
 - `cover()`, `placed()` and `paint_controls()` are explained in section 8.5, with an example of each way to override a panel's `on_paint()`. The doc comments have the short version. If the names still aren't clear after that, it's the names that need changing.
-- The website's docs page reads gfx's docs only (`DOCS_ROOT` in `gfx_web/src/docs/DocPage.jsx`).
+- The website is `../uix_web_tmp`, which reads these pages from GitHub (`DOCS_ROOT` in its `src/docs/DocPage.jsx`), so they show there once they're pushed.
 
 ## Where the docs weren't clear
 

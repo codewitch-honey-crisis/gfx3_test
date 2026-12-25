@@ -33,13 +33,17 @@ extern uix::label<surface_type> title;
 extern uix::button<surface_type> ok;
 extern uix::slider<surface_type> volume;
 extern uix::switch_control<surface_type> wifi;
+extern uix::progress_bar<surface_type> level;
+extern uix::pointer_input touch;
+extern gfx::font_glyph_cache glyphs;
+extern uint8_t buffer1[320 * 24 * 2], buffer2[320 * 24 * 2];
 extern uix::image_box<surface_type> picture;
 extern uix::painter<surface_type> dial;
 extern uix::graph<surface_type> usage;
 extern uix::gauge<surface_type> speed;
 extern uix::icon_box<surface_type> logo;
 extern uix::panel<surface_type> logo_back;
-extern const gfx::const_bitmap<gfx::alpha_pixel<4>> logo_bitmap;
+extern const gfx::const_bitmap<gfx::alpha_pixel<4>> logo_bitmap, bell_bitmap;
 extern const gfx::bitmap<gfx::rgb_pixel<16>> wood_bitmap;
 extern uix::joypad_input pad;
 extern uix::qr_code<surface_type> link;
@@ -49,4 +53,9 @@ extern uix::drop_down<surface_type> theme_choice;
 extern const gfx::font& face;
 extern gfx::vector_image photo_image;
 extern gfx::allocator psram;
+// (it's in examples.md, and used there too)
+class thermostat {
+   public:
+    thermostat(display_type& disp, const gfx::font& face);
+};
 }  // namespace given

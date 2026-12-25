@@ -6,6 +6,16 @@
 
 Define these for the whole build, and not in one file, as they change the size of objects.
 
+**CMake**, after `add_subdirectory()`:
+```cmake
+target_compile_definitions(htcw_uix PUBLIC UIX_DIRTY_RECTS=32 UIX_NO_SHADOWS)
+```
+
+**PlatformIO:**
+```ini
+build_flags = -std=gnu++17 -DUIX_DIRTY_RECTS=32 -DUIX_NO_SHADOWS
+```
+
 | macro | begins as | |
 | --- | --- | --- |
 | `UIX_DIRTY_RECTS` | 16 | How many areas a display keeps track of, 1 to 255. There are four lists of them, at 8 bytes an area. More of them draw less when a lot of small things change at once. |
@@ -18,7 +28,7 @@ Define these for the whole build, and not in one file, as they change the size o
 
 `UIX_VERSION_MAJOR`, `UIX_VERSION_MINOR` and `UIX_VERSION_PATCH` are the headers' version, and `uix::version()` is that of the library that was linked.
 
-GFX has [its own](https://github.com/codewitch-honey-crisis/gfx/blob/main/gfx/docs/configuration.md). The one that matters most here is `GFX_STATIC_HEAP`, which gives GFX, and so UIX, [a heap of its own](https://github.com/codewitch-honey-crisis/gfx3_test/blob/main/gfx/docs/memory.md#11.7).
+GFX has [its own](https://github.com/codewitch-honey-crisis/gfx3_test/blob/main/gfx/docs/configuration.md). The one that matters most here is `GFX_STATIC_HEAP`, which gives GFX, and so UIX, [a heap of its own](https://github.com/codewitch-honey-crisis/gfx3_test/blob/main/gfx/docs/memory.md#11.7).
 
 **UIX doesn't need floating point**, and does none itself, so `GFX_NO_FLOATING_POINT` can be defined. Without it, whatever takes a size, an angle or a position in a gradient takes a `float` as well as whole and fixed point numbers: `title.font_size(17.5f)`.
 

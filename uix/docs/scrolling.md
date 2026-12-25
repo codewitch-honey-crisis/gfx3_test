@@ -21,6 +21,26 @@ What's in it has coordinates that begin at its top left *when it isn't scrolled*
 
 `scroll_ways(across, down)` keeps it to one way. It's both to begin with.
 
+![A panel of buttons: as it begins, scrolled halfway with a bar at its side, and pulled past its end, where there's a gap under the last button](images/scrolling.png)
+
+It's often a column of things, so put them there in a loop:
+
+```cpp
+static uix::button<surface_type> rows[6];
+static const char* const names[] = {"One", "Two", "Three", "Four", "Five", "Six"};
+for (int i = 0; i < 6; ++i) {
+    rows[i].font(face);
+    rows[i].font_size(18);
+    rows[i].text(names[i]);
+    rows[i].bounds(uix::srect16(uix::spoint16(10, int16_t(8 + i * 60)), uix::ssize16(136, 52)));
+    scroller.controls().push_back(rows[i]);
+}
+scroller.scroll_ways(false, true);                    // only down
+scroller.margin(8);
+```
+
+If it's only text, and there's a lot of it, use a [list](control_reference.md#4.11), as that has no control for each row.
+
 <a name="7.2"></a>
 
 ## 7.2 How it feels
@@ -48,6 +68,13 @@ It follows the finger, goes on when it's let go of, slowing by a tenth every 33 
 | `scrolling()` | Whether it's being dragged, or is still going. |
 
 A list also has `show(row)`, which scrolls just far enough for a row to be seen.
+
+```cpp
+scroller.scroll_to(0, 0);                             // back to the top
+scroller.scroll_to(ok.bounds());                      // as far as ok, which is in it
+scroller.scroll_to(0, scroller.scroll_dimensions().height, false);    // to the end, at once
+list1.show(list1.selected());
+```
 
 <a name="7.4"></a>
 

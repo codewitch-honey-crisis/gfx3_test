@@ -22,6 +22,23 @@ UIX 2 is a rewrite, on GFX 3. The feel is the same: you own the controls, the di
 | `screen_update_mode` | `update_mode`. Direct mode can have 1 to 3 buffers |
 | colors in the display's pixels | `uix_pixel` everywhere, but for `display.background_color()`, which is what a screen's was. [Section 1.7](architecture.md#1.7) says why |
 
+This is all of a screen with one button, in 2:
+
+```cpp
+static uix::button<surface_type> go;
+go.font(face);
+go.text("Go");
+go.bounds({110, 150, 209, 199});
+go.on_event_callback([](const uix::event& e, uix::control_base&, void*) {
+    if (e.type != uix::event_type::click) return false;       // what on_pressed_changed_callback was for
+    save_settings();
+    return true;
+});
+main_panel.controls({&go});                                   // register_control()
+main_panel.background(uix::uix_pixel(0, 0, 0, 255));          // background_color()
+disp.root(main_panel);                                        // active_screen()
+```
+
 **These are easy to miss:**
 
 - **Text isn't copied**, as it wasn't. But a label whose text was changed in place needs `text()` called again.
@@ -29,5 +46,7 @@ UIX 2 is a rewrite, on GFX 3. The feel is the same: you own the controls, the di
 - **Labels let touches through.** Call `touchable(true)` if one should take them.
 
 The color picker isn't in 2 yet.
+
+[→ Whole examples](examples.md)
 
 [← Configuration](configuration.md)

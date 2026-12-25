@@ -1,8 +1,12 @@
 # uix
 
+<img src="logo.png" alt="uix" width="236">
+
 A user interface library for embedded and IoT devices, drawn with [gfx](https://github.com/codewitch-honey-crisis/gfx) 3.
 
 **[Read the documentation](docs/index.md).**
+
+![The same controls in the dark theme and in the light one](docs/images/gallery.png)
 
 **This is uix 2, and it hasn't been released.** So far there's the display (its buffers, the areas to draw and the flushes, in partial and direct modes), a suite of controls, themes with gradients, textures and shadows, events, touch, mice, keyboards and joypads. Animation, other gestures, encoders and layouts are still to come. `../espmon` is Espmon's app on it, `../espmon_panels` has that on real panels, and what the rest will be is in [the plan](../uix%202.0%20plan.md).
 
@@ -93,7 +97,7 @@ Until gfx 3.0.0 is published, the package managers can't find it, so point your 
 
 ## Tests
 
-`tests/docs/check_docs.py` compiles the examples in the docs, and checks their links. It takes a build folder of the tests.
+`tests/docs/check_docs.py` compiles the examples in the docs, and checks their links and pictures. It takes a build folder of the tests. `docs/samples` is the program that draws the pictures.
 
 ```
 cmake -S tests -B tests/build && cmake --build tests/build && ctest --test-dir tests/build --output-on-failure
