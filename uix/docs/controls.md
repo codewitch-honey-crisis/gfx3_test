@@ -33,8 +33,9 @@ To turn a place on the display into a control's own coordinates, as in an event 
 | `visible(false)` | It isn't drawn, and it can't be touched. It keeps its place in the panel. |
 | `enabled(false)` | It's drawn in the theme's disabled colors, and so is everything in it. It still *takes* touches, and does nothing with them, so that they don't go to what's behind it. |
 | `touchable(false)` | It's drawn as usual, and touches go through it. Labels, pictures and gauges begin this way, so that a button with a label on it is all one button. |
+| `focusable(true)` | It can have [the focus](input.md#6.5), which is what keys go to. Buttons, sliders, knobs, switches, lists and drop-downs begin this way. |
 
-All three count for what's in a panel as well, except that what's in one that isn't `touchable()` can still be touched.
+The first three count for what's in a panel as well, except that what's in one that isn't `touchable()` can still be touched.
 
 <a name="3.3"></a>
 
@@ -50,11 +51,13 @@ main_panel.controls({&header, &list1, &ok});
 
 The array is only read there, so a temporary one is fine.
 
-A panel paints its `background_color()`, and then its controls. The color is transparent to begin with. Give the root panel a solid one: there's nothing behind that, and what's in the buffer isn't cleared for you.
+A panel paints its `background()`, and then its controls. It's a color, or [a gradient or a texture](themes.md#5.4), and it's transparent to begin with. Give the root panel a solid one, as then the display's own [background color](architecture.md#1.7) needn't be drawn under it.
 
 ```cpp
-main_panel.background_color(uix::uix_pixel(16, 18, 22, 255));
+main_panel.background(uix::uix_pixel(16, 18, 22, 255));
 ```
+
+**`framed(true)` draws it as a box**, in its theme's style: with a border, round corners and a shadow, if the theme has them. That makes a card. What's in it is only cut off at its edges, and not at its round corners, so leave a little room there.
 
 <a name="3.4"></a>
 

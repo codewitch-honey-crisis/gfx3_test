@@ -12,13 +12,13 @@ template <typename SurfaceType>
 class battery : public control<SurfaceType> {
     uint8_t m_level, m_low;
     bool m_charging;
-    uix::orientation m_orientation;
+    uix_orientation m_orientation;
     uix_pixel m_low_color;
 
    protected:
     void on_paint(SurfaceType& destination, const paint_context& context) override {
         const control_style& s = this->style();
-        const bool upright = m_orientation == uix::orientation::vertical;
+        const bool upright = m_orientation == uix::uix_orientation::vertical;
         const ssize16 d = this->dimensions();
         const int l = upright ? d.height : d.width, t = upright ? d.width : d.height;
         if (l < 8 || t < 5) return;
@@ -27,27 +27,27 @@ class battery : public control<SurfaceType> {
             return upright ? srect16(int16_t(side1), int16_t(l - 1 - to), int16_t(side2), int16_t(l - 1 - from)) : srect16(int16_t(from), int16_t(side1), int16_t(to), int16_t(side2));
         };
         draw_cache& cache = context.scratch();
-        const uix_pixel none(0, 0, 0, 0);
+        const uix_paint none;
         helpers::box(destination, part(body, l - 1, t / 4, t - 1 - t / 4), s.foreground, none, 0, line, cache, context.clip);
         helpers::box(destination, part(0, body - 1, 0, t - 1), none, s.foreground, line, t / 6, cache, context.clip);
         const int in = line * 2, room = body - in * 2, filled = (room * m_level + 50) / 100;
-        const uix_pixel fill = m_level <= m_low && !m_charging ? m_low_color : s.accent;
+        const uix_paint fill = m_level <= m_low && !m_charging ? uix_paint(m_low_color) : s.accent;
         // (never nothing, unless it's empty)
         if (m_level > 0 && t > in * 2) helpers::box(destination, part(in, in + (filled < 1 ? 1 : filled) - 1, in, t - 1 - in), fill, none, 0, t / 12, cache, context.clip);
         if (m_charging) {
             // a bolt, the same way up either way
-            const float w = float(upright ? t : body), h = float(upright ? body : t), x0 = 0.f, y0 = upright ? float(tip) : 0.f, u = (w < h ? w : h);
-            const float cx = x0 + (w - 1) / 2.f, cy = y0 + (h - 1) / 2.f;
-            static constexpr float shape[6][2] = {{.12f, -.36f}, {-.24f, .06f}, {-.03f, .06f}, {-.12f, .36f}, {.24f, -.07f}, {.03f, -.07f}};
-            pointr points[6];
-            for (int i = 0; i < 6; ++i) points[i] = pointr(cx + shape[i][0] * u, cy + shape[i][1] * u);
-            (void)gfx::draw::filled_polygon(destination, const_pathr(6, points), s.foreground, fill_rule::non_zero, cache, context.clip);
+            const int32_t w = upright ? t : body, h = upright ? body : t, u = (w < h ? w : h) * 256;
+            const int32_t cx = (w - 1) * 128, cy = (upright ? tip * 256 : 0) + (h - 1) * 128;
+            static constexpr int8_t shape[6][2] = {{12, -36}, {-24, 6}, {-3, 6}, {-12, 36}, {24, -7}, {3, -7}};  // hundredths
+            pointfx points[6];
+            for (int i = 0; i < 6; ++i) points[i] = pointfx(fixed24_8::from_raw(cx + shape[i][0] * u / 100), fixed24_8::from_raw(cy + shape[i][1] * u / 100));
+            helpers::with_paint(s.foreground, srect16(spoint16(0, 0), d), [&](const auto& p) { (void)gfx::draw::filled_polygon(destination, const_pathfx(6, points), p, fill_rule::non_zero, cache, context.clip); });
         }
     }
 
    public:
     /// @brief A full one, on its side.
-    battery() : m_level(100), m_low(15), m_charging(false), m_orientation(uix::orientation::horizontal), m_low_color(229, 57, 53, 255) { this->touchable(false); }
+    battery() : m_level(100), m_low(15), m_charging(false), m_orientation(uix::uix_orientation::horizontal), m_low_color(229, 57, 53, 255) { this->touchable(false); }
     /// @brief How full it is.
     /// @return from 0 to 100
     uint8_t level() const { return m_level; }
@@ -89,10 +89,10 @@ class battery : public control<SurfaceType> {
     }
     /// @brief Which way up it is.
     /// @return the orientation
-    uix::orientation orientation() const { return m_orientation; }
+    uix_orientation orientation() const { return m_orientation; }
     /// @brief Sets which way up it is: on its side, or standing.
     /// @param value the orientation
-    void orientation(uix::orientation value) {
+    void orientation(uix_orientation value) {
         if (value == m_orientation) return;
         m_orientation = value;
         this->invalidate();

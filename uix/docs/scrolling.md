@@ -31,6 +31,7 @@ It follows the finger, goes on when it's let go of, slowing by a tenth every 33 
 - **A slider or a knob keeps the finger**, if it's going the slider's way.
 - **In a panel inside another,** the inner one scrolls if it has somewhere to go, and otherwise the outer one does.
 - **Touching it while it's going** stops it, and does nothing else.
+- **With keys,** page up, page down, home and end scroll it, and it follows [the focus](input.md#6.5).
 
 <a name="7.3"></a>
 
@@ -42,7 +43,8 @@ It follows the finger, goes on when it's let go of, slowing by a tenth every 33 
 | --- | --- |
 | `scroll_to(x, y, smooth)` | Goes there: gradually, unless `smooth` is false. |
 | `scroll_x()` `scroll_y()` | How far it's scrolled. It's less than 0, or too many, while it's pulled past an end. |
-| `scroll_width()` `scroll_height()` | The most that it can be. |
+| `scroll_to(area, smooth)` | Scrolls just far enough for an area to be seen: a control's `bounds()`, say. |
+| `scroll_dimensions()` | The most that it can be scrolled, across and down: how much bigger what's in it is than it is. |
 | `scrolling()` | Whether it's being dragged, or is still going. |
 
 A list also has `show(row)`, which scrolls just far enough for a row to be seen.
@@ -55,4 +57,4 @@ Each step draws all of the panel again. Most of the time goes there, and to send
 
 [→ Writing a control](custom_controls.md)
 
-[← Events and touch](input.md)
+[← Events and input](input.md)

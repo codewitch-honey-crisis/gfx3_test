@@ -149,7 +149,7 @@ static void read_touch(uix::pointer_data& data, void*) {
 }
 static uix::pointer_input touch(read_touch);
 static bool touched(const uix::event& e, uix::control_base&, void*) {
-    static const char* const types[] = {"press", "move", "release", "cancel", "click", "value_changed"};
+    static const char* const types[] = {"press", "move", "release", "cancel", "click", "value_changed", "enter", "leave", "focus", "blur", "key_press", "key_release"};
     static const char* const parts[] = {"nothing", "the top label", "value 1", "bar 1", "value 2", "bar 2", "the bottom label", "value 3", "bar 3", "value 4", "bar 4", "the graph"};
     if (e.type == uix::event_type::move) return true;  // (there'd be a lot of them)
     printf("(%s, contact %u, at %d,%d, on %s)\n", types[int(e.type)], unsigned(e.contact), e.location.x, e.location.y, parts[int(app.hit_test(e.location)) + 1]);

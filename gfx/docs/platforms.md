@@ -95,7 +95,9 @@ Arduino only compiles what's in a library's `src` folder, and only that folder g
 
 Use `idf.py menuconfig` for the [configuration symbols](configuration.md). They're under *Component config*, *HTCW GFX Configuration*. In `sdkconfig` each has `CONFIG_HTCW_` in front of its name: `GFX_STRICT` is `CONFIG_HTCW_GFX_STRICT`.
 
-The menu passes them to GFX and to every component that requires it, so don't define the same ones by hand as well. It doesn't have `IO_NO_FS`, `GFX_DRAW_ALLOCATOR` or the platform symbols.
+The menu passes them to GFX and to every component that requires it, so don't define the same ones by hand as well. It doesn't have `IO_NO_FS`, the platform symbols, or those that are code: `GFX_DRAW_ALLOCATOR`, `GFX_DEFAULT_ALLOCATOR` and the static heap's lock.
+
+`GFX_STATIC_HEAP` is two settings there: whether to have one, and its size, which can be any number of bytes (64 KB to begin with). There's a third to put it in PSRAM, if *Allow .bss segment placed in external memory* is on.
 
 <a name="15.3"></a>
 

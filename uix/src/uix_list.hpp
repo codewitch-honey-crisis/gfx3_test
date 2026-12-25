@@ -52,6 +52,41 @@ class list : public control<SurfaceType>, public scroll_area {
         m_pressed = row;
         invalidate_row(row);
     }
+    // up and down go through the rows, and on to the next control past the last of them. Enter's a click
+    bool key(const event& e) {
+        const int32_t last = int32_t(m_count) - 1, page = this->dimensions().height / row_height() < 2 ? 1 : this->dimensions().height / row_height() - 1;
+        int32_t to = m_selected;
+        if (e.activates()) {
+            if (m_selected < 0 || e.repeat) return m_selected >= 0;
+            event clicked = e;
+            clicked.type = event_type::click;
+            clicked.target = this;
+            (void)this->raise(clicked);
+            return true;
+        }
+        switch (e.key) {
+            case key_code::up: to = to < 0 ? last : to - 1; break;
+            case key_code::down: to = to + 1; break;
+            case key_code::page_up: to = to - page < 0 ? 0 : to - page; break;
+            case key_code::page_down: to = to + page > last ? last : to + page; break;
+            case key_code::home: to = 0; break;
+            case key_code::end: to = last; break;
+            default: return false;
+        }
+        if (to < 0 || to > last) return false;
+        if (to != m_selected) {
+            selected(to);
+            if (!m_selectable) this->invalidate();
+            show(to);
+            if (m_selectable) {
+                event changed = e;
+                changed.type = event_type::value_changed;
+                changed.target = this;
+                (void)this->raise(changed);
+            }
+        }
+        return true;
+    }
     void changed() {
         if (m_selected >= int32_t(m_count)) m_selected = -1;
         m_pressed = -1;
@@ -76,6 +111,7 @@ class list : public control<SurfaceType>, public scroll_area {
             case event_type::release:
             case event_type::cancel: press(-1); break;
             case event_type::click: {
+                if (e.pointer == nullptr) break;  // (enter, on the row that's selected already)
                 const int32_t row = row_at(e);
                 if (row < 0) return true;  // past the last of them
                 const bool is_new = row != m_selected;
@@ -86,6 +122,7 @@ class list : public control<SurfaceType>, public scroll_area {
                 (void)this->raise(changed);
                 break;
             }
+            case event_type::key_press: return key(e);
             default: break;
         }
         return false;
@@ -93,9 +130,10 @@ class list : public control<SurfaceType>, public scroll_area {
     void on_paint(SurfaceType& destination, const paint_context& context) override {
         const control_style& s = this->style();
         const control_style& pressed = this->style(true);
+        const srect16 all(spoint16(0, 0), this->dimensions());
         const srect16& clip = context.clip;
         const int w = this->dimensions().width, h = this->dimensions().height, high = row_height();
-        helpers::fill(destination, clip, s.background);
+        helpers::fill(destination, clip, s.background, all, context.scratch());
         const int32_t top = scroll_y();
         int32_t row = (clip.y1 + top) / high;
         if (row < 0 || clip.y1 + top < 0) row = 0;
@@ -104,29 +142,32 @@ class list : public control<SurfaceType>, public scroll_area {
             const int32_t y = int32_t(int64_t(row) * high - top);
             if (y > clip.y2) break;
             const srect16 r(0, int16_t(y), int16_t(w - 1), int16_t(y + high - 1));
-            const bool on = m_selectable && row == m_selected;
+            // (with keys, there's no telling where they are without it)
+            const bool on = row == m_selected && (m_selectable || &s == &this->theme().focused);
             const control_style& look = row == m_pressed ? pressed : s;
-            if (row == m_pressed || on) helpers::fill(destination, r, on ? look.accent : look.background);
-            if (m_lines && !on) helpers::fill(destination, srect16(0, r.y2, int16_t(w - 1), r.y2), s.border);
+            if (row == m_pressed || on) helpers::fill(destination, r.crop(clip), on ? look.accent : look.background, r, context.scratch());
+            if (m_lines && !on) helpers::fill(destination, srect16(0, r.y2, int16_t(w - 1), r.y2), s.border.color());
             const char* const text = m_strings != nullptr ? m_strings[row] : m_on_item != nullptr ? m_on_item(size_t(row), m_on_item_state) : nullptr;
             if (text == nullptr || m_font == nullptr) continue;
             text_info info(text, *m_font);
             info.font_size = m_font_size;
             const srect16 t(m_margin, r.y1, int16_t(w - 1 - m_margin), r.y2);
             if (t.x2 < t.x1) continue;
-            if (context.glyphs != nullptr) (void)gfx::draw::fast_text(destination, t, info, layout, look.foreground, *context.glyphs);
-            else (void)gfx::draw::fast_text(destination, t, info, layout, look.foreground);
+            helpers::text(destination, t, info, layout, look.foreground, r, context);
         }
-        if (s.border_width != 0) (void)gfx::draw::fast_rectangle(destination, srect16(0, 0, int16_t(w - 1), int16_t(h - 1)), gfx::convert<typename SurfaceType::pixel_type>(s.border));
-        paint_bars(destination, context, s.foreground);
+        for (int i = 0; i < int(s.border_width) && i * 2 < w && i * 2 < h; ++i) (void)gfx::draw::fast_rectangle(destination, all.inflate(int16_t(-i), int16_t(-i)), gfx::convert<typename SurfaceType::pixel_type>(s.border.color()));
+        paint_bars(destination, context, s.foreground.color());
     }
 
    public:
     /// @brief What items() returns: a range of the rows' text, that's random access.
     using items_type = gfx::range<gfx::index_iterator<item_at>>;
     /// @brief An empty one.
-    list() : m_strings(nullptr), m_on_item(nullptr), m_on_item_state(nullptr), m_count(0), m_font(nullptr), m_font_size(16), m_row(0), m_margin(8), m_selected(-1), m_pressed(-1), m_selectable(false), m_lines(true) { scroll_ways(false, true); }
-    bool opaque() const override { return helpers::alpha_of(this->style().background) == 255; }
+    list() : m_strings(nullptr), m_on_item(nullptr), m_on_item_state(nullptr), m_count(0), m_font(nullptr), m_font_size(16), m_row(0), m_margin(8), m_selected(-1), m_pressed(-1), m_selectable(false), m_lines(true) {
+        scroll_ways(false, true);
+        this->focusable(true);
+    }
+    bool opaque() const override { return this->style().background.opaque(); }
     /// @brief Sets the rows.
     /// @param strings their text, in UTF-8. **Neither it nor the array's copied**
     /// @param count how many there are
@@ -140,6 +181,10 @@ class list : public control<SurfaceType>, public scroll_area {
     /// @param strings their text, in UTF-8. **Neither it nor the array's copied**
     template <size_t Count>
     void items(const char* const (&strings)[Count]) { items(&strings[0], Count); }
+    /// @brief Not a temporary array, as in items({"One", "Two"}): it's pointed at, and would be gone. Give it a name, and make it static.
+    /// @param strings the array
+    template <size_t Count>
+    void items(const char* const (&&strings)[Count]) = delete;
     /// @brief Sets what says the rows' text, as each is drawn.
     /// @param callback the callback
     /// @param count how many rows there are
@@ -257,6 +302,9 @@ class drop_down : public control<SurfaceType> {
                 (void)owner.raise(changed);
             } else if (e.type == event_type::click && owner.m_list.selected() >= 0) {
                 owner.close();
+            } else if (e.type == event_type::key_press && (e.key == key_code::escape || e.key == key_code::tab || e.key == key_code::next || e.key == key_code::previous)) {
+                // (it has the keys until it's closed)
+                owner.close();
             }
             return true;
         }
@@ -268,6 +316,7 @@ class drop_down : public control<SurfaceType> {
     bool m_pressed;
 
    protected:
+    const box_style* shadowed() const override { return &this->style(m_pressed); }
     bool on_event(const event& e) override {
         const bool was = m_pressed;
         switch (e.type) {
@@ -276,6 +325,10 @@ class drop_down : public control<SurfaceType> {
             case event_type::release:
             case event_type::cancel: m_pressed = false; break;
             case event_type::click: open(); return true;
+            case event_type::key_press:
+                if (!e.activates()) return false;
+                if (!e.repeat) open();
+                return true;
             default: return false;
         }
         if (was != m_pressed) this->invalidate();
@@ -284,25 +337,27 @@ class drop_down : public control<SurfaceType> {
     void on_paint(SurfaceType& destination, const paint_context& context) override {
         const control_style& s = this->style(m_pressed);
         const int w = this->dimensions().width, h = this->dimensions().height;
-        helpers::box(destination, srect16(0, 0, int16_t(w - 1), int16_t(h - 1)), s.background, s.border, s.border_width, s.radius, context.scratch(), context.clip);
+        const srect16 all(spoint16(0, 0), this->dimensions());
+        helpers::box(destination, all, s, context.scratch(), context.clip);
         // the arrow
-        const float a = float(h) / 7.f < 3.f ? 3.f : float(h) / 7.f, x = float(w) - float(h) * .55f, y = float(h - 1) / 2.f;
-        const pointr points[3] = {pointr(x - a, y - a * .55f), pointr(x, y + a * .55f), pointr(x + a, y - a * .55f)};
-        (void)gfx::draw::polyline(destination, const_pathr(points), s.foreground, coord(a * .4f < 1.5f ? 1.5f : a * .4f), line_cap::round, line_join::round, 4, context.scratch(), context.clip);
+        const auto at = [](int32_t raw) { return fixed24_8::from_raw(raw); };  // (pixels times 256)
+        const int32_t a = h * 256 / 7 < 768 ? 768 : h * 256 / 7, x = w * 256 - h * 141, y = (h - 1) * 128, half = a * 11 / 20, wide = a * 2 / 5 < 384 ? 384 : a * 2 / 5;
+        const pointfx points[3] = {pointfx(at(x - a), at(y - half)), pointfx(at(x), at(y + half)), pointfx(at(x + a), at(y - half))};
+        helpers::with_paint(s.foreground, all, [&](const auto& p) { (void)gfx::draw::polyline(destination, const_pathfx(points), p, coord(at(wide)), line_cap::round, line_join::round, 4, context.scratch(), context.clip); });
         const char* const text = m_list.selected() >= 0 ? m_list.item(size_t(m_list.selected())) : m_hint;
-        const srect16 t(8, 0, int16_t(float(w) - float(h) * .55f - a - 4.f), int16_t(h - 1));
+        const srect16 t(8, 0, int16_t(((x - a) >> 8) - 4), int16_t(h - 1));
         if (text == nullptr || m_list.font() == nullptr || t.x2 < t.x1) return;
         text_info info(text, *m_list.font());
         info.font_size = m_list.font_size();
         const default_text_layout layout(text_justify::center_left, text_wrap::none);
-        const uix_pixel color = m_list.selected() >= 0 ? s.foreground : s.foreground.template channel<channel_name::A>(140);
-        if (context.glyphs != nullptr) (void)gfx::draw::fast_text(destination, t, info, layout, color, *context.glyphs);
-        else (void)gfx::draw::fast_text(destination, t, info, layout, color);
+        const uix_paint color = m_list.selected() >= 0 || !s.foreground.solid() ? s.foreground : uix_paint(s.foreground.color().template channel<channel_name::A>(140));
+        helpers::text(destination, t, info, layout, color, all, context);
     }
 
    public:
     /// @brief One with nothing to choose from.
     drop_down() : m_cover(*this), m_hint(nullptr), m_rows(5), m_pressed(false) {
+        this->focusable(true);
         m_list.selectable(true);
         m_cover.controls().push_back(m_list);
     }
@@ -353,10 +408,13 @@ class drop_down : public control<SurfaceType> {
         m_list.bounds(srect16(at.x, int16_t(y), int16_t(at.x + this->dimensions().width - 1), int16_t(y + want - 1)));
         m_list.scroll_to(0, m_list.scroll_y(), false);
         m_list.show(m_list.selected(), false);
+        if (this->focused()) (void)m_list.focus();
     }
     /// @brief Closes the list.
     void close() {
+        const bool had = m_list.focused();
         this->hide_over(m_cover);
+        if (had) (void)this->focus();
     }
 };
 }  // namespace uix

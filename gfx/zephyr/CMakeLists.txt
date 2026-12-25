@@ -17,6 +17,7 @@ zephyr_library_sources(
     ../src/source/gfx_font.cpp
     ../src/source/gfx_image.cpp
     ../src/source/gfx_jpg_image.cpp
+    ../src/source/gfx_memory.cpp
     ../src/source/gfx_png_image.cpp
     ../src/source/gfx_svg_fonts.cpp
     ../src/source/gfx_svg_image.cpp
@@ -30,6 +31,10 @@ zephyr_library_sources(
     ../src/source/gfx_vlw_font.cpp
     ../src/source/gfx_win_font.cpp
 )
+if(CONFIG_HTCW_GFX_STATIC_HEAP)
+    # (for everything, as gfx and the code that uses it have to see the same one)
+    zephyr_compile_definitions(GFX_STATIC_HEAP=${CONFIG_HTCW_GFX_STATIC_HEAP_SIZE})
+endif()
 zephyr_library_link_libraries(HTCW_GFX)
 target_link_libraries(HTCW_GFX INTERFACE zephyr_interface)
 

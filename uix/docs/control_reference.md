@@ -30,10 +30,11 @@ How big the text is depends on two things:
 | a size | `false` | The text is that size, and is cut off if it's too big. |
 | a size | `true` | The *control* is the size of its text. Its top left stays where it is. |
 
-- **`text_orientation()`** runs it up or down: `vertical_up` reads from the bottom to the top.
+- **`text_orientation()`** turns it: `uix::text_orientation::vertical_up` reads from the bottom to the top, and `vertical_down` from the top to the bottom. `horizontal` is how it begins. (It's a button's as well. `uix_orientation` is another thing: which way a slider or a switch runs.)
 - **`text_wrap()`** breaks long lines. They aren't broken to begin with.
 - **`margins()`** is the space at each edge of the control. They're the control's own edges, however the text's turned.
-- **`icon(bitmap, side, gap)`** puts an icon on any side of the text, in the text's color.
+- **`icon(bitmap, side, gap)`** puts an icon on any side of the text, in the text's color. With no text, it's in the middle.
+- **`color()`** and **`background()`** take a color, or [a gradient or a texture](themes.md#5.4).
 - **`layout_cache()`** keeps the text's measurements, for text that changes a lot.
 
 It lets touches through.
@@ -67,20 +68,38 @@ A value along a track, from `minimum()` to `maximum()`.
 volume.range(0, 11);
 volume.step(1);                                       // what the user's values are multiples of
 volume.value(5);
-volume.orientation(uix::orientation::vertical);       // the maximum's at the top
+volume.orientation(uix::uix_orientation::vertical);   // the maximum's at the top
 ```
 
 A slider sends `value_changed` as it's dragged, and a `release` when it's let go of. If acting on a value is slow, wait for that.
+
+With keys, the arrows that go its way move it a step, page up and page down a tenth of the way, and home and end all of it. The other two arrows are left to move the focus.
 
 A progress bar has the same members, and can't be touched. When its value changes, only the part that's different is drawn.
 
 <a name="4.4"></a>
 
-## 4.4 knob
+## 4.4 knob and gauge
 
-A value that's turned. It follows the finger around its middle from wherever it's touched, so it never jumps. With `touchable(false)` it's a gauge.
+A **knob** is a value that's turned. It follows the finger around its middle from wherever it's touched, so it never jumps. Left and right turn it with keys.
 
-`angles(start, sweep)` says where it turns, in degrees clockwise from the right. It's 135 and 270 to begin with, which leaves a gap at the bottom.
+A **gauge** only shows a value, and lets touches through. `pointer()` says how: `gauge_pointer::arc` fills an arc up to it, `needle` points to it, and `both` does both.
+
+```cpp
+speed.range(0, 220);
+speed.pointer(uix::gauge_pointer::needle);
+speed.marks(12);                                      // one for each 20, with one at each end
+speed.line_width(6);                                  // the arc's. Until then, it's a tenth of the gauge
+speed.value(88);
+```
+
+Both have `angles(start, sweep)`, which says where they go, in degrees clockwise from the right. It's 135 and 270 to begin with, which leaves a gap at the bottom. For half a circle, with its flat side down:
+
+```cpp
+speed.angles(180, 180);
+```
+
+The arc is in the theme's `accent`, on its `background`, and the needle and the marks are in its `foreground`. For a number in the middle, put a label over it.
 
 <a name="4.5"></a>
 
@@ -93,7 +112,7 @@ wifi.value(true);
 if (wifi.value()) connect();
 ```
 
-It can be upright, with on at the top.
+It can be upright, with on at the top. It's round at the ends, and `track_radius` in [its style](themes.md#5.6) makes it as square as you like.
 
 <a name="4.6"></a>
 
@@ -121,7 +140,7 @@ The cache is in the display's pixels, which can't be seen through. So for it to 
 
 ## 4.7 icon_box
 
-An icon: a bitmap of only alpha, such as one from GFX's tools. It's drawn at its own size, in the theme's foreground or in the `color()` that you give it.
+An icon: a bitmap of only alpha, such as one from GFX's tools. It's drawn at its own size, in the middle of the control, in the theme's foreground or in the `color()` that you give it. That can be [a gradient or a texture](themes.md#5.4) too.
 
 <a name="4.8"></a>
 
@@ -152,7 +171,14 @@ usage.cache_allocator(&psram);
 usage.add({42, 17});                                  // a sample for each line, in their order
 ```
 
-Each line holds its last so many samples, in memory of yours or from an allocator, and that many fill the graph's width.
+Each line holds its last so many samples, in memory of yours or from an allocator.
+
+**The lines needn't be the same length.** The one that holds the most samples fills the graph's width, and all of them have their samples as far apart as its are. So a line with half as many shows the newest half, at the right, and they scroll together. `add()` still gives a sample to each.
+
+```cpp
+static uix::graph_line minute(61, uix::uix_pixel(0, 200, 83, 255)), last_ten(11, uix::uix_pixel(255, 64, 129, 255));
+usage.lines({&minute, &last_ten});
+```
 
 **With a `cache_allocator()`, each sample only draws the end of the lines**, which is many times faster. It's at its best where samples are a whole number of pixels apart, and `best_width()` works that out.
 
@@ -179,6 +205,23 @@ They're drawn as big as fits in whole pixels, with the margin that readers need.
 
 `text()` can fail, if it's too long or isn't a kind of text that the code can hold. The text isn't needed afterward.
 
+**To put a logo in the middle of a QR code,** put it in front. There's nothing special about the ones that you see: the code isn't made any differently. It's the error correction that makes up for what's covered, so ask for the most of that:
+
+```cpp
+link.bounds({0, 0, 199, 199});
+if (link.text("https://example.com", uix::qr_correction::high) == uix::uix_result::success) {
+    logo.icon(logo_bitmap);
+    logo.color(uix::uix_pixel(230, 60, 20, 255));
+    logo_back.background(uix::uix_pixel(255, 255, 255, 255));     // a little white around it
+    logo_back.bounds({80, 80, 119, 119});
+    logo.bounds({0, 0, 39, 39});
+    logo_back.controls({&logo});
+    main_panel.controls({&link, &logo_back});
+}
+```
+
+Keep it to a quarter of the code's width at the most, in the middle, and away from the three big squares. (Codes of 25 to 81 squares were read with a third of their width covered, by two readers. But that leaves nothing for dirt, glare or a poor camera.) An `image_box` does for a picture. Try it with a phone before you print a thousand.
+
 <a name="4.11"></a>
 
 ## 4.11 list and drop_down
@@ -187,7 +230,8 @@ Rows of text that [scroll](scrolling.md). Only the rows that show are drawn, so 
 
 ```cpp
 list1.font(face);
-list1.items({"Red", "Green", "Blue"});
+static const char* const colors[] = {"Red", "Green", "Blue"};
+list1.items(colors);                                  // neither the array nor the text is copied, so it's static
 list1.selectable(true);                               // a tap marks a row, and sends value_changed
 
 // or ask for each as it's drawn
@@ -198,13 +242,16 @@ list1.items([](size_t index, void*) -> const char* {
 }, 1000);
 ```
 
+With keys, up and down go through the rows, and on to the next control past either end. Enter is a tap on the row that's selected. In a drop-down that's open they stay in the list, until enter or escape closes it.
+
 `selected()` is the row that's marked, or -1. In a list that isn't `selectable()`, it's the one that was tapped last, by the time that the `click` is sent. `items()` with nothing in it is the rows' text, to go over.
 
 A `drop_down` is one row, and a list that opens over everything else. Its `items()` **is that list**, so set the rows and the font there:
 
 ```cpp
 theme_choice.items().font(face);
-theme_choice.items().items({"Dark", "Light"});
+static const char* const themes[] = {"Dark", "Light"};
+theme_choice.items().items(themes);
 theme_choice.hint("Choose one");                      // what it says until something is
 ```
 

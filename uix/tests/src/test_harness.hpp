@@ -10,6 +10,7 @@
 // Run all:            gfx3_test
 // Run by substring:   gfx3_test pixel
 #include <stdio.h>
+#include <atomic>
 #include <string.h>
 
 namespace test {
@@ -21,8 +22,8 @@ struct test_case {
 struct registry {
     static test_case*& head() { static test_case* h = nullptr; return h; }
     static test_case*& tail() { static test_case* t = nullptr; return t; }
-    static int& failures() { static int f = 0; return f; }
-    static int& checks() { static int c = 0; return c; }
+    static std::atomic<int>& failures() { static std::atomic<int> f{0}; return f; }  // (a test can run on several threads)
+    static std::atomic<int>& checks() { static std::atomic<int> c{0}; return c; }
     // keep registration order (static init order within one TU is declaration order)
     static void add(test_case* tc) {
         if (!head()) { head() = tc; } else { tail()->next = tc; }
@@ -48,7 +49,7 @@ inline int run_all(const char* filter) {
         ++ran;
         if (!ok) ++failed_tests;
     }
-    printf("\n%d test(s), %d check(s), %d failed test(s)\n", ran, registry::checks(), failed_tests);
+    printf("\n%d test(s), %d check(s), %d failed test(s)\n", ran, registry::checks().load(), failed_tests);
     return failed_tests ? 1 : 0;
 }
 }  // namespace test

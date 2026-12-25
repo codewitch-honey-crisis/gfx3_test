@@ -42,7 +42,8 @@ void label_text::fit(ssize16 dimensions) {
     }
     if (!icon) return;
     // Which way the two are justified, on the control: the text's own way is turned with it
-    const int across = int(m_layout.justify) % 3, down = int(m_layout.justify) / 3;
+    // (an icon by itself is in the middle, wherever the text would be)
+    const int across = text ? int(m_layout.justify) % 3 : 1, down = text ? int(m_layout.justify) / 3 : 1;
     const bool up = m_orientation == uix::text_orientation::vertical_up;
     const int x = m_orientation == uix::text_orientation::horizontal ? across : up ? down : 2 - down;
     const int y = m_orientation == uix::text_orientation::horizontal ? down : up ? 2 - across : across;

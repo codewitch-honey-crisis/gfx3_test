@@ -155,7 +155,7 @@ TEST(controls_draw_only_what_changed) {
     rig r;
     panel<surface_type> root, inner;
     counter a, b;
-    root.background_color(uix_pixel(0, 0, 255, 255));
+    root.background(uix_pixel(0, 0, 255, 255));
     root.controls({&a, &inner});
     inner.controls({&b});
     a.bounds(srect16(2, 3, 21, 12));
@@ -201,7 +201,7 @@ TEST(controls_hide_what_is_under_them) {
     under.bounds(srect16(0, 0, 49, 49));
     over.bounds(srect16(10, 10, 29, 29));
     over.ink = gfx::color<px>::white;
-    root.background_color(uix_pixel(0, 0, 0, 255));
+    root.background(uix_pixel(0, 0, 0, 255));
     r.disp.root(root);
     (void)r.update();
     under.paints = 0;
@@ -216,14 +216,14 @@ TEST(controls_hide_what_is_under_them) {
 TEST(display_root_can_come_and_go) {
     rig r;
     panel<surface_type> one, two;
-    one.background_color(uix_pixel(255, 0, 0, 255));
-    two.background_color(uix_pixel(255, 255, 255, 255));
+    one.background(uix_pixel(255, 0, 0, 255));
+    two.background(uix_pixel(255, 255, 255, 255));
     r.disp.root(one);
     (void)r.disp.update(false);  // in the middle of a frame
     r.disp.root(two);
     CHECK(r.right());
     for (int i = 0; i < W * H; ++i) CHECK(r.glass[i] == raw(gfx::color<px>::white));
-    one.background_color(uix_pixel(0, 255, 0, 255));  // it isn't shown
+    one.background(uix_pixel(0, 255, 0, 255));  // it isn't shown
     CHECK(!r.disp.dirty());
     {
         panel<surface_type> brief;
@@ -247,7 +247,7 @@ TEST(label_text_fits_any_control) {
     panel<surface_type> root;
     label<surface_type> l;
     r.disp.glyph_cache(&glyphs);
-    root.background_color(uix_pixel(0, 0, 0, 255));
+    root.background(uix_pixel(0, 0, 0, 255));
     root.controls().push_back(l);
     r.disp.root(root);
     l.font(test_font());
@@ -294,7 +294,7 @@ TEST(label_autosize_takes_its_texts_size) {
     rig r;
     panel<surface_type> root;
     label<surface_type> l;
-    root.background_color(uix_pixel(0, 0, 0, 255));
+    root.background(uix_pixel(0, 0, 0, 255));
     root.controls().push_back(l);
     r.disp.root(root);
     l.font(test_font());

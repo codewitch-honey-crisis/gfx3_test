@@ -14,9 +14,10 @@ An `allocator` is a small struct of function pointers. These come with GFX:
 
 | | |
 | --- | --- |
-| `default_allocator()` | the heap |
+| `default_allocator()` | the heap: `malloc`, unless [you've changed it](#11.7) |
 | `no_allocator()` | has nothing to give |
 | `arena_allocator` | hands out pieces of one buffer, and frees them all at once |
+| `heap_allocator` | a heap in a buffer of yours: blocks of any size, freed and resized in any order |
 | `chunked_arena_allocator` | an arena that grows, by taking chunks from another allocator |
 | `fixed_pool_allocator<Size, Count>` | blocks of one size, never fragments |
 | `buffer_allocator` | one block at a time from a buffer |
@@ -137,7 +138,70 @@ To read from something else, derive from `stream`: `read()`, `getch()`, `seek()`
 
 ## 11.6 Threads
 
-Nothing in GFX is thread safe, and nothing in it is shared unless you share it. Threads can draw at the same time, as long as each has its own caches, fonts, images, decoders and streams, and they don't draw to the same memory. `draw_cache_none` can be used by any number of them.
+Nothing in GFX is thread safe, and nothing in it is shared unless you share it. (The [static heap](#11.7) is the exception: every thread's default allocator is the same one, so it needs a lock.) Threads can draw at the same time, as long as each has its own caches, fonts, images, decoders and streams, and they don't draw to the same memory. `draw_cache_none` can be used by any number of them.
+
+<a name="11.7"></a>
+
+## 11.7 A heap in static memory
+
+By default, whatever isn't given an allocator uses `malloc`. Define `GFX_STATIC_HEAP` as a size in bytes, for the whole build, and it uses a heap of GFX's own instead, in an array that's set aside when the program is linked:
+
+```
+-DGFX_STATIC_HEAP=65536
+```
+
+This is what LVGL's `LV_MEM_SIZE` does, and 64 KB is what that begins with. It's worth doing when
+
+- GFX mustn't be able to use up the memory that the rest of the program needs, or break it into pieces
+- you want to know at link time that there's room
+- the system's `malloc` is slow, or there isn't one
+
+The array is GFX's whether it's in use or not, and that's the cost. `static_heap()` says how much of it has been, so run your program and then choose the size:
+
+```cpp
+printf("%u of %u bytes at the most\n", unsigned(static_heap().high_water()), unsigned(static_heap().capacity()));
+printf("the biggest block there's room for: %u\n", unsigned(static_heap().largest_free()));
+```
+
+**What kind of heap it is.** Glyphs, images and outlines come and go in any order and at any size, so an arena or a pool of fixed blocks would run out. It's a `heap_allocator`, which is a TLSF heap, as LVGL's is. It frees and resizes any block, joins free memory up again, and takes about the same time however much is in it. Each block costs a `size_t` and is rounded up to 8 bytes (on a 32-bit chip), and the heap's own lists take about 400 bytes of 64 KB. The code is about 2 KB of flash on a Cortex-M.
+
+**With an allocator of your own.** `GFX_DEFAULT_ALLOCATOR` is an expression for what `default_allocator()` is to be. It has to be declared where GFX can see it, so put it in [`gfx_conf.h`](configuration.md):
+
+```
+namespace gfx { struct allocator; }
+gfx::allocator& psram_allocator();                  // defined in one of your files
+#define GFX_DEFAULT_ALLOCATOR psram_allocator()
+#define GFX_STATIC_HEAP 32768                       // if you want one as well
+```
+
+| defined | `default_allocator()` | `static_allocator()` |
+| --- | --- | --- |
+| neither | `malloc` | isn't there |
+| `GFX_STATIC_HEAP` | the static heap | the static heap |
+| `GFX_DEFAULT_ALLOCATOR` | yours | isn't there |
+| both | yours | the static heap, for what you give it to |
+
+`GFX_DRAW_ALLOCATOR` still says where [draws without a cache](#11.3) get theirs, and it's `default_allocator()` until you define it.
+
+**With threads,** it needs a lock, which `malloc` has already and this doesn't. Define both of these, in `gfx_conf.h`:
+
+```
+#include <mutex>
+inline std::mutex gfx_heap_mutex;
+#define GFX_STATIC_HEAP_LOCK() gfx_heap_mutex.lock()
+#define GFX_STATIC_HEAP_UNLOCK() gfx_heap_mutex.unlock()
+```
+
+**In a particular kind of memory:** `GFX_STATIC_HEAP_ATTRIBUTE` goes on the array. It's `EXT_RAM_BSS_ATTR` for PSRAM on an ESP32, which `menuconfig` has a setting for, and `DMAMEM` on a Teensy 4.
+
+**A second heap,** for something of your own, is a `heap_allocator` over any buffer:
+
+```cpp
+alignas(max_align) static uint8_t icons_memory[8 * 1024];
+static heap_allocator icons_heap(icons_memory, sizeof(icons_memory));
+auto icon_layer = create_bitmap<alpha_pixel<8>>(size16(32, 32), icons_heap);
+free_bitmap(icon_layer, icons_heap);
+```
 
 [→ Performance](performance.md)
 

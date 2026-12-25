@@ -1,13 +1,13 @@
 ##### honey the codewitch
 # UIX 2
 
-UIX is a user interface library for embedded and IoT devices. It draws with [GFX 3](https://github.com/codewitch-honey-crisis/gfx3_test/blob/main/gfx/docs/index.md), and gives you labels, buttons, sliders, lists, graphs and more, with touch, scrolling and themes.
+UIX is a user interface library for embedded and IoT devices. It draws with [GFX 3](https://github.com/codewitch-honey-crisis/gfx3_test/blob/main/gfx/docs/index.md), and gives you labels, buttons, sliders, gauges, lists, graphs and more, with touch, keyboards, joypads, scrolling and themes.
 
 **It's platform and hardware agnostic.** It doesn't know what a display is, or a touch panel. You give it a buffer, a function that sends pixels, and a function that says what's being touched. It runs with 1 small buffer over SPI, or with 3 whole frames on an RGB panel.
 
 **It allocates nothing.** Every object is yours.
 
-> UIX 2 hasn't been released, and names can still change. What isn't in yet: focus, keyboards and encoders, animation, gestures other than scrolling, and layouts.
+> UIX 2 hasn't been released, and names can still change. What isn't in yet: encoders, animation, gestures other than scrolling, and layouts.
 
 ```cpp
 #include <gfx.hpp>
@@ -44,22 +44,30 @@ void setup_ui(const gfx::font& face) {
         return true;                                         // it's been handled
     });
 
-    main_panel.background_color(uix::uix_pixel(16, 18, 22, 255));
+    main_panel.background(uix::uix_pixel(16, 18, 22, 255));
     main_panel.controls({&title, &ok});                      // the first is at the back
 
     disp.buffers(uix::update_mode::partial, sizeof(buffer1), buffer1, buffer2);
     disp.on_flush_callback([](const uix::flush_info& info, void*) {
         start_transfer(info.bounds, info.data);              // your display driver
-    });                                                      // (and disp.flush_complete() when it's done)
+    });
     disp.glyph_cache(&glyphs);
     disp.add(touch);
     disp.root(main_panel);
+}
+
+// your driver's interrupt, or its callback, for when a transfer has finished. **Without this, nothing's drawn after the first
+// one or two transfers.** A driver that waits calls it at the end of the flush callback instead
+void on_transfer_done() {
+    disp.flush_complete();
 }
 
 void loop_ui() {
     disp.update();                                           // over and over
 }
 ```
+
+There's more about `flush_complete()` in [section 2.3](display.md#2.3).
 
 ---
 
@@ -96,14 +104,15 @@ Most calls that can fail return a `uix_result`, which is GFX's `gfx_result`. The
     - 1.3 [Types that depend on the pixels](architecture.md#1.3)
     - 1.4 [You own every object](architecture.md#1.4)
     - 1.5 [What happens in an update](architecture.md#1.5)
-    - 1.6 [One thread](architecture.md#1.6)
+    - 1.6 [Threads](architecture.md#1.6)
+    - 1.7 [Colors, and what's behind everything](architecture.md#1.7)
 2. [The display](display.md)
     - 2.1 [Setting one up](display.md#2.1)
     - 2.2 [Partial and direct mode](display.md#2.2)
     - 2.3 [Flushing](display.md#2.3)
     - 2.4 [Calling update()](display.md#2.4)
     - 2.5 [What's drawn again](display.md#2.5)
-    - 2.6 [The root panel](display.md#2.6)
+    - 2.6 [The root panel, and changing screens](display.md#2.6)
     - 2.7 [Alignment](display.md#2.7)
     - 2.8 [Caches](display.md#2.8)
     - 2.9 [The clock](display.md#2.9)
@@ -117,7 +126,7 @@ Most calls that can fail return a `uix_result`, which is GFX's `gfx_result`. The
     - 4.1 [label](control_reference.md#4.1)
     - 4.2 [button](control_reference.md#4.2)
     - 4.3 [slider and progress_bar](control_reference.md#4.3)
-    - 4.4 [knob](control_reference.md#4.4)
+    - 4.4 [knob and gauge](control_reference.md#4.4)
     - 4.5 [switch_control](control_reference.md#4.5)
     - 4.6 [image_box](control_reference.md#4.6)
     - 4.7 [icon_box](control_reference.md#4.7)
@@ -131,11 +140,18 @@ Most calls that can fail return a `uix_result`, which is GFX's `gfx_result`. The
     - 5.1 [Styles and themes](themes.md#5.1)
     - 5.2 [Which theme a control has](themes.md#5.2)
     - 5.3 [Making one](themes.md#5.3)
-6. [Events and touch](input.md)
+    - 5.4 [Paints: colors, gradients and textures](themes.md#5.4)
+    - 5.5 [Shadows](themes.md#5.5)
+    - 5.6 [Handles](themes.md#5.6)
+6. [Events and input](input.md)
     - 6.1 [Handling events](input.md#6.1)
     - 6.2 [A touch panel](input.md#6.2)
     - 6.3 [Contacts](input.md#6.3)
-    - 6.4 [Other devices](input.md#6.4)
+    - 6.4 [A mouse](input.md#6.4)
+    - 6.5 [The focus](input.md#6.5)
+    - 6.6 [Keyboards](input.md#6.6)
+    - 6.7 [Joypads](input.md#6.7)
+    - 6.8 [Other devices](input.md#6.8)
 7. [Scrolling](scrolling.md)
     - 7.1 [scroll_panel](scrolling.md#7.1)
     - 7.2 [How it feels](scrolling.md#7.2)

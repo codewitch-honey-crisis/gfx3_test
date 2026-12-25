@@ -2,7 +2,6 @@
 #define UIX_CONTROL_HPP
 /// @file uix_control.hpp
 /// Controls, and the panels that they're in.
-#include <math.h>
 #include <string.h>
 
 #include "uix_core.hpp"
@@ -12,12 +11,17 @@ namespace uix {
 class display_base;
 class container_base;
 class control_base;
+class input;
 class pointer_input;
 class scroll_area;
 template <typename ControlType>
 class control_iterator;
 template <typename ControlType>
 class control_collection;
+
+namespace helpers {
+inline uint8_t alpha_of(uix_pixel c) { return uint8_t(c.template channel<channel_name::A>()); }
+}  // namespace helpers
 
 /// @brief What's happened to a control.
 enum struct event_type : uint8_t {
@@ -34,7 +38,91 @@ enum struct event_type : uint8_t {
     /// again still counts. With more than one contact on it, it's when the last is lifted.
     click,
     /// @brief The user changed its value.
-    value_changed
+    value_changed,
+    /// @brief A mouse came over it, with no button down. There's a move only while it's pressed.
+    enter,
+    /// @brief That went off it again.
+    leave,
+    /// @brief It got the focus: keys go to it.
+    focus,
+    /// @brief It lost the focus.
+    blur,
+    /// @brief A key went down, or is repeating. It goes to the control with the focus, or to the root panel if there's none.
+    key_press,
+    /// @brief A key came up.
+    key_release
+};
+/// @brief The keys of a keyboard, and the buttons of a joypad.
+enum struct key_code : uint8_t {
+    /// @brief No key.
+    none,
+    /// @brief One that types something: event::character has what.
+    character,
+    /// @brief Enter, or a joypad's A. It presses what has the focus.
+    enter,
+    /// @brief Escape, or a joypad's B. It closes what's open.
+    escape,
+    /// @brief Goes to the next control, or with shift to the one before.
+    tab,
+    /// @brief Backspace.
+    backspace,
+    /// @brief Delete.
+    del,
+    /// @brief Left.
+    left,
+    /// @brief Right.
+    right,
+    /// @brief Up.
+    up,
+    /// @brief Down.
+    down,
+    /// @brief Home.
+    home,
+    /// @brief End.
+    end,
+    /// @brief Page up.
+    page_up,
+    /// @brief Page down.
+    page_down,
+    /// @brief Insert.
+    insert,
+    /// @brief Goes to the next control: a joypad's right shoulder button.
+    next,
+    /// @brief Goes to the control before: a joypad's left shoulder button.
+    previous,
+    /// @brief F1. The others follow it: key_code(int(key_code::f1) + 4) is F5.
+    f1,
+    /// @brief F12.
+    f12 = f1 + 11,
+    /// @brief A joypad's X.
+    pad_x,
+    /// @brief A joypad's Y.
+    pad_y,
+    /// @brief A joypad's left trigger.
+    pad_l2,
+    /// @brief A joypad's right trigger.
+    pad_r2,
+    /// @brief A joypad's left stick, pressed.
+    pad_l3,
+    /// @brief A joypad's right stick, pressed.
+    pad_r3,
+    /// @brief A joypad's start button.
+    pad_start,
+    /// @brief A joypad's select button.
+    pad_select
+};
+/// @brief The keys that change what others do. They're added together in event::modifiers.
+enum key_modifiers : uint8_t {
+    /// @brief None of them.
+    modifier_none = 0,
+    /// @brief Shift.
+    modifier_shift = 1,
+    /// @brief Control.
+    modifier_control = 2,
+    /// @brief Alt, or option.
+    modifier_alt = 4,
+    /// @brief The Windows key, or command.
+    modifier_gui = 8
 };
 /// @brief Something that's happened to a control.
 ///
@@ -47,12 +135,26 @@ struct event final {
     uint8_t contact;
     /// @brief The control that it happened to.
     control_base* target;
-    /// @brief The device, or null if it wasn't one. It has all of the contacts, for a control that uses several.
+    /// @brief The device that it's from, of any kind, or null if it wasn't one.
+    input* device;
+    /// @brief The same, if it's a pointer_input, or else null. It has all of the contacts, for a control that uses several.
     pointer_input* pointer;
     /// @brief Where, in the display's coordinates. control_base::to_local() has it in a control's.
     spoint16 location;
     /// @brief When, by the display's clock, in milliseconds.
     uint32_t time;
+    /// @brief The key, for key_press and key_release.
+    key_code key;
+    /// @brief The key_modifiers that are down with it.
+    uint8_t modifiers;
+    /// @brief Whether it's a key_press for a key that was down already, and is repeating.
+    bool repeat;
+    /// @brief What the key types, in Unicode, or 0 for nothing.
+    uint32_t character;
+
+    /// @brief Whether it's a key that presses what has the focus: enter, a space, or a joypad's A.
+    /// @return true if it is
+    bool activates() const { return key == key_code::enter || (key == key_code::character && character == ' '); }
 };
 
 /// @brief What a control is whatever it's drawn on: where it is, and what it's in. Derive from
@@ -83,13 +185,18 @@ class control_base {
     bool m_visible : 1;
     bool m_enabled : 1;
     bool m_touchable : 1;
+    bool m_focusable : 1;
+    bool m_focused : 1;
+    bool m_focus_shown : 1;
+    bool m_hovered : 1;
 
     spoint16 origin() const;
+    int reach() const;
     void forget();
 
    protected:
     /// @brief A control with no size, that's in nothing.
-    control_base() : m_parent(nullptr), m_next(nullptr), m_on_event(nullptr), m_on_event_state(nullptr), m_theme(nullptr), m_bounds(0, 0, -1, -1), m_visible(true), m_enabled(true), m_touchable(true) {}
+    control_base() : m_parent(nullptr), m_next(nullptr), m_on_event(nullptr), m_on_event_state(nullptr), m_theme(nullptr), m_bounds(0, 0, -1, -1), m_visible(true), m_enabled(true), m_touchable(true), m_focusable(false), m_focused(false), m_focus_shown(false), m_hovered(false) {}
     /// @brief Called when its size has changed, before it's drawn again.
     virtual void on_resize() {}
     /// @brief The controls in it, if it's a container.
@@ -101,6 +208,14 @@ class control_base {
     /// @brief What it scrolls, if it does.
     /// @return the area, or null
     virtual scroll_area* scrolled_area() { return nullptr; }
+    /// @brief The box that its shadow is of, if it's drawn as one that fills its bounds. What it's in draws the shadow, as
+    /// it's outside of the control.
+    /// @return the style, or null for no shadow whatever the theme says
+    virtual const box_style* shadowed() const { return nullptr; }
+    /// @brief The corners that its shadow has, for a control that doesn't draw its box with the style's.
+    /// @param s the style that shadowed() gave
+    /// @return the radius in pixels, or 255 for as round as can be
+    virtual uint8_t shadow_radius(const box_style& s) const { return s.radius; }
     /// @brief Whether it keeps a finger that's moving, rather than letting what it's in scroll.
     /// @param across whether it's moving across, rather than up or down
     /// @return true if it does
@@ -173,12 +288,13 @@ class control_base {
     /// @brief Gives it a theme, and what's in it.
     /// @param value the theme (it must outlive the control), or null for whatever it's in to say
     void theme(const control_theme* value) {
+        invalidate();  // (the one that it had may have a bigger shadow)
         m_theme = value;
         invalidate();
     }
     /// @brief The part of its theme that it's drawn with now.
     /// @param pressed whether it's pressed
-    /// @return the style: the disabled one, if it or anything it's in is
+    /// @return the style: disabled, if it or anything it's in is, or else pressed, focused, hovered or normal
     const control_style& style(bool pressed = false) const;
     /// @brief Whether it takes touches, rather than letting them through to what's behind it or what
     /// it's in. A label lets them through, to begin with, so that a panel with text in it is all one button.
@@ -187,6 +303,21 @@ class control_base {
     /// @brief Sets whether it takes touches. (What's in it still can, either way.)
     /// @param value true if it does
     void touchable(bool value) { m_touchable = value; }
+    /// @brief Whether it can have the focus, which is what keys go to. Buttons, sliders and whatever else is used by hand can, to begin with.
+    /// @return true if it can
+    bool focusable() const { return m_focusable; }
+    /// @brief Sets whether it can have the focus.
+    /// @param value true if it can
+    void focusable(bool value);
+    /// @brief Gives it the focus, and scrolls to where it can be seen. It gets a focus event, and what had it a blur.
+    /// @return false if it can't have it: it isn't focusable(), or isn't on a display, visible and enabled
+    bool focus();
+    /// @brief Whether it has the focus.
+    /// @return true if it does
+    bool focused() const { return m_focused; }
+    /// @brief Whether a mouse is over it, and not over something that's in it.
+    /// @return true if it is
+    bool hovered() const { return m_hovered; }
     /// @brief Whether a point is on it, for one that isn't a rectangle.
     /// @param location the point, in its own coordinates
     /// @return true if it is
@@ -231,6 +362,8 @@ class container_base {
     control_base* m_first;
     size_t m_count;
     spoint16 m_offset;  // what's scrolled off the top left
+    template <typename Visit>
+    static void each_focusable(control_base& c, const Visit& visit);
     display_base* m_display;  // for the one that fills it
 
    protected:
@@ -302,10 +435,28 @@ class control : public control_base {
     /// @param destination the control
     /// @param context the part to paint, and the display's caches
     void paint(surface_type& destination, const paint_context& context) { on_paint(destination, context); }
+    /// @brief The box whose shadow what it's in has to draw. uix calls this.
+    /// @param out_radius receives its corners' radius
+    /// @return the style, or null if it hasn't one, or it's cast into it
+    const box_style* cast_shadow(uint8_t* out_radius) const {
+        const box_style* const s = this->shadowed();
+        if (s == nullptr || s->shadow.inset || helpers::alpha_of(s->shadow_color) == 0) return nullptr;
+        *out_radius = this->shadow_radius(*s);
+        return s;
+    }
 };
 
 namespace helpers {
-inline uint8_t alpha_of(uix_pixel c) { return uint8_t(c.template channel<channel_name::A>()); }
+// Draws with a paint: draw's called with a color or, for one that isn't, with a gfx paint that's fitted to a rectangle
+template <typename Draw>
+void with_paint(const uix_paint& paint, const srect16& fit, const Draw& draw) {
+#ifndef UIX_NO_PAINTS
+    if (!paint.solid()) return draw(paint.in(fit));
+#else
+    (void)fit;
+#endif
+    if (alpha_of(paint.color()) != 0) draw(paint.color());
+}
 // a rectangle in a color that may be seen through
 template <typename SurfaceType>
 void fill(SurfaceType& to, const srect16& r, uix_pixel c) {
@@ -313,34 +464,102 @@ void fill(SurfaceType& to, const srect16& r, uix_pixel c) {
     if (alpha_of(c) == 255) (void)gfx::draw::fast_filled_rectangle(to, r, gfx::convert<typename SurfaceType::pixel_type>(c));
     else if (alpha_of(c) != 0) (void)gfx::draw::filled_rectangle(to, r, c);
 }
+// part of a rectangle in any paint: one that's fitted, is to all of it
+template <typename SurfaceType>
+void fill(SurfaceType& to, const srect16& part, const uix_paint& paint, const srect16& all, draw_cache& cache) {
+    if (paint.solid()) return fill(to, part, paint.color());
+#ifndef UIX_NO_PAINTS
+    if (part.x2 >= part.x1 && part.y2 >= part.y1) (void)gfx::draw::filled_rectangle(to, part, paint.in(all), cache);
+#else
+    (void)all;
+    (void)cache;
+#endif
+}
 inline int corner(int width, int height, int radius) {
     const int most = (width < height ? width : height) / 2;
     return radius > most ? most : radius;
 }
-// a box with round corners and an outline, where it's in clip
+// How far past a box its shadow goes, at the most
+inline int shadow_reach(const box_style& s) {
+#ifndef UIX_NO_SHADOWS
+    if (alpha_of(s.shadow_color) == 0 || s.shadow.inset) return 0;
+    const int32_t x = s.shadow.offset.x.raw, y = s.shadow.offset.y.raw, ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+    const int32_t blur = s.shadow.blur.raw < 0 ? 0 : s.shadow.blur.raw, far = (ax > ay ? ax : ay) + s.shadow.spread.raw + blur + blur / 2;
+    return far <= 0 ? 0 : int((far + 255) >> 8) + 2;
+#else
+    (void)s;
+    return 0;
+#endif
+}
 template <typename SurfaceType>
-void box(SurfaceType& to, const srect16& r, uix_pixel background, uix_pixel border, int border_width, int radius, draw_cache& cache, const srect16& clip) {
+void shadow(SurfaceType& to, const srect16& r, const box_style& s, int radius, draw_cache& cache, const srect16& clip) {
+#ifndef UIX_NO_SHADOWS
+    if (alpha_of(s.shadow_color) == 0 || r.x2 < r.x1 || r.y2 < r.y1) return;
+    const int16_t far = int16_t(shadow_reach(s));
+    if (!r.inflate(far, far).intersects(clip)) return;
+    (void)gfx::draw::shadow(to, r, s.shadow_color, corner_radii(corner(r.width(), r.height(), radius)), s.shadow, cache, clip);
+#else
+    (void)to, (void)r, (void)s, (void)radius, (void)cache, (void)clip;
+#endif
+}
+// a box with round corners and an outline, where it's in clip. Its shadow's drawn only if that's in the box
+template <typename SurfaceType>
+void box(SurfaceType& to, const srect16& r, const uix_paint& background, const uix_paint& border, int border_width, int radius, draw_cache& cache, const srect16& clip) {
     if (r.x2 < r.x1 || r.y2 < r.y1 || clip.x2 < clip.x1 || clip.y2 < clip.y1 || !r.intersects(clip)) return;
     radius = corner(r.width(), r.height(), radius);
     const srect16 part = r.crop(clip);
-    if (alpha_of(border) == 0) border_width = 0;
-    const auto shape = [&](const srect16& b, uix_pixel c, int rr) {
-        if (alpha_of(c) == 0 || b.x2 < b.x1 || b.y2 < b.y1 || !b.intersects(part)) return;
-        if (rr <= 0) fill(to, b.crop(part), c);
-        else (void)gfx::draw::filled_rounded_rectangle(to, b, c, corner_radii(rr), cache, part);
+    if (border.empty()) border_width = 0;
+    const auto shape = [&](const srect16& b, const uix_paint& c, int rr) {
+        if (c.empty() || b.x2 < b.x1 || b.y2 < b.y1 || !b.intersects(part)) return;
+        if (rr <= 0) fill(to, b.crop(part), c, r, cache);
+        else with_paint(c, r, [&](const auto& p) { (void)gfx::draw::filled_rounded_rectangle(to, b, p, corner_radii(rr), cache, part); });
     };
     if (border_width <= 0) {
         shape(r, background, radius);
-    } else if (alpha_of(background) == 255) {
+    } else if (background.opaque()) {
         shape(r, border, radius);
         shape(r.inflate(int16_t(-border_width), int16_t(-border_width)), background, radius - border_width);
     } else {
         shape(r, background, radius);
         // (the line's middle)
-        const float in = float(border_width - 1) / 2.f;
-        const coord_rect middle(coord(float(r.x1) + in), coord(float(r.y1) + in), coord(float(r.x2) - in), coord(float(r.y2) - in));
-        (void)gfx::draw::rounded_rectangle(to, middle, border, corner_radii(radius > border_width / 2 ? radius - border_width / 2 : 0), border_width, cache, part);
+        const auto at = [](int edge, int in) { return coord(fixed24_8::from_raw(edge * 256 + in * 128)); };
+        const int in = border_width - 1;
+        const coord_rect middle(at(r.x1, in), at(r.y1, in), at(r.x2, -in), at(r.y2, -in));
+        with_paint(border, r, [&](const auto& p) { (void)gfx::draw::rounded_rectangle(to, middle, p, corner_radii(radius > border_width / 2 ? radius - border_width / 2 : 0), border_width, cache, part); });
     }
+}
+// the same, from a style, with the shadow that's cast into it
+template <typename SurfaceType>
+void box(SurfaceType& to, const srect16& r, const box_style& s, draw_cache& cache, const srect16& clip) {
+    box(to, r, s.background, s.border, s.border_width, s.radius, cache, clip);
+#ifndef UIX_NO_SHADOWS
+    if (s.shadow.inset) shadow(to, r, s, s.radius, cache, clip);
+#endif
+}
+// what's held: a box with its shadow inside of the control as well
+template <typename SurfaceType>
+void handle_box(SurfaceType& to, const srect16& r, const box_style& s, draw_cache& cache, const srect16& clip) {
+    if (!s.shadow.inset) shadow(to, r, s, s.radius, cache, clip);
+    box(to, r, s, cache, clip);
+}
+// a piece of text
+template <typename SurfaceType>
+void text(SurfaceType& to, const srect16& at, const text_info& info, const text_layout& layout, const uix_paint& paint, const srect16& fit, const paint_context& context) {
+#ifndef UIX_NO_PAINTS
+    if (!paint.solid()) {
+        if (!at.intersects(context.clip)) return;
+        const srect16 clip = at.crop(context.clip);
+        if (context.glyphs != nullptr) (void)gfx::draw::text(to, at, info, layout, paint.in(fit), *context.glyphs, context.scratch(), clip);
+        else (void)gfx::draw::text(to, at, info, layout, paint.in(fit), context.scratch(), clip);
+        return;
+    }
+#else
+    (void)fit;
+#endif
+    const uix_pixel color = paint.color();
+    if (alpha_of(color) == 0) return;
+    if (context.glyphs != nullptr) (void)gfx::draw::fast_text(to, at, info, layout, color, *context.glyphs);
+    else (void)gfx::draw::fast_text(to, at, info, layout, color);
 }
 }  // namespace helpers
 
@@ -348,7 +567,7 @@ namespace helpers {
 // An icon of any kind, for controls that needn't have one: only the kinds that are given to it are linked
 template <typename SurfaceType>
 class any_icon final {
-    typedef void (*draw_type)(SurfaceType& to, spoint16 at, size16 size, const void* data, uix_pixel color, rotation turned);
+    typedef void (*draw_type)(SurfaceType& to, spoint16 at, size16 size, const void* data, const uix_paint& paint, const srect16& fit, rotation turned, const paint_context& context);
     draw_type m_draw;
     const void* m_data;
     size16 m_size;
@@ -358,14 +577,20 @@ class any_icon final {
     template <typename IconType>
     explicit any_icon(const IconType& icon) : m_draw(nullptr), m_data(icon.cspan(point16(0, 0)).cdata), m_size(icon.dimensions()) {
         static_assert(IconType::pixel_type::has_alpha && IconType::pixel_type::channels == 1, "an icon is a bitmap with only alpha, such as const_bitmap<alpha_pixel<4>>");
-        m_draw = [](SurfaceType& to, spoint16 at, size16 size, const void* data, uix_pixel color, rotation turned) {
-            (void)gfx::draw::fast_icon(to, at, const_bitmap<typename IconType::pixel_type>(size, data), color, turned);
+        m_draw = [](SurfaceType& to, spoint16 at, size16 size, const void* data, const uix_paint& paint, const srect16& fit, rotation turned, const paint_context& context) {
+            const const_bitmap<typename IconType::pixel_type> from(size, data);
+#ifndef UIX_NO_PAINTS
+            // (gfx's draw for a paint doesn't turn it, but for turning the paint with it)
+            if (!paint.solid() && turned == rotation::none) return (void)gfx::draw::icon(to, at, from, paint.in(fit), false, context.scratch(), context.clip);
+#endif
+            (void)fit, (void)context;
+            if (alpha_of(paint.color()) != 0) (void)gfx::draw::fast_icon(to, at, from, paint.color(), turned);
         };
     }
     bool empty() const { return m_draw == nullptr || m_size.width == 0 || m_size.height == 0; }
     size16 dimensions() const { return m_size; }
-    void draw(SurfaceType& to, spoint16 at, uix_pixel color, rotation turned = rotation::none) const {
-        if (!empty() && alpha_of(color) != 0) m_draw(to, at, m_size, m_data, color, turned);
+    void draw(SurfaceType& to, spoint16 at, const uix_paint& paint, const srect16& fit, const paint_context& context, rotation turned = rotation::none) const {
+        if (!empty()) m_draw(to, at, m_size, m_data, paint, fit, turned, context);
     }
 };
 }  // namespace helpers
@@ -506,7 +731,7 @@ class control_collection final {
 
 /// @brief A control with others in it. They're cut off at its edges.
 ///
-/// controls() is what's in it. A panel paints its background_color(), and then them, by itself. **A class derived from it only
+/// controls() is what's in it. A panel paints its background(), and then them, by itself. **A class derived from it only
 /// has to call paint_controls() if it overrides on_paint()**, and doesn't call panel::on_paint() from there.
 /// @tparam SurfaceType what it's painted on: the display's surface_type
 template <typename SurfaceType>
@@ -522,10 +747,12 @@ class panel : public control<SurfaceType>, public container_base {
     using pixel_type = typename SurfaceType::pixel_type;
 
    private:
-    uix_pixel m_background;
+    uix_paint m_background;
+    bool m_framed;
 
    protected:
     container_base* container() override { return this; }
+    const box_style* shadowed() const override { return m_framed ? &this->style() : nullptr; }
     /// @brief Where one of its controls is to be painted, in this panel's coordinates.
     ///
     /// That's the control's bounds(), unless this is a panel that scrolls. A scroll_panel leaves the bounds of what's in it
@@ -567,9 +794,16 @@ class panel : public control<SurfaceType>, public container_base {
     void paint_controls(SurfaceType& destination, const paint_context& context, control_base* from = nullptr) {
         const srect16 clip = context.clip;
         const srect16 at = destination.target_bounds();
+        const auto shadow_of = [&](control_base& c, const srect16& r) {
+            uint8_t radius;
+            const box_style* const s = static_cast<control_type&>(c).cast_shadow(&radius);
+            if (s != nullptr) helpers::shadow(destination, r, *s, radius, context.scratch(), clip);
+        };
         for (control_base* c = from != nullptr ? from : this->first(); c != nullptr; c = c->next()) {
             const srect16 r = placed(*c);
-            if (!c->visible() || r.x2 < r.x1 || r.y2 < r.y1 || !r.intersects(clip)) continue;
+            if (!c->visible() || r.x2 < r.x1 || r.y2 < r.y1) continue;
+            shadow_of(*c, r);
+            if (!r.intersects(clip)) continue;
             const srect16 part = r.crop(clip);
             SurfaceType to(destination.target(), r.offset(at.x1, at.y1), part.offset(at.x1, at.y1));
             paint_context inner = context;
@@ -577,15 +811,25 @@ class panel : public control<SurfaceType>, public container_base {
             static_cast<control_type*>(c)->paint(to, inner);
         }
     }
+    /// @brief Paints what's behind the controls: the background(), or the theme's box if it's framed().
+    /// @param destination the panel's surface, as on_paint() was given it
+    /// @param context the part to paint, and the display's caches, as on_paint() was given it
+    void paint_background(SurfaceType& destination, const paint_context& context) {
+        const srect16 all(spoint16(0, 0), this->dimensions());
+        if (!m_framed) return helpers::fill(destination, context.clip, m_background, all, context.scratch());
+        box_style s = this->style();
+        if (!m_background.empty()) s.background = m_background;
+        helpers::box(destination, all, s, context.scratch(), context.clip);
+    }
     void on_paint(SurfaceType& destination, const paint_context& context) override {
         control_base* const from = cover(context.clip);
-        if (from == nullptr) helpers::fill(destination, context.clip, m_background);
+        if (from == nullptr) paint_background(destination, context);
         paint_controls(destination, context, from);
     }
 
    public:
     /// @brief An empty panel, that whatever's behind it shows through.
-    panel() : m_background(0, 0, 0, 0) {}
+    panel() : m_background(), m_framed(false) {}
     ~panel() override {
         this->detach();
         this->unlink_all();
@@ -607,16 +851,28 @@ class panel : public control<SurfaceType>, public container_base {
     /// @return the controls. The first is at the back
     const_controls_type controls() const { return const_controls_type(*this, *this); }
     /// @brief What's behind the controls.
-    /// @return the color
-    uix_pixel background_color() const { return m_background; }
-    /// @brief Sets what's behind the controls.
-    /// @param value the color
-    void background_color(uix_pixel value) {
+    /// @return the paint
+    const uix_paint& background() const { return m_background; }
+    /// @brief Sets what's behind the controls: a color, a gradient or a texture. It's transparent to begin with.
+    /// @param value the paint
+    void background(const uix_paint& value) {
         if (value == m_background) return;
         m_background = value;
         this->invalidate();
     }
-    bool opaque() const override { return m_background.template channel<channel_name::A>() == 255; }
+    /// @brief Whether it's drawn as a box, in its theme's style.
+    /// @return true if it is
+    bool framed() const { return m_framed; }
+    /// @brief Sets whether it's drawn as a box: with its theme's border, corners and shadow, and its background unless it has a
+    /// background() of its own. A card, say. (What's in it isn't cut off at round corners, only at its edges.)
+    /// @param value true if it is
+    void framed(bool value) {
+        if (value == m_framed) return;
+        this->invalidate();
+        m_framed = value;
+        this->invalidate();
+    }
+    bool opaque() const override { return m_background.opaque() && (!m_framed || this->style().radius == 0); }
 };
 }  // namespace uix
 #endif

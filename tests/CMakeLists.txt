@@ -72,6 +72,20 @@ option(GFX3_TEST_PROGMEM_EMULATE "Take gfx's PROGMEM code paths on the desktop" 
 if(GFX3_TEST_PROGMEM_EMULATE)
     target_compile_definitions(htcw_gfx PUBLIC GFX_PROGMEM_EMULATE)
 endif()
+
+# -DGFX3_TEST_STATIC_HEAP=<bytes> runs everything with GFX_STATIC_HEAP, with gfx's memory in a static array. The tests
+# need a big one: 268435456. With GFX3_TEST_OTHER_DEFAULT=ON as well, there's a GFX_DEFAULT_ALLOCATOR too, which wins.
+# Give it a build folder of its own.
+set(GFX3_TEST_STATIC_HEAP "" CACHE STRING "Run gfx on a static heap of this many bytes")
+option(GFX3_TEST_OTHER_DEFAULT "Give gfx a default allocator of the tests' own" OFF)
+if(GFX3_TEST_STATIC_HEAP)
+    target_compile_definitions(htcw_gfx PUBLIC GFX_STATIC_HEAP=${GFX3_TEST_STATIC_HEAP})
+endif()
+if(GFX3_TEST_OTHER_DEFAULT)
+    # (gfx_conf.h in there defines it)
+    target_include_directories(htcw_gfx PUBLIC "${PROJECT_SOURCE_DIR}/other_default")
+    target_sources(gfx3_test PRIVATE other_default/other_default.cpp)
+endif()
 target_include_directories(gfx3_test PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
 )

@@ -234,6 +234,168 @@ TEST(memory_fixed_pool) {
     CHECK_EQ(pool.in_use(), 0u);
 }
 
+TEST(memory_heap_allocator) {
+    alignas(max_align) static uint8_t buf[8192];
+    heap_allocator heap(buf, sizeof(buf));
+    CHECK(heap.capacity() > 7000 && heap.used() == 0 && heap.check());
+    // all of it in one block, which is what a list by size alone would refuse
+    const size_t most = heap.largest_free();
+    CHECK(most > 7000);
+    CHECK(heap.allocate(most + 1) == nullptr);
+    void* all = heap.allocate(most);
+    CHECK(all != nullptr && heap.used() == heap.capacity() && heap.largest_free() == 0 && heap.check());
+    CHECK(heap.allocate(1) == nullptr);
+    heap.deallocate(all, most);
+    CHECK(heap.used() == 0 && heap.largest_free() == most && heap.check());
+    // freed in any order, it all joins up again
+    void* p[3];
+    for (void*& q : p) q = heap.allocate(500);
+    heap.deallocate(p[0], 500);
+    heap.deallocate(p[2], 500);
+    CHECK(heap.check() && heap.largest_free() < most);
+    heap.deallocate(p[1], 500);
+    CHECK(heap.check() && heap.largest_free() == most);
+    // growing and shrinking where it is
+    uint8_t* a = (uint8_t*)heap.allocate(100);
+    for (int i = 0; i < 100; ++i) a[i] = uint8_t(i);
+    CHECK(heap.reallocate(a, 100, 3000) == a && heap.check());
+    CHECK(heap.reallocate(a, 3000, 100) == a && heap.check());
+    // down into what's free before it, when there isn't room after
+    void* const before = heap.allocate(2000);
+    uint8_t* b = (uint8_t*)heap.allocate(100);
+    for (int i = 0; i < 100; ++i) b[i] = uint8_t(i ^ 0x55);
+    void* const stop = heap.allocate(heap.largest_free());
+    heap.deallocate(before, 2000);
+    uint8_t* const c = (uint8_t*)heap.reallocate(b, 100, 2050);
+    CHECK(c == before && heap.check());
+    bool same = true;
+    for (int i = 0; i < 100; ++i) same = same && a[i] == uint8_t(i) && c[i] == uint8_t(i ^ 0x55);
+    CHECK(same);
+    // a failure leaves the block as it was
+    CHECK(heap.reallocate(c, 2050, 6000) == nullptr && c[7] == (7 ^ 0x55) && heap.check());
+    // what isn't its own, or is free already, does nothing
+    int outside = 0;
+    heap.deallocate(&outside, 4);
+    heap.deallocate(nullptr, 4);
+    CHECK(!heap.owns(&outside) && heap.owns(a));
+    const size_t used = heap.used();
+    heap.deallocate(stop, 0);
+    const size_t less = heap.used();
+    heap.deallocate(stop, 0);
+    CHECK(less < used && heap.used() == less && heap.check());
+    CHECK(heap.high_water() == heap.capacity());
+    heap.reset();
+    CHECK(heap.used() == 0 && heap.largest_free() == most && heap.check());
+    // alignments past max_align
+    for (size_t align = 1; align <= 1024; align *= 2) {
+        void* const q = heap.allocate(40, align);
+        CHECK(q != nullptr && aligned(q, align) && heap.check());
+    }
+    CHECK(heap.allocate(8, 3) == nullptr && heap.allocate(0) == nullptr && heap.allocate(size_t(-1)) == nullptr && heap.allocate(size_t(-1) / 2) == nullptr);
+    // writing past the end of a block is noticed
+    heap.reset();
+    uint8_t* const d = (uint8_t*)heap.allocate(64);
+    memset(d, 0xFF, 64 + 2 * max_align);
+    CHECK(!heap.check());
+    // too small for anything, and buffers of every size and alignment
+    heap_allocator nothing(buf, 16), none(nullptr, 1000);
+    CHECK(nothing.allocate(1) == nullptr && nothing.capacity() == 0 && nothing.check() && none.allocate(1) == nullptr && none.largest_free() == 0);
+    bool good = true;
+    for (size_t size = 0; size < 3000; size += 7) {
+        memset(buf, 0xA5, sizeof(buf));
+        heap_allocator h(buf + size % 16, size);
+        const size_t room = h.largest_free();
+        void* const q = h.allocate(room);
+        if (q != nullptr) memset(q, 0, room);
+        good = good && h.check() && (room == 0) == (q == nullptr);
+        for (size_t i = 0; i < size % 16; ++i) good = good && buf[i] == 0xA5;
+        for (size_t i = size % 16 + size; i < size % 16 + size + 64; ++i) good = good && buf[i] == 0xA5;
+    }
+    CHECK(good);
+}
+
+TEST(memory_heap_allocator_at_random) {
+    alignas(max_align) static uint8_t buf[65536];
+    struct held {
+        uint8_t* p;
+        size_t size;
+        uint8_t mark;
+    };
+    uint32_t seed = 12345;
+    const auto next = [&seed](uint32_t below) {
+        seed = seed * 1664525u + 1013904223u;
+        return (seed >> 8) % below;
+    };
+    for (int round = 0; round < 6; ++round) {
+        heap_allocator heap(buf, round < 3 ? sizeof(buf) : 4000);
+        held blocks[128] = {};
+        bool intact = true, placed = true;
+        const auto whole = [](const held& h, size_t n) {
+            for (size_t i = 0; i < n; ++i)
+                if (h.p[i] != h.mark) return false;
+            return true;
+        };
+        for (int step = 0; step < 20000; ++step) {
+            held& h = blocks[next(128)];
+            const size_t size = 1 + (next(8) == 0 ? next(6000) : next(200)), align = size_t(1) << next(7);
+            if (h.p == nullptr) {
+                h.p = (uint8_t*)heap.allocate(size, align);
+                if (h.p == nullptr) continue;
+                placed = placed && aligned(h.p, align);
+                h.size = size;
+            } else if (next(3) == 0) {
+                intact = intact && whole(h, h.size);
+                uint8_t* const p = (uint8_t*)heap.reallocate(h.p, h.size, size, align);
+                if (p == nullptr) {
+                    intact = intact && whole(h, h.size);
+                    continue;
+                }
+                h.p = p;
+                placed = placed && aligned(p, align);
+                intact = intact && whole(h, h.size < size ? h.size : size);
+                h.size = size;
+            } else {
+                intact = intact && whole(h, h.size);
+                heap.deallocate(h.p, h.size);
+                h.p = nullptr;
+                continue;
+            }
+            h.mark = uint8_t(step);
+            memset(h.p, h.mark, h.size);
+            if (step % 50 == 0) intact = intact && heap.check();
+        }
+        for (held& h : blocks) {
+            if (h.p == nullptr) continue;
+            intact = intact && whole(h, h.size);
+            heap.deallocate(h.p, h.size);
+        }
+        CHECK(intact && placed);
+        CHECK(heap.check() && heap.used() == 0 && heap.high_water() <= heap.capacity());
+    }
+}
+
+#ifdef GFX_STATIC_HEAP
+TEST(memory_static_heap) {
+    allocator& own = static_allocator();
+    const size_t before = static_heap().used();
+    void* const p = own.allocate(own.state, 1000, max_align);
+    CHECK(p != nullptr && static_heap().owns(p) && static_heap().used() >= before + 1000);
+    own.deallocate(own.state, p, 1000);
+    CHECK_EQ(static_heap().used(), before);
+    CHECK(static_heap().check() && static_heap().capacity() <= size_t(GFX_STATIC_HEAP));
+#ifdef GFX3_TEST_OTHER_DEFAULT
+    // it's there, and isn't the default
+    allocator& d = default_allocator();
+    CHECK(&d == &gfx3_test_allocator());
+    void* const q = d.allocate(d.state, 1000, max_align);
+    CHECK(q != nullptr && !static_heap().owns(q) && static_heap().used() == before);
+    d.deallocate(d.state, q, 1000);
+#else
+    CHECK(&default_allocator() == &own);
+#endif
+}
+#endif
+
 TEST(memory_buffer_allocator) {
     alignas(8) uint8_t buf[64];
     buffer_allocator b(buf, sizeof(buf));
@@ -266,18 +428,26 @@ TEST(memory_helpers) {
     void* q = d.allocate(d.state, 16, max_align);
     CHECK(q != nullptr && aligned(q, max_align));
     d.deallocate(d.state, q, 16);
+#if !defined(GFX_STATIC_HEAP) || defined(GFX3_TEST_OTHER_DEFAULT)
     CHECK(d.allocate(d.state, 16, max_align * 2) == nullptr);
+#endif
 }
 
 TEST(allocator_caps_of_each) {
     alignas(max_align) static uint8_t buf[512];
     const allocator_caps heap = default_allocator().caps;
-    CHECK(heap.deallocate && heap.reallocate && heap.fragments && !heap.fixed_size);
+    CHECK(heap.deallocate && heap.reallocate && heap.fragments);
+#if defined(GFX_STATIC_HEAP) && !defined(GFX3_TEST_OTHER_DEFAULT)
+    const bool fixed = true;  // (a heap in static memory)
+#else
+    const bool fixed = false;
+#endif
+    CHECK(heap.fixed_size == fixed);
     arena_allocator arena(buf, sizeof(buf));
     const allocator_caps ac = arena.as_allocator().caps;
     CHECK(!ac.deallocate && ac.deallocate_recent && !ac.reallocate && ac.reallocate_recent && ac.fixed_size && !ac.fragments);
     chunked_arena_allocator over_heap(default_allocator()), over_arena(arena);
-    CHECK(!over_heap.as_allocator().caps.fixed_size && over_arena.as_allocator().caps.fixed_size);
+    CHECK(over_heap.as_allocator().caps.fixed_size == fixed && over_arena.as_allocator().caps.fixed_size);
     fixed_pool_allocator<32, 4> pool;
     CHECK(pool.as_allocator().caps.deallocate && pool.as_allocator().caps.fixed_size && !pool.as_allocator().caps.fragments);
     // one that says nothing promises nothing

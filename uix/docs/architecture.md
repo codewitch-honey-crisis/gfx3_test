@@ -21,10 +21,10 @@ your loop ── update() ──► display ──► reads each input ──►
 | **display** | Owns nothing, and knows about everything: the buffers, the areas that have to be drawn again, the inputs, the clock, and the panel that's showing. There's one for each physical display. |
 | **control** | Something that's drawn, in a rectangle. Labels, buttons and sliders are controls, and so is what you write yourself. |
 | **panel** | A control that has other controls in it. The one that fills the display is its *root*. |
-| **input** | Something that tells controls what the user's doing. A touch panel is a `pointer_input`. |
-| **theme** | The colors, outlines and corners that controls are drawn with. |
+| **input** | Something that tells controls what the user's doing. A touch panel or a mouse is a `pointer_input`, a keyboard is a `key_input`, and a joypad is a `joypad_input`. |
+| **theme** | The colors, gradients, outlines, corners and shadows that controls are drawn with. |
 
-There's no "screen" that's apart from these. A screen is a panel, and changing screens is giving the display another root.
+There's no "screen" that's apart from these. A screen is a panel, and [changing screens](display.md#2.6) is giving the display another root.
 
 <a name="1.2"></a>
 
@@ -33,7 +33,7 @@ There's no "screen" that's apart from these. A screen is a panel, and changing s
 UIX has no drivers. Two callbacks are where it meets your hardware:
 
 - a **flush callback**, which is given pixels and where they go
-- a **read callback** for each input, which says what's being touched
+- a **read callback** for each input, which says what's being touched, or which keys are down
 
 Everything else is the same on every board, and on a desktop.
 
@@ -61,7 +61,7 @@ Only painting depends on it, so what doesn't is in base classes that aren't temp
 
 They're what an event handler is given, so one handler can serve controls of any kind, on any display.
 
-Colors don't depend on the display. Controls and themes take a `uix_pixel`, which is RGBA with 8 bits each, whatever the panel is.
+Colors don't depend on the display. Controls and themes take a `uix_pixel`, which is RGBA with 8 bits each, whatever the panel is. [Section 1.7](#1.7) is about what alpha means on a panel that hasn't any.
 
 <a name="1.4"></a>
 
@@ -98,11 +98,47 @@ What's invalidated while a frame is being painted goes in the next one, so it ca
 
 <a name="1.6"></a>
 
-## 1.6 One thread
+## 1.6 Threads
 
-Everything has to be called from the same thread (or task), or under a lock of yours. The exception is `flush_complete()`, which can be called from an interrupt: it only stores a byte.
+**One thread for each display.** A display and everything on it (its panels, controls, inputs and tickers) has to be used from the same thread, or task, or else under a lock of yours. Two displays can each have a thread of their own, as UIX keeps nothing that they'd share, *except for the default allocator if one isn't specified*. Details below.
+
+What *you* give to both is another matter. These aren't thread safe, so each display needs its own:
+
+- the glyph cache, the draw cache, and any `text_layout_cache`
+- fonts, images and their decoders, with the streams that they read: drawing with one moves its stream
+- an allocator, unless it has a lock. `malloc` does. GFX's [static heap](https://github.com/codewitch-honey-crisis/gfx3_test/blob/main/gfx/docs/memory.md#11.7) doesn't until you give it one
+
+A theme can be shared, as long as nothing's changing it.
+
+The exception to all of this is `flush_complete()`, which can be called from an interrupt or from any thread: it only stores a byte.
 
 Calling `update()` inside an event handler does nothing. It's running already.
+
+<a name="1.7"></a>
+
+## 1.7 Colors, and what's behind everything
+
+There are two kinds of color in UIX, and it's worth knowing which is which.
+
+**Controls and themes take a `uix_pixel`, which has alpha.** Alpha is how much of what's *behind* shows through: a button at 50% red is half red and half whatever the panel under it painted. It's mixed as it's drawn, in the buffer, and what comes out is one of the display's own pixels. So the panel never needs an alpha channel, and never sees one.
+
+**The display has a color in its own pixels, which has none.** That's `display::background_color()`. It's at the bottom, with nothing behind it to mix with, so alpha would have no meaning there.
+
+From the back to the front, then:
+
+```
+display::background_color()     the display's pixels, solid. Black, until you say otherwise
+  └─ the root panel's background()     a uix_pixel, a gradient or a texture
+       └─ the controls in it, the first at the back
+            └─ if one's a panel: its background(), its controls...
+```
+
+So a root panel at 50% red is half red and half the display's background color. Usually you give the root panel a solid background and never think about the display's: it isn't drawn at all then.
+
+```cpp
+main_panel.background(uix::uix_pixel(255, 0, 0, 128));                     // half red...
+disp.background_color(gfx::color<display_type::pixel_type>::white);        // ...on white, which makes it pink
+```
 
 [→ The display](display.md)
 

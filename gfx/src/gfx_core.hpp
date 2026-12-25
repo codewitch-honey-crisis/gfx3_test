@@ -638,16 +638,29 @@ struct allocator final {
     /// @brief What the allocator promises; leave it off to promise nothing.
     allocator_caps caps = allocator_caps{};
 };
-/// @brief The heap allocator (malloc, realloc and free). Alignments above what malloc
-/// guarantees (max_align in gfx_memory.hpp) fail.
-/// @return the heap allocator (malloc, realloc and free)
+/// @brief Where gfx's memory comes from when nothing else is given: the default of every `allocator&` argument.
+///
+/// It's malloc, realloc and free, and alignments above what malloc guarantees (max_align in gfx_memory.hpp) fail. To
+/// change that, define one of these in the compiler's flags or in gfx_conf.h, the same way in every file:
+/// - GFX_STATIC_HEAP=<bytes>: it's a heap in static memory, of that size
+/// - GFX_DEFAULT_ALLOCATOR=<expression>: it's an allocator of yours. GFX_STATIC_HEAP can be defined as well: that
+///   heap is there, for static_allocator(), and isn't the default
+///
+/// Either way malloc isn't used by gfx at all.
+/// @return the default allocator
 allocator& default_allocator();
+#ifdef GFX_STATIC_HEAP
+/// @brief The heap in static memory that GFX_STATIC_HEAP makes. It's what default_allocator() is too, unless
+/// GFX_DEFAULT_ALLOCATOR says otherwise. static_heap() in gfx_memory.hpp says how much of it is used.
+/// @return the allocator
+allocator& static_allocator();
+#endif
 /// @brief An allocator with nothing to give: every request fails. Pass it as a draw's
 /// scratch to keep that draw off the heap.
 /// @return the allocator
 allocator& no_allocator();
 /// @brief Where an anti-aliased draw that's given no draw_cache gets its scratch memory: the
-/// default of its last argument. It's the heap, and no_allocator() on AVR.
+/// default of its last argument. It's default_allocator(), and no_allocator() on AVR.
 ///
 /// To keep every draw off the heap, define GFX_NO_DRAW_HEAP; to give them an allocator of
 /// your own, define GFX_DRAW_ALLOCATOR as an expression for it. Either one goes before

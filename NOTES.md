@@ -1339,6 +1339,30 @@ The user's review of uix, as far as they got without docs. Both libraries are un
 - **The web tools** (`gfx_web`) give none of the names that changed. What they generate for GFX 3 was compiled and run against both versions.
 - **uix has docs**, without pictures so far. See `uix/NOTES.md`.
 
+## A static heap, and uix's second review (session 33)
+
+**gfx**
+
+- **`heap_allocator`** (`gfx_memory.hpp`, `gfx_memory.cpp`): a TLSF heap over any buffer, with a `size_t` for each block and lists that are sized to the buffer (about 400 bytes for 64 KB on 32 bits). It's written for gfx, and isn't LVGL's copy. Where TLSF rounds a request up and refuses it, this looks through the list that the size itself is in, so all of an empty heap can be had in one block. 2 KB of flash on an M4.
+- **`GFX_STATIC_HEAP=<bytes>`** makes one in static memory for `default_allocator()`, and **`GFX_DEFAULT_ALLOCATOR`** (new) replaces `default_allocator()` whatever else is defined. With either, gfx doesn't refer to `malloc`. `static_allocator()` and `static_heap()` are the heap itself. It has no lock until `GFX_STATIC_HEAP_LOCK()`/`UNLOCK()` are defined.
+- The tests can be run on it: `GFX3_TEST_STATIC_HEAP` and `GFX3_TEST_OTHER_DEFAULT` in both test projects.
+- Not tried on the real tools: the Kconfig settings (ESP-IDF's and Zephyr's), and `EXT_RAM_BSS_ATTR`.
+
+**uix** (what each point of `UIX_REVIEW.md` came to. The ones that were only unclear in the docs are listed in `uix/NOTES.md`)
+
+- **Renamed:** `orientation` is `uix_orientation`. `scroll_width()` and `scroll_height()` are `scroll_dimensions()`. A panel's and a label's `background_color()` is `background()`, as it's a paint. What's left with `background_color()` can only be a color.
+- **`uix_paint`** is a color, a gradient that fits itself (as the plan had it), or a pointer to one of gfx's paints. `texture_paint` holds a bitmap with any pixel type. `in(bounds)` gives an `any_paint`, and controls take the color's own fast way when it's solid.
+- **`box_style`** is a background, border, corners and shadow. `control_style` is one, with a foreground and an accent, and its `handle` is another. **Shadows are drawn by what a control's in** (`shadowed()`, `cast_shadow()`), and `invalidate()` with no area takes in the shadow of every state.
+- **Themes** have `focused` and `hovered` as well. The first that applies: disabled, pressed, focused, hovered, normal.
+- **Keys:** `key_source` is what `key_input` and `joypad_input` share. An event that nothing handles moves the focus. The focus only shows once a key's been used.
+- **`gauge`**, apart from `knob`. `dial_control` is what they share.
+- **No floating point in uix:** it builds and passes with `GFX_NO_FLOATING_POINT`. Public calls that take a number take gfx's `coord` or `angle`, so floats work where gfx has them. Scrolling is fixed point, and goes the same distances to within a pixel or so.
+- **A freeze, from before this session:** taking a control out sends a `cancel`, and a handler could then put a panel into something that was on its way into it. The list went round, and painting never ended. `container_base::link()` looks again after each `unlink()` now. The random test only found it with clang, which works out a call's arguments in the other order: **run uix's tests with clang as well as gcc**. (CI does now.)
+- **`list::items({"a", "b"})` doesn't compile any more.** It kept a pointer to the temporary array.
+- `track_radius` in a style is for a switch's and a slider's track, apart from `radius`: a square handle needs it.
+- **Flash, M4 at `-Os`,** for a label, a button, a slider and touch, with a TrueType font: 217.8 KB before, 252.4 now. Paints are 20.7 of that and shadows 11.4 (`UIX_NO_PAINTS`, `UIX_NO_SHADOWS`): without them it's 220.1.
+- `uix_panels/` is gone: it was an old copy of what's in `espmon_panels/` and `uix_demo/`.
+
 ## WOFF and WOFF2 (planned; discussed at the end of session 20, nothing built)
 
 For SVG's `@font-face`, where fonts arrive as base64 in the file. Order: images, then WOFF with them (it shares PNG's zlib), then WOFF2 when the SVG renderer needs it.

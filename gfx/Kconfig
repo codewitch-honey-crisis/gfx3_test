@@ -28,6 +28,33 @@ menu "HTCW GFX Configuration"
 
     menu "Memory"
 
+        config HTCW_GFX_STATIC_HEAP
+            bool "Give gfx a heap of its own, in static memory"
+            default n
+            help
+                gfx's default allocator takes memory from an array that's set
+                aside when the program is linked, rather than from malloc. So
+                gfx can't use up the system's heap, or fragment it, and what
+                it can use is known from the start. It isn't thread safe,
+                unless GFX_STATIC_HEAP_LOCK() and GFX_STATIC_HEAP_UNLOCK()
+                are defined.
+
+        config HTCW_GFX_STATIC_HEAP_SIZE
+            int "Size of gfx's heap (bytes)"
+            depends on HTCW_GFX_STATIC_HEAP
+            range 1024 67108864
+            default 65536
+            help
+                Any size will do. static_heap().high_water() says how much
+                of it a program has used.
+
+        config HTCW_GFX_STATIC_HEAP_IN_PSRAM
+            bool "Put gfx's heap in PSRAM"
+            depends on HTCW_GFX_STATIC_HEAP && SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY
+            default n
+            help
+                It's slower than internal RAM, and there's more of it.
+
         config HTCW_GFX_NO_DRAW_HEAP
             bool "Keep draws without a cache off the heap"
             default n

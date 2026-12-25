@@ -7,6 +7,13 @@ namespace gfx {
 gfx_version version() {
     return gfx_version{GFX_VERSION_MAJOR, GFX_VERSION_MINOR, GFX_VERSION_PATCH};
 }
+#if !defined(GFX_DEFAULT_ALLOCATOR) && defined(GFX_STATIC_HEAP)
+#define GFX_DEFAULT_ALLOCATOR ::gfx::static_allocator()
+#endif
+#ifdef GFX_DEFAULT_ALLOCATOR
+// (nothing here refers to malloc then, so it needn't be linked)
+allocator& default_allocator() { return GFX_DEFAULT_ALLOCATOR; }
+#else
 // malloc only guarantees max_align: larger alignments fail rather than hand
 // back misaligned memory
 static void* default_allocate(void*, size_t size, size_t align) {
@@ -18,12 +25,13 @@ static void* default_reallocate(void*, void* ptr, size_t, size_t new_size, size_
 static void default_deallocate(void*, void* ptr, size_t) {
     ::free(ptr);
 }
-allocator& no_allocator() {
-    static allocator result{[](void*, size_t, size_t) -> void* { return nullptr; }, nullptr, [](void*, void*, size_t) {}, nullptr, allocator_caps{}};
-    return result;
-}
 allocator& default_allocator() {
     static allocator result{default_allocate, default_reallocate, default_deallocate, nullptr, allocator_caps::heap()};
+    return result;
+}
+#endif
+allocator& no_allocator() {
+    static allocator result{[](void*, size_t, size_t) -> void* { return nullptr; }, nullptr, [](void*, void*, size_t) {}, nullptr, allocator_caps{}};
     return result;
 }
 #ifdef GFX_HAS_PROGMEM

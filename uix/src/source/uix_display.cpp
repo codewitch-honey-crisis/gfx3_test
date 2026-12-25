@@ -22,6 +22,8 @@ display_base::display_base(size16 dimensions, uint8_t bits)
       m_on_clock(nullptr),
       m_on_clock_state(nullptr),
       m_updating(false),
+      m_focus(nullptr),
+      m_keys_used(false),
       m_mode(update_mode::partial),
       m_bits(bits),
       m_count(0),
@@ -59,6 +61,7 @@ display_base::~display_base() {
         i = next;
     }
     while (m_tickers != nullptr) stop(*m_tickers);
+    if (m_focus != nullptr) m_focus->m_focused = m_focus->m_focus_shown = false;
     if (m_root_container != nullptr) m_root_container->m_display = nullptr;
 }
 void display_base::start(ticker& value) {
@@ -111,6 +114,11 @@ bool display_base::pointer_down() const {
 }
 void display_base::forget(control_base& target) {
     for (input* i = m_inputs; i != nullptr; i = i->m_next) i->on_forget(target);
+    for (const control_base* c = m_focus; c != nullptr; c = c->m_parent)
+        if (c == &target) {
+            (void)focus(nullptr);
+            break;
+        }
 }
 void display_base::read_inputs() {
     if (m_inputs == nullptr) return;

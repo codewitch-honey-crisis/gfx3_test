@@ -37,11 +37,11 @@ class graph_line final {
     using const_iterator = iterator;
     /// @brief A line over your own memory.
     /// @param samples the memory
-    /// @param capacity how many samples it's for: what fills the graph's width
+    /// @param capacity how many samples it's for. The most of any line in a graph is what fills its width
     /// @param color the line's color
     graph_line(int16_t* samples, uint16_t capacity, uix_pixel color) : m_next(nullptr), m_alloc(nullptr), m_samples(samples), m_capacity(capacity), m_size(0), m_first(0), m_color(color) {}
     /// @brief A line with memory from an allocator: 2 bytes a sample.
-    /// @param capacity how many samples it's for: what fills the graph's width
+    /// @param capacity how many samples it's for. The most of any line in a graph is what fills its width
     /// @param color the line's color
     /// @param alloc the allocator (it must outlive the line). If it hasn't the memory, capacity() is 0
     graph_line(uint16_t capacity, uix_pixel color, allocator& alloc = gfx::default_allocator())
@@ -134,6 +134,9 @@ class graph_line_iterator final : public gfx::forward_iterator_base<graph_line_i
 /// many times faster. It takes the control's width times its height, in the display's pixels. It's at its best at
 /// a width() where samples are a whole number of pixels apart. At others all of it's drawn for each one.
 ///
+/// **The lines can have different capacities.** The one with the most fills the graph's width, and the samples of the others are as far apart
+/// as its are. So one with half as many shows the newest half, at the right, and they scroll together.
+///
 ///     static uix::graph_line cpu(101, uix::uix_pixel(0, 200, 83, 255)), gpu(101, uix::uix_pixel(255, 160, 0, 255));
 ///     static uix::graph<surface_type> usage;
 ///     usage.lines({&cpu, &gpu});
@@ -159,19 +162,28 @@ class graph : public control<SurfaceType> {
     pixel_type m_ring_background;
     uix_pixel m_background, m_grid;
     int16_t m_minimum, m_maximum;
-    uint8_t m_columns, m_rows, m_line_width;
+    uint8_t m_columns, m_rows;
+    fixed24_8 m_line_width;
 
     int width() const { return this->dimensions().width; }
     int height() const { return this->dimensions().height; }
-    int thickness() const { return m_line_width != 0 ? m_line_width : (height() + 29) / 30; }
+    fixed24_8 line_size() const { return m_line_width.raw != 0 ? m_line_width : fixed24_8::from_raw((height() + 29) / 30 * 256); }
+    // in whole pixels, or more
+    int thickness() const { return (line_size().raw + 255) >> 8; }
     static int offset(int span, int k, int parts) { return (span * k + parts / 2) / parts; }
-    // how far apart samples are, if it's a whole number and the same for all of the lines. Otherwise 0
+    // the most samples in any line, now and ever. They're the graph's width, and a line with fewer has the newest part of it
+    void longest(int* out_size, int* out_capacity) const {
+        *out_size = *out_capacity = 0;
+        for (const graph_line* l = m_first; l != nullptr; l = l->m_next) {
+            if (int(l->m_size) > *out_size) *out_size = int(l->m_size);
+            if (int(l->m_capacity) > *out_capacity) *out_capacity = int(l->m_capacity);
+        }
+    }
+    // how far apart samples are, if it's a whole number. Otherwise 0
     int step() const {
         const int aw = width() - 2;
-        if (m_first == nullptr) return 0;
-        const int n = int(m_first->m_capacity);
-        for (const graph_line* l = m_first; l != nullptr; l = l->m_next)
-            if (int(l->m_capacity) != n) return 0;
+        int size, n;
+        longest(&size, &n);
         return n > 1 && aw > n - 1 && (aw - 1) % (n - 1) == 0 ? (aw - 1) / (n - 1) : 0;
     }
     void changed() {
@@ -200,19 +212,23 @@ class graph : public control<SurfaceType> {
         m_stale = true;
         return true;
     }
-    // the lines from a sample on, moved dx to the right, where they're in clip
+    // the lines from one of the longest one's samples to another, moved dx to the right, where they're in clip
     template <typename Destination>
-    void draw_lines(Destination& to, int from, int dx, const srect16& clip, draw_cache& cache) const {
+    void draw_lines(Destination& to, int from, int until, int dx, const srect16& clip, draw_cache& cache) const {
         const int aw = width() - 2, ah = height() - 2, span = int(m_maximum) - m_minimum;
+        int size, all;
+        longest(&size, &all);
         for (const graph_line* l = m_first; l != nullptr; l = l->m_next) {
-            const int n = int(l->m_size), all = int(l->m_capacity);
-            if (n < 2 || from >= n - 1) continue;
+            // (their newest samples are all at the same place)
+            const int before = size - int(l->m_size), n = until - before < int(l->m_size) ? until - before : int(l->m_size);
+            const int begin = from > before ? from - before : 0;
+            if (n < 2 || begin >= n - 1) continue;
             // a piece at a time, if there are more points than there's stack for
-            for (int start = from; start < n - 1;) {
+            for (int start = begin; start < n - 1;) {
                 spoint16 points[k_stack];
                 int count = 0, i = start;
                 for (; i < n; ++i) {
-                    const int x = 1 + (i * (aw - 1) + (all - 2)) / (all - 1);
+                    const int x = 1 + ((i + before) * (aw - 1) + (all - 2)) / (all - 1);
                     int v = (*l)[size_t(i)];
                     v = v < m_minimum ? m_minimum : v > m_maximum ? m_maximum : v;
                     const int y = 1 + int((int64_t(int(m_maximum) - v) * (ah - 1) + span - 1) / span);
@@ -223,12 +239,24 @@ class graph : public control<SurfaceType> {
                     else if (count == k_stack) break;
                     points[count++] = p;
                 }
-                if (count >= 2) (void)gfx::draw::polyline(to, const_spath16(size_t(count), points), l->m_color, thickness(), line_cap::butt, line_join::bevel, 4, cache, clip);
+                if (count >= 2) (void)gfx::draw::polyline(to, const_spath16(size_t(count), points), l->m_color, line_size(), line_cap::butt, line_join::bevel, 4, cache, clip);
                 start = i < n ? i - 1 : n;
             }
         }
     }
     void clear_ring(int x1, int x2, pixel_type px) { (void)m_ring.fill(rect16(uint16_t(x1), 0, uint16_t(x2), uint16_t(height() - 1)), px); }
+    // draws some of the graph's columns again, wherever they are in the ring
+    void refresh(int x1, int x2, int by, pixel_type back, draw_cache& cache) {
+        const int w = width(), h = height(), pad = thickness() / 2 + 1, split = w - m_turn;
+        for (int part = 0; part < 2; ++part) {
+            const int a = part == 0 ? x1 : (x1 > split ? x1 : split), b = part == 0 ? (x2 < split ? x2 : split - 1) : x2, dx = part == 0 ? m_turn : m_turn - w;
+            if (b < a) continue;
+            clear_ring(a + dx, b + dx, back);
+            // (from far enough back that the joins at the edge are the same ones)
+            const int from = (a - pad - 2 * by - 1) / by, until = (b + pad + 2 * by) / by + 2;
+            draw_lines(m_ring, from < 0 ? 0 : from, until, dx, srect16(int16_t(a + dx), 0, int16_t(b + dx), int16_t(h - 1)), cache);
+        }
+    }
     // draws what isn't in the ring yet
     void update_ring(pixel_type back, draw_cache& cache) {
         if (!(back == m_ring_background)) m_stale = true;
@@ -239,28 +267,16 @@ class graph : public control<SurfaceType> {
         if (all) {
             m_turn = 0;
             clear_ring(0, w - 1, back);
-            draw_lines(m_ring, 0, 0, srect16(0, 0, int16_t(w - 1), int16_t(h - 1)), cache);
+            draw_lines(m_ring, 0, 65536, 0, srect16(0, 0, int16_t(w - 1), int16_t(h - 1)), cache);
         } else {
             m_turn = (m_turn + m_new * by) % w;
-            const int x1 = aw - strip, x2 = w - 1, split = w - m_turn;
-            struct {
-                int x1, x2, dx;
-            } pieces[2];
-            int count = 0;
-            if (x2 < split) {
-                pieces[count++] = {x1, x2, m_turn};
-            } else if (x1 >= split) {
-                pieces[count++] = {x1, x2, m_turn - w};
-            } else {
-                pieces[count++] = {x1, split - 1, m_turn};
-                pieces[count++] = {split, x2, m_turn - w};
-            }
-            for (int i = 0; i < count; ++i) clear_ring(pieces[i].x1 + pieces[i].dx, pieces[i].x2 + pieces[i].dx, back);
-            for (int i = 0; i < count; ++i) {
-                // (from far enough back that the joins at the edge are the same ones)
-                int from = (pieces[i].x1 - pad - 2 * by - 1) / by;
-                if (from < 0) from = 0;
-                draw_lines(m_ring, from, pieces[i].dx, srect16(int16_t(pieces[i].x1 + pieces[i].dx), 0, int16_t(pieces[i].x2 + pieces[i].dx), int16_t(h - 1)), cache);
+            // the end of the lines, and where each shorter one begins now, and did: it's moved along
+            int size, most;
+            longest(&size, &most);
+            refresh(aw - strip, w - 1, by, back, cache);
+            for (const graph_line* l = m_first; l != nullptr; l = l->m_next) {
+                const int at = 1 + (size - int(l->m_size)) * by, x1 = at - m_new * by - pad;
+                if (int(l->m_capacity) != most) refresh(x1 < 0 ? 0 : x1, at + pad > w - 1 ? w - 1 : at + pad, by, back, cache);
             }
         }
         m_ring_background = back;
@@ -303,7 +319,7 @@ class graph : public control<SurfaceType> {
         } else {
             (void)gfx::draw::fast_filled_rectangle(to, clip, back);
             if (w < 3 || h < 3) return;
-            draw_lines(to, 0, 0, clip, context.scratch());
+            draw_lines(to, 0, 65536, 0, clip, context.scratch());
         }
         (void)gfx::draw::fast_rectangle(to, srect16(0, 0, int16_t(w - 1), int16_t(h - 1)), line);
         for (int k = 0; m_columns != 0 && k <= m_columns; ++k) {
@@ -318,7 +334,7 @@ class graph : public control<SurfaceType> {
 
    public:
     /// @brief One with no lines, from 0 to 100, with a grid of 10 by 10. It lets touches through.
-    graph() : m_first(nullptr), m_alloc(nullptr), m_memory(nullptr), m_memory_size(0), m_ring(), m_turn(0), m_new(0), m_stale(true), m_failed(false), m_colored(false), m_ring_background(), m_background(0, 0, 0, 255), m_grid(0, 0, 0, 0), m_minimum(0), m_maximum(100), m_columns(10), m_rows(10), m_line_width(0) {
+    graph() : m_first(nullptr), m_alloc(nullptr), m_memory(nullptr), m_memory_size(0), m_ring(), m_turn(0), m_new(0), m_stale(true), m_failed(false), m_colored(false), m_ring_background(), m_background(0, 0, 0, 255), m_grid(0, 0, 0, 0), m_minimum(0), m_maximum(100), m_columns(10), m_rows(10), m_line_width() {
         this->touchable(false);
     }
     ~graph() override { release(); }
@@ -398,7 +414,7 @@ class graph : public control<SurfaceType> {
     }
     /// @brief The grid's color.
     /// @return the color
-    uix_pixel grid_color() const { return helpers::alpha_of(m_grid) != 0 ? m_grid : this->style().border; }
+    uix_pixel grid_color() const { return helpers::alpha_of(m_grid) != 0 ? m_grid : this->style().border.color(); }
     /// @brief Sets the grid's color. Until then it's the theme's border.
     /// @param value the color
     void grid_color(uix_pixel value) {
@@ -407,7 +423,7 @@ class graph : public control<SurfaceType> {
     }
     /// @brief The color behind it.
     /// @return the color
-    uix_pixel background_color() const { return m_colored ? m_background : this->style().background; }
+    uix_pixel background_color() const { return m_colored ? m_background : this->style().background.color(); }
     /// @brief Sets the color behind it. Until then it's the theme's background.
     /// @param value the color. It can't be seen through
     void background_color(uix_pixel value) {
@@ -417,11 +433,11 @@ class graph : public control<SurfaceType> {
     }
     /// @brief How thick the lines are.
     /// @return the width in pixels, or 0 for a thirtieth of the height
-    uint8_t line_width() const { return m_line_width; }
+    fixed24_8 line_width() const { return m_line_width; }
     /// @brief Sets how thick the lines are.
     /// @param value the width in pixels, or 0 for a thirtieth of the height
-    void line_width(uint8_t value) {
-        m_line_width = value;
+    void line_width(coord value) {
+        m_line_width = value.raw < 0 ? fixed24_8() : fixed24_8(value);
         changed();
     }
     /// @brief Sets where what's drawn is kept. PSRAM is a good place for it.

@@ -10,13 +10,13 @@ uix 2 is a rewrite of uix on gfx 3, with the same feel as 1.x. It lives in `uix/
 | --- | --- | --- |
 | 1 | gfx: a clip on `surface`, with docs, sample and tests. The uix package and its test harness | **Done** |
 | 2 | Display pipeline: partial and direct modes, 1 to 3 buffers, simulated panels to test against | **Done.** It runs on boards (`espmon_panels/`) |
-| 3 | Control, panel, events, contacts, pointer input | **Written and tested on the desktop.** Not hovering, or the two other update strategies |
-| 4 | Styles, then label, button and painter | **Written and tested on the desktop.** Themes, for all states but focus. No gradients in them yet |
-| 5 | Focus, keyboard and encoder input | |
+| 3 | Control, panel, events, contacts, pointer input | **Written and tested on the desktop.** Not the two other update strategies |
+| 4 | Styles, then label, button and painter | **Written and tested on the desktop.** Themes for every state, with gradients, textures and shadows (`uix_paint`, `box_style`) |
+| 5 | Focus, keyboard and encoder input | **Focus, `key_input` and `joypad_input` are written and tested on the desktop.** Not encoders, with their editing state |
 | 6 | Animation | |
 | 7 | Gestures and scrolling, measured on boards | **Scrolling is written and tested on the desktop** (`scroll_panel`, `list`, `drop_down`). It draws all of it again for each step. The other gestures are to come |
 | 8 | Dock and anchor layouts | |
-| 9 | The rest of the controls, and Espmon as the benchmark | **Written and tested on the desktop:** slider, progress bar, knob, list, drop-down, switch, image and icon boxes, graph, QR code, barcode, battery. Espmon's app runs on it (`espmon/espmon.hpp`). Not the color picker of 1.x |
+| 9 | The rest of the controls, and Espmon as the benchmark | **Written and tested on the desktop:** slider, progress bar, knob, gauge, list, drop-down, switch, image and icon boxes, graph, QR code, barcode, battery. Espmon's app runs on it (`espmon/espmon.hpp`). Not the color picker of 1.x |
 
 Not in 2.0, but wanted later: a text box, and an on-screen keyboard. Nothing below should rule them out.
 
@@ -25,7 +25,7 @@ Not in 2.0, but wanted later: a text box, and an on-screen keyboard. Nothing bel
 - **uix allocates nothing.** What needs memory takes one of gfx's allocators, and that should only be caches. The dependency on `htcw_data` is gone.
 - **What you don't use isn't linked.** Layouts, animations, gestures and each kind of input are objects that the application makes and hands over. Unused, they cost a null pointer at most.
 - **The application owns every object**: controls, inputs, animations, layouts, buffers. uix links them together.
-- **One thread.** An interrupt may only store data, or call `flush_complete()`.
+- **One thread for each display.** An interrupt may only store data, or call `flush_complete()`.
 - **`update()` never waits.** It's a coroutine: it does some of the work, keeps its place, and returns. `update(false)` does one flush at most, so that something else (audio, say) can be done often. `update()` goes on until the frame's finished, or until there's nothing to do but wait for the panel, and then it returns too. (1.x's went round until a single buffer was free.)
 - C++17, and gfx `^3.0.0`.
 - **Where it isn't clear what to do, do what LVGL does.**

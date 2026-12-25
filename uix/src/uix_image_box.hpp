@@ -53,8 +53,9 @@ class image_box : public control<SurfaceType> {
         if (own.width == 0 || own.height == 0) return uix_result::success;
         scalar scale = 1;
         if (m_fit != image_fit::none) {
-            const float x = float(room.width) / float(own.width), y = float(room.height) / float(own.height);
-            scale = (m_fit == image_fit::contain) == (x < y) ? x : y;
+            const auto ratio = [](uint32_t a, uint32_t b) { return int32_t((uint64_t(a) * 65536u + b / 2) / b); };
+            const int32_t x = ratio(room.width, own.width), y = ratio(room.height, own.height);
+            scale = fixed16_16::from_raw((m_fit == image_fit::contain) == (x < y) ? x : y);
         }
         const size16 size = gfx::image_size(*m_image, scale, m_rotation);
         return gfx::draw::fast_image(to, spoint16(int16_t((int(room.width) - size.width) / 2), int16_t((int(room.height) - size.height) / 2)), *m_image, scale, m_rotation);
@@ -152,20 +153,20 @@ class image_box : public control<SurfaceType> {
 template <typename SurfaceType>
 class icon_box : public control<SurfaceType> {
     helpers::any_icon<SurfaceType> m_icon;
-    uix_pixel m_color;
+    uix_paint m_color;
     uix::rotation m_rotation;
     bool m_colored;
 
    protected:
-    void on_paint(SurfaceType& destination, const paint_context&) override {
+    void on_paint(SurfaceType& destination, const paint_context& context) override {
         const size16 s = gfx::rotate_size(m_icon.dimensions(), m_rotation);
         const ssize16 d = this->dimensions();
-        m_icon.draw(destination, spoint16(int16_t((d.width - int(s.width)) / 2), int16_t((d.height - int(s.height)) / 2)), color(), m_rotation);
+        m_icon.draw(destination, spoint16(int16_t((d.width - int(s.width)) / 2), int16_t((d.height - int(s.height)) / 2)), color(), srect16(spoint16(0, 0), d), context, m_rotation);
     }
 
    public:
     /// @brief One with no icon. It lets touches through, so it can go on a button.
-    icon_box() : m_icon(), m_color(0, 0, 0, 0), m_rotation(uix::rotation::none), m_colored(false) { this->touchable(false); }
+    icon_box() : m_icon(), m_color(), m_rotation(uix::rotation::none), m_colored(false) { this->touchable(false); }
     /// @brief Sets the icon.
     /// @param value a bitmap with only alpha, of any depth. Its pixels aren't copied
     template <typename IconType>
@@ -191,11 +192,11 @@ class icon_box : public control<SurfaceType> {
         this->invalidate();
     }
     /// @brief Its color.
-    /// @return the color
-    uix_pixel color() const { return m_colored ? m_color : this->style().foreground; }
+    /// @return the paint
+    const uix_paint& color() const { return m_colored ? m_color : this->style().foreground; }
     /// @brief Sets its color. Until then it's the theme's foreground.
-    /// @param value the color
-    void color(uix_pixel value) {
+    /// @param value the color, or a gradient or a texture. (If it's turned, a gradient's first color is all of it)
+    void color(const uix_paint& value) {
         m_color = value;
         m_colored = true;
         this->invalidate();

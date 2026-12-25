@@ -101,6 +101,25 @@ int main() {
         const uint32_t h = hash(sizeof(ram1), &sum);
         report(ok, h, sum, 0x9A0EB2A7ul, 209782ul, "resized and turned");
     }
+    {
+        // heap_allocator, where a size_t has 16 bits and max_align is 1
+        heap_allocator heap(ram1, 2000);
+        void* blocks[12] = {};
+        uint16_t seed = 1;
+        bool ok = heap.capacity() > 1500;
+        for (int i = 0; i < 600; ++i) {
+            seed = uint16_t(seed * 25173u + 13849u);
+            void*& p = blocks[(seed >> 8) % 12];
+            const size_t size = 1 + (seed >> 4) % 300;
+            if (p == nullptr) p = heap.allocate(size, 2);
+            else if (seed & 0x4000) heap.deallocate(p), p = nullptr;
+            else if (void* const q = heap.reallocate(p, 0, size, 2)) p = q;
+            ok = ok && heap.check();
+        }
+        for (void* p : blocks) heap.deallocate(p);
+        ok = ok && heap.check() && heap.used() == 0 && heap.allocate(heap.largest_free()) != nullptr;
+        check(ok, "heap in a buffer");
+    }
     printf("%u passed, %u failed\n", pass, fail);
 #ifdef __AVR__
     __asm__ volatile("cli");

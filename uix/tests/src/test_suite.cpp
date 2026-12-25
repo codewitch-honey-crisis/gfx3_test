@@ -1,130 +1,6 @@
 // The controls that come with uix: what they do with touches and values, and that drawing only
 // what changed is the same as drawing it all
-#include <uix.hpp>
-
-#include <stdlib.h>
-#include <string.h>
-
-#include "test_harness.hpp"
-#include "../../../espmon_bench/common/monoxbold_data.hpp"
-
-namespace {
-using namespace uix;
-using px = gfx::rgb_pixel<16>;
-constexpr int W = 120, H = 90;
-using display_type = display<px>;
-using surface_type = display_type::surface_type;
-
-struct counted final {
-    int64_t now = 0;
-    int count = 0;
-    bool fail = false;
-    gfx::allocator alloc;
-    counted() : alloc() {
-        alloc.allocate = [](void* s, size_t size, size_t) -> void* {
-            counted& c = *(counted*)s;
-            if (c.fail) return nullptr;
-            c.now += int64_t(size), ++c.count;
-            return malloc(size);
-        };
-        alloc.deallocate = [](void* s, void* p, size_t size) {
-            if (p != nullptr) ((counted*)s)->now -= int64_t(size);
-            free(p);
-        };
-        alloc.state = this;
-        alloc.caps = gfx::allocator_caps::heap();
-    }
-};
-struct rig {
-    display_type disp{size16(W, H)};
-    uint16_t glass[W * H];
-    alignas(4) uint8_t buffer[W * 11 * 2];
-    panel<surface_type> root;
-    gfx::font_glyph_cache glyphs;
-    pointer_data points = {};
-    pointer_input touch;
-    int changes = 0, clicks = 0, releases = 0, flushed = 0;
-    rig() : touch([](pointer_data& d, void* s) { d = ((rig*)s)->points; }, this) {
-        memset(glass, 0, sizeof(glass));
-        disp.on_flush_callback([](const flush_info& i, void* s) {
-            rig& r = *(rig*)s;
-            for (int y = i.bounds.y1; y <= i.bounds.y2; ++y) memcpy(r.glass + y * W + i.bounds.x1, (const uint8_t*)i.data + size_t(y - i.bounds.y1) * i.bounds.width() * 2u, i.bounds.width() * 2u);
-            r.flushed += int(i.bounds.width()) * i.bounds.height();
-            r.disp.flush_complete();
-        }, this);
-        CHECK(disp.buffers(update_mode::partial, sizeof(buffer), buffer) == uix_result::success);
-        disp.glyph_cache(&glyphs);
-        disp.on_clock_callback([](void* s) { return ((rig*)s)->time; }, this);
-        disp.add(touch);
-        root.background_color(uix_pixel(0, 0, 0, 255));
-        root.on_event_callback([](const event& e, control_base&, void* s) {
-            rig& r = *(rig*)s;
-            r.changes += e.type == event_type::value_changed;
-            r.clicks += e.type == event_type::click;
-            r.releases += e.type == event_type::release;
-            return false;
-        }, this);
-        disp.root(root);
-    }
-    uint32_t time = 0;
-    // some time goes by, a frame at a time
-    void wait(int ms) {
-        for (; ms > 0; ms -= 16) {
-            time += 16;
-            (void)update();
-        }
-    }
-    int update() {
-        flushed = 0;
-        do (void)disp.update();
-        while (disp.dirty());
-        return flushed;
-    }
-    bool right() {
-        (void)update();
-        static uint16_t was[W * H];
-        memcpy(was, glass, sizeof(was));
-        disp.invalidate();
-        (void)update();
-        return memcmp(was, glass, sizeof(was)) == 0;
-    }
-    void at(int x, int y) {
-        points.count = 0;
-        points.add(x, y);
-        (void)update();
-    }
-    void up() {
-        points.count = 0;
-        (void)update();
-    }
-    // a finger that goes from one place to another
-    void drag(int x1, int y1, int x2, int y2, int steps, int ms) {
-        for (int i = 0; i <= steps; ++i) {
-            time += uint32_t(i != 0 ? ms : 0);
-            at(x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps);
-        }
-    }
-    int lit() const {
-        int n = 0;
-        for (const uint16_t p : glass) n += p != 0;
-        return n;
-    }
-};
-gfx::vector_font& test_font() {
-    static gfx::const_buffer_stream stream(monoxbold_data, sizeof(monoxbold_data));
-    static gfx::ttf_font_decoder decoder(stream);
-    static const bool ready = decoder.initialize() == gfx::gfx_result::success;
-    static gfx::vector_font f(decoder);
-    CHECK(ready);
-    return f;
-}
-using icon_type = gfx::static_bitmap<gfx::alpha_pixel<4>, 9, 7>;
-const icon_type& icon() {
-    static icon_type i;
-    (void)i.fill(gfx::alpha_pixel<4>(15));
-    return i;
-}
-}  // namespace
+#include "test_rig.hpp"
 
 TEST(button_shows_what_letting_go_would_do) {
     rig r;
@@ -157,13 +33,13 @@ TEST(button_shows_what_letting_go_would_do) {
     b.enabled(true);
     r.root.theme(&light_theme);
     CHECK(&b.theme() == &light_theme && r.right());
-    CHECK_EQ(r.glass[25 * W + 13], uint16_t(gfx::convert<px>(light_theme.normal.background).value));
+    CHECK_EQ(r.glass[25 * W + 13], uint16_t(gfx::convert<px>(light_theme.normal.background.color()).value));
 }
 TEST(slider_goes_where_it_is_touched) {
     for (int way = 0; way < 2; ++way) {
         rig r;
         slider<surface_type> s;
-        s.orientation(way ? orientation::vertical : orientation::horizontal);
+        s.orientation(way ? uix_orientation::vertical : uix_orientation::horizontal);
         s.bounds(way ? srect16(10, 5, 25, 84) : srect16(10, 10, 109, 25));
         s.range(-50, 50);
         s.step(5);
@@ -203,7 +79,7 @@ TEST(progress_bar_draws_the_difference) {
     for (int way = 0; way < 2; ++way) {
         rig r;
         progress_bar<surface_type> p;
-        p.orientation(way ? orientation::vertical : orientation::horizontal);
+        p.orientation(way ? uix_orientation::vertical : uix_orientation::horizontal);
         p.bounds(way ? srect16(10, 5, 25, 84) : srect16(10, 10, 109, 25));
         r.root.controls({&p});
         for (int v = 0; v <= 100; v += 7) {
@@ -257,7 +133,7 @@ TEST(switch_changes_with_a_tap) {
     CHECK(!s.value() && r.changes == 2);
     s.value(true);
     CHECK_EQ(r.changes, 2);
-    s.orientation(orientation::vertical);
+    s.orientation(uix_orientation::vertical);
     CHECK(r.right());
     r.at(20, 20);
     r.at(80, 80);
@@ -461,7 +337,7 @@ TEST(codes_take_what_they_can) {
         CHECK(b.text("4006381333932", barcode_type::ean13) == uix_result::invalid_argument && b.modules() == 0);
         CHECK(b.text("40063813339x", barcode_type::ean13) == uix_result::invalid_argument);
         CHECK(b.text("Ab1") == uix_result::success && b.modules() == 11 * 5 + 13 && r.right() && r.lit() > 0);
-        b.orientation(orientation::vertical);
+        b.orientation(uix_orientation::vertical);
         CHECK(r.right());
         CHECK(b.text("\xC3\xA9") == uix_result::invalid_argument);
         CHECK(b.text("1234567890123456789012345678901234567890123456789") == uix_result::out_of_memory);
@@ -482,7 +358,7 @@ TEST(battery_and_painter) {
             b.charging(v % 2 != 0);
             CHECK(r.right());
         }
-        b.orientation(orientation::vertical);
+        b.orientation(uix_orientation::vertical);
     }
     b.level(255);
     CHECK_EQ(int(b.level()), 100);
@@ -502,10 +378,10 @@ TEST(scroll_panel_follows_goes_on_and_springs_back) {
         p.controls().push_back(b[i]);
     }
     p.margin(3);
-    CHECK_EQ(p.scroll_height(), 170);
-    CHECK_EQ(p.scroll_width(), 3);
+    CHECK_EQ(p.scroll_dimensions().height, 170);
+    CHECK_EQ(p.scroll_dimensions().width, 3);
     p.scroll_ways(false, true);
-    CHECK(p.scroll_width() == 0 && r.right());
+    CHECK(p.scroll_dimensions().width == 0 && r.right());
     // a tap's still a tap, even if it wobbles
     r.drag(50, 20, 54, 24, 3, 16);
     CHECK(b[0].pressed());
@@ -623,7 +499,7 @@ TEST(scrolling_inside_of_scrolling) {
     strip.controls({&wide});
     wide.bounds(srect16(0, 0, 199, 29));
     level.bounds(srect16(60, 30, 119, 45));
-    upright.orientation(orientation::vertical);
+    upright.orientation(uix_orientation::vertical);
     upright.bounds(srect16(100, 50, 115, 89));
     const auto reset = [&] {
         r.up();
@@ -835,7 +711,8 @@ TEST(graph_and_list_are_containers) {
 
     list<surface_type> l;
     CHECK(l.items().empty());
-    l.items({"one", "two", "three"});
+    static const char* const numbers[] = {"one", "two", "three"};
+    l.items(numbers);
     size_t letters = 0;
     for (const char* t : l.items()) letters += strlen(t);
     CHECK_EQ(letters, size_t(11));

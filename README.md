@@ -53,8 +53,15 @@ Pass a substring to run a subset: `gfx3_test bitmap`. Images go to `out/` under 
 working directory. `ctest` in the build dir runs everything.
 
 Optional defines: `GFX_NO_FLOATING_POINT` (drop float APIs), `GFX_NO_DIRECT_ROWS` (smaller and slower: see session 26 in the handoff), `GFX_STRICT` (warn on every ignored gfx_result), `GFX_BIG_ENDIAN` /
-`GFX_LITTLE_ENDIAN` (override the detected byte order), `GFX_NO_PROGMEM` / `GFX_HAS_PROGMEM` (override
+`GFX_LITTLE_ENDIAN` (override the detected byte order), `GFX_STATIC_HEAP=<bytes>` (gfx's memory comes from a static array of that size) and `GFX_DEFAULT_ALLOCATOR` (or from an allocator of yours: see gfx/docs/memory.md 11.7), `GFX_NO_PROGMEM` / `GFX_HAS_PROGMEM` (override
 the PROGMEM detection; see gfx_core.hpp).
+
+To run all of the tests on a static heap, and then with a default allocator of their own beside one:
+
+```
+cmake -S tests -B tests/build_heap -DGFX3_TEST_STATIC_HEAP=268435456 && cmake --build tests/build_heap && (cd tests/build_heap && ./gfx3_test)
+cmake -S tests -B tests/build_other -DGFX3_TEST_STATIC_HEAP=65536 -DGFX3_TEST_OTHER_DEFAULT=ON && cmake --build tests/build_other && (cd tests/build_other && ./gfx3_test)
+```
 
 To run the PROGMEM code paths on a desktop (as on ESP8266 or AVR), use a second build folder:
 

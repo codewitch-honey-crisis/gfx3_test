@@ -23,6 +23,10 @@ GFX has no required settings. These preprocessor symbols change what's compiled.
 
 | symbol | default | |
 | --- | --- | --- |
+| `GFX_STATIC_HEAP` | | A size in bytes. GFX's default allocator is then a heap of that size in static memory, rather than `malloc` ([section 11.7](memory.md#11.7)). 65536 is a fair place to start. |
+| `GFX_DEFAULT_ALLOCATOR` | | An expression for an allocator of yours, for `default_allocator()` to be. It comes before `GFX_STATIC_HEAP`: with both, the static heap is made, and only `static_allocator()` uses it. |
+| `GFX_STATIC_HEAP_LOCK()`, `GFX_STATIC_HEAP_UNLOCK()` | nothing | What to do before and after each use of the static heap, if more than one thread allocates. |
+| `GFX_STATIC_HEAP_ATTRIBUTE` | nothing | An attribute for the static heap's array, to put it in a particular kind of memory. |
 | `GFX_NO_DRAW_HEAP` | | Draws without a cache use the stack rather than the heap ([section 11.3](memory.md#11.3)). |
 | `GFX_DRAW_ALLOCATOR` | `default_allocator()` | An expression for the allocator that they use instead. |
 | `GFX_DRAW_SCRATCH_SIZE` | 4096 | The most they take from it, in bytes. |

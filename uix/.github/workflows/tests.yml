@@ -21,6 +21,10 @@ jobs:
             options: ""
           - name: no floating point
             options: "-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT"
+          - name: no paints or shadows
+            options: "-DCMAKE_CXX_FLAGS='-DUIX_NO_PAINTS -DUIX_NO_SHADOWS'"
+          - name: clang
+            options: "-DCMAKE_CXX_COMPILER=clang++"
           - name: sanitizers
             options: "-DCMAKE_CXX_FLAGS='-O1 -fsanitize=address,undefined -fno-sanitize-recover=all'"
     name: desktop (${{ matrix.name }})

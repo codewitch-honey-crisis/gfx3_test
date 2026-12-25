@@ -455,8 +455,8 @@ class espmon final {
           m_needs_full(true),
           user_ctx(nullptr) {
         (void)m_decoder.initialize();
-        m_main.background_color(black());
-        m_disconnected.background_color(black());
+        m_main.background(black());
+        m_disconnected.background(black());
         for (section* s : {&m_top, &m_bottom}) {
             s->label.font(m_font);
             m_main.controls().push_back(s->label);

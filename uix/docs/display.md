@@ -65,7 +65,7 @@ The callback is given a `flush_info`:
 | `buffer` | which buffer it is: 0 to 2 |
 | `last` | whether it's the last of its frame |
 
-There are three ways to say that it's done:
+**The display has to be told when the panel's done with a buffer**, by calling `flush_complete()`. Until then it won't draw in that one again, so if it's never called, the picture stops after the first transfer or two. There are three ways to do it:
 
 ```cpp
 // at once, if your driver waits
@@ -74,7 +74,10 @@ disp.on_flush_callback([](const uix::flush_info& info, void* state) {
     static_cast<display_type*>(state)->flush_complete();
 }, &disp);
 
-// from an interrupt: the callback starts it, and the interrupt calls disp.flush_complete()
+// from an interrupt: the callback starts it...
+disp.on_flush_callback([](const uix::flush_info& info, void*) { start_transfer(info.bounds, info.data); });
+// ...and what your driver calls when it's finished does this
+const auto on_transfer_done = [] { disp.flush_complete(); };
 
 // or by being asked, if there's no interrupt. It must not wait
 disp.on_flush_poll_callback([](void*) { return transfer_is_done(); });
@@ -122,15 +125,25 @@ The display keeps a short list of areas (`UIX_DIRTY_RECTS` of them) and joins th
 
 <a name="2.6"></a>
 
-## 2.6 The root panel
+## 2.6 The root panel, and changing screens
 
-`root()` shows a panel, and makes it the size of the display. It can be changed at any time, even in the middle of a frame:
+`root()` shows a panel, and makes it the size of the display. **To change screens, have a panel for each and give the display another one.** This is what `active_screen()` was in UIX 1:
 
 ```cpp
-disp.root(settings_panel);
+main_panel.controls({&title, &ok});
+settings_panel.controls({&volume, &wifi});
+disp.root(main_panel);                                // the first one
+
+ok.on_event_callback([](const uix::event& e, uix::control_base&, void*) {
+    if (e.type != uix::event_type::click) return false;
+    disp.root(settings_panel);                        // and the other, whenever you like
+    return true;
+});
 ```
 
-The panel that was showing keeps its controls and what they hold. Fingers that were on it are let go of, with a `cancel`.
+It can be done at any time, even in an event handler or the middle of a frame. The panel that was showing keeps its controls and what they hold, so going back to it is only `disp.root(main_panel)`. Fingers that were on it are let go of, with a `cancel`, and it loses the focus.
+
+A panel that shouldn't take up memory while it isn't showing can be made just before it's shown, and destroyed after another's taken its place. (Not in a handler for something that's in it.)
 
 `dimensions()` changes the size, when the display is turned for instance, and the root's with it.
 
@@ -168,7 +181,16 @@ disp.draw_cache(&scratch);       // scratch memory for anti-aliased shapes
 
 ## 2.9 The clock
 
-Events have the time in them, and scrolling goes by it. It's `millis()`, `esp_timer_get_time()` or `k_uptime_get()`, depending on where it's built. To use another, set `on_clock_callback()`, or define [`UIX_MILLISECONDS()`](configuration.md). **It mustn't jump**, so not one that can be set, such as `gettimeofday()`.
+Events have the time in them, and scrolling goes by it. It works without any help on:
+
+| | |
+| --- | --- |
+| Arduino | `millis()` |
+| ESP-IDF | `esp_timer_get_time()` |
+| Zephyr | `k_uptime_get_32()` |
+| Windows, Linux, macOS, and anything else with a C++ standard library | `std::chrono::steady_clock` |
+
+To use another, set `on_clock_callback()`, or define [`UIX_MILLISECONDS()`](configuration.md). **It mustn't jump**, so not one that can be set, such as `gettimeofday()`.
 
 [→ Controls and panels](controls.md)
 

@@ -24,6 +24,7 @@ if(NOT DEFINED IDF_TARGET)
         src/source/gfx_font.cpp
         src/source/gfx_image.cpp
         src/source/gfx_jpg_image.cpp
+        src/source/gfx_memory.cpp
         src/source/gfx_png_image.cpp
         src/source/gfx_svg_fonts.cpp
         src/source/gfx_svg_image.cpp
@@ -104,6 +105,7 @@ else()
             "./src/source/gfx_font.cpp"
             "./src/source/gfx_image.cpp"
             "./src/source/gfx_jpg_image.cpp"
+            "./src/source/gfx_memory.cpp"
             "./src/source/gfx_png_image.cpp"
             "./src/source/gfx_svg_fonts.cpp"
             "./src/source/gfx_svg_image.cpp"
@@ -136,4 +138,10 @@ else()
             target_compile_definitions(${COMPONENT_LIB} PUBLIC GFX_${option}=${CONFIG_HTCW_GFX_${option}})
         endif()
     endforeach()
+    if(CONFIG_HTCW_GFX_STATIC_HEAP)
+        target_compile_definitions(${COMPONENT_LIB} PUBLIC GFX_STATIC_HEAP=${CONFIG_HTCW_GFX_STATIC_HEAP_SIZE})
+        if(CONFIG_HTCW_GFX_STATIC_HEAP_IN_PSRAM)
+            target_compile_definitions(${COMPONENT_LIB} PRIVATE GFX_STATIC_HEAP_ATTRIBUTE=EXT_RAM_BSS_ATTR)
+        endif()
+    endif()
 endif()

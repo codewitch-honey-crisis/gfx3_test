@@ -13,10 +13,14 @@ Define these for the whole build, and not in one file, as they change the size o
 | `UIX_INPUT_READS` | 16 | The most times that an input's read in one `update()`, when it says that it has more. |
 | `UIX_SCROLL_DISTANCE` | 10 | How far a finger moves, in pixels, before it's scrolling. |
 | `UIX_MILLISECONDS()` | the platform's | The clock. See [section 2.9](display.md#2.9). |
+| `UIX_NO_PAINTS` | not defined | Styles and backgrounds can only be colors: no [gradients or textures](themes.md#5.4). It saves about 21 KB of flash on a Cortex-M4. |
+| `UIX_NO_SHADOWS` | not defined | No [shadows](themes.md#5.5). It saves about 11 KB. |
 
 `UIX_VERSION_MAJOR`, `UIX_VERSION_MINOR` and `UIX_VERSION_PATCH` are the headers' version, and `uix::version()` is that of the library that was linked.
 
-GFX has [its own](https://github.com/codewitch-honey-crisis/gfx/blob/main/gfx/docs/configuration.md). UIX needs GFX's floating point, so don't define `GFX_NO_FLOATING_POINT`.
+GFX has [its own](https://github.com/codewitch-honey-crisis/gfx/blob/main/gfx/docs/configuration.md). The one that matters most here is `GFX_STATIC_HEAP`, which gives GFX, and so UIX, [a heap of its own](https://github.com/codewitch-honey-crisis/gfx3_test/blob/main/gfx/docs/memory.md#11.7).
+
+**UIX doesn't need floating point**, and does none itself, so `GFX_NO_FLOATING_POINT` can be defined. Without it, whatever takes a size, an angle or a position in a gradient takes a `float` as well as whole and fixed point numbers: `title.font_size(17.5f)`.
 
 [→ Migrating from UIX 1.x](migrating.md)
 

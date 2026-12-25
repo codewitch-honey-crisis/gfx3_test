@@ -1,7 +1,7 @@
 #ifndef UIX_INPUT_HPP
 #define UIX_INPUT_HPP
 /// @file uix_input.hpp
-/// Input devices: what tells controls that they've been touched.
+/// Input devices: touch panels, mice, keyboards and joypads.
 #include "uix_control.hpp"
 
 /// @def UIX_CONTACTS
@@ -66,6 +66,10 @@ struct pointer_data final {
     point points[UIX_CONTACTS];
     /// @brief How many there are.
     uint8_t count;
+    /// @brief Whether there's a mouse over the display. hover() sets it.
+    bool hovering;
+    /// @brief Where the mouse is, if there is one.
+    spoint16 hover_location;
     /// @brief Set it when there's another report waiting, to be asked again at once. So a quick tap isn't
     /// lost in a slow frame, with a controller or a driver that queues them.
     bool more;
@@ -75,6 +79,14 @@ struct pointer_data final {
     /// @param id the controller's number for it, or -1 if it has none. Then it's taken to be whichever was nearest
     void add(int x, int y, int id = -1) {
         if (count < UIX_CONTACTS) points[count++] = point{spoint16(int16_t(x), int16_t(y)), int16_t(id)};
+    }
+    /// @brief Says where a mouse is, whether a button's down or not. What it's over gets an enter, and a leave when it goes, and is
+    /// drawn as hovered. While a button's down, call add() as well. A touch panel has no use for this.
+    /// @param x where, across
+    /// @param y where, down
+    void hover(int x, int y) {
+        hovering = true;
+        hover_location = spoint16(int16_t(x), int16_t(y));
     }
     /// @brief The first point.
     /// @return a pointer to it
@@ -90,13 +102,20 @@ struct pointer_data final {
     bool empty() const { return count == 0; }
 };
 
-/// @brief A touch panel, or a mouse with its button down.
+/// @brief A touch panel, or a mouse.
 ///
 ///     static uix::pointer_input touch([](uix::pointer_data& data, void*) {
 ///         uint16_t x, y;
 ///         if (read_touch(&x, &y)) data.add(x, y);
 ///     });
 ///     disp.add(touch);
+///
+/// or, for a mouse:
+///
+///     static uix::pointer_input mouse([](uix::pointer_data& data, void*) {
+///         data.hover(mouse_x, mouse_y);
+///         if (left_button) data.add(mouse_x, mouse_y);
+///     });
 ///
 /// A contact belongs to the control that it came down on until it's lifted, wherever it goes, and each
 /// is on its own: two fingers can hold two buttons, or be on the same control.
@@ -128,7 +147,10 @@ class pointer_input final : public input {
     void* m_on_read_state;
     uint16_t m_release_delay;
     uint32_t m_now;
+    control_base* m_hover;
+    spoint16 m_hover_location;
 
+    void hover(control_base* target);
     void send(size_t index, event_type type);
     bool scroll(size_t index);
     void end_scroll(slot& s);
@@ -170,6 +192,9 @@ class pointer_input final : public input {
     /// @param contact which one, under capacity
     /// @return the control, or null
     control_base* target(size_t contact) const { return contact < capacity ? m_slots[contact].target : nullptr; }
+    /// @brief What a mouse is over.
+    /// @return the control, or null
+    control_base* hovered() const { return m_hover; }
     /// @brief The number of contacts that a control has.
     /// @param target the control
     /// @return the number of contacts
@@ -179,6 +204,223 @@ class pointer_input final : public input {
     /// @param contact which one
     /// @param target the control, or null for none: then nothing hears of it any more
     void capture(size_t contact, control_base* target);
+};
+
+/// @brief What a keyboard and a joypad have in common: keys that go to the control with the focus, repeat while they're
+/// held, and move the focus when nothing has a use for them. Derive from it for something else with keys.
+///
+/// A key_press goes to what has the focus, and to each thing that it's in, until it's handled. If it never is:
+/// - tab and next go to the next control, and shift and tab, or previous, to the one before
+/// - the arrows go to the nearest control in their direction
+class key_source : public input {
+    key_code m_key;
+    uint8_t m_modifiers;
+    uint32_t m_character;
+    uint32_t m_next_repeat;
+    uint16_t m_delay, m_interval;
+    uint32_t m_now;
+
+   protected:
+    /// @brief One with nothing held, that repeats.
+    key_source() : m_key(key_code::none), m_modifiers(0), m_character(0), m_next_repeat(0), m_delay(500), m_interval(80), m_now(0) {}
+    /// @brief Sends a key's event.
+    /// @param key the key
+    /// @param character what it types, or 0
+    /// @param modifiers the key_modifiers that are down
+    /// @param down whether it went down, or came up
+    void send(key_code key, uint32_t character, uint8_t modifiers, bool down);
+    /// @brief Repeats a key that's held, if it's time to. Call it from on_update(), before anything's sent.
+    /// @param now the display's clock, in milliseconds
+    void repeat_keys(uint32_t now);
+    /// @brief Says what time it is, when repeat_keys() isn't called.
+    /// @param now the display's clock, in milliseconds
+    void set_now(uint32_t now) { m_now = now; }
+    void on_remove() override { m_key = key_code::none; }
+
+   public:
+    /// @brief Takes it off its display.
+    ~key_source() override;
+    /// @brief Sets how a key that's held repeats: after 500 milliseconds, and then each 80, to begin with.
+    /// @param delay the time before the first, in milliseconds, or 0 not to: for a keyboard whose driver repeats them already
+    /// @param interval the time between the others, in milliseconds
+    void repeat(uint16_t delay, uint16_t interval) {
+        m_delay = delay;
+        m_interval = interval;
+    }
+};
+
+/// @brief What a key_input's callback fills in: the keys that have gone down or come up since the last time.
+struct key_data final {
+    /// @brief The most changes that there's room for in one read.
+    static constexpr size_t capacity = 8;
+    /// @brief A key that went down or came up.
+    struct change {
+        /// @brief The key.
+        key_code key;
+        /// @brief The key_modifiers that were down with it.
+        uint8_t modifiers;
+        /// @brief Whether it went down.
+        bool down;
+        /// @brief What it types, in Unicode, or 0.
+        uint32_t character;
+    };
+    /// @brief The changes, in the order that they happened.
+    change changes[capacity];
+    /// @brief How many there are.
+    uint8_t count;
+    /// @brief Set it when there are others waiting, to be asked again at once.
+    bool more;
+    /// @brief Adds a key that went down.
+    /// @param key the key
+    /// @param modifiers the key_modifiers that are down with it
+    /// @return false if there was no room for it
+    bool press(key_code key, uint8_t modifiers = modifier_none) { return add(change{key, modifiers, true, 0}); }
+    /// @brief Adds a key that went down, and types something.
+    /// @param character what it types, in Unicode
+    /// @param modifiers the key_modifiers that are down with it
+    /// @return false if there was no room for it
+    bool type(uint32_t character, uint8_t modifiers = modifier_none) { return add(change{key_code::character, modifiers, true, character}); }
+    /// @brief Adds a key that came up.
+    /// @param key the key
+    /// @param character what it types, if it's key_code::character
+    /// @param modifiers the key_modifiers that are down with it
+    /// @return false if there was no room for it
+    bool release(key_code key, uint32_t character = 0, uint8_t modifiers = modifier_none) { return add(change{key, modifiers, false, character}); }
+
+   private:
+    bool add(const change& value) {
+        if (count == capacity) return false;
+        changes[count++] = value;
+        return true;
+    }
+};
+
+/// @brief A keyboard, or a few buttons that stand for keys.
+///
+///     static uix::key_input keys([](uix::key_data& data, void*) {
+///         int code;
+///         bool down;
+///         while (next_key(&code, &down)) {
+///             const uix::key_code key = code == MY_LEFT ? uix::key_code::left : code == MY_RIGHT ? uix::key_code::right : uix::key_code::enter;
+///             if (down) data.press(key); else data.release(key);
+///         }
+///     });
+///     disp.add(keys);
+class key_input final : public key_source {
+   public:
+    /// @brief Says which keys have gone down or come up. It must not wait.
+    /// @param data what to fill in. It's empty
+    /// @param state what was given with the callback
+    typedef void (*on_read_callback_type)(key_data& data, void* state);
+
+   private:
+    on_read_callback_type m_on_read;
+    void* m_on_read_state;
+
+   protected:
+    void on_update(uint32_t now) override;
+
+   public:
+    /// @brief A keyboard.
+    /// @param callback what says which keys have changed
+    /// @param state something for it, or null
+    explicit key_input(on_read_callback_type callback, void* state = nullptr) : m_on_read(callback), m_on_read_state(state) {}
+};
+
+/// @brief A joypad's buttons, for joypad_data. They're named for where they are on an Xbox one.
+enum joypad_button : uint32_t {
+    /// @brief The directional pad's left.
+    pad_left = 1u << 0,
+    /// @brief The directional pad's right.
+    pad_right = 1u << 1,
+    /// @brief The directional pad's up.
+    pad_up = 1u << 2,
+    /// @brief The directional pad's down.
+    pad_down = 1u << 3,
+    /// @brief The bottom one of the four. It's key_code::enter.
+    pad_a = 1u << 4,
+    /// @brief The right one. It's key_code::escape.
+    pad_b = 1u << 5,
+    /// @brief The left one.
+    pad_x = 1u << 6,
+    /// @brief The top one.
+    pad_y = 1u << 7,
+    /// @brief The left shoulder. It's key_code::previous.
+    pad_l1 = 1u << 8,
+    /// @brief The right shoulder. It's key_code::next.
+    pad_r1 = 1u << 9,
+    /// @brief The left trigger.
+    pad_l2 = 1u << 10,
+    /// @brief The right trigger.
+    pad_r2 = 1u << 11,
+    /// @brief The left stick, pressed.
+    pad_l3 = 1u << 12,
+    /// @brief The right stick, pressed.
+    pad_r3 = 1u << 13,
+    /// @brief Start.
+    pad_start = 1u << 14,
+    /// @brief Select, or back.
+    pad_select = 1u << 15
+};
+/// @brief What a joypad_input's callback fills in: everything that's held, now.
+struct joypad_data final {
+    /// @brief The most axes.
+    static constexpr size_t axes_capacity = 6;
+    /// @brief The joypad_buttons that are down, added together.
+    uint32_t buttons;
+    /// @brief The sticks, from -32767 to 32767, with right and down more than 0: the left one's x and y, the right one's, and then the
+    /// two triggers from 0. The ones there aren't stay at 0.
+    int16_t axes[axes_capacity];
+};
+/// @brief A joypad. Its directional pad and left stick are the arrow keys, and its buttons are keys as well, so whatever a keyboard can
+/// use, it can.
+///
+///     static uix::joypad_input pad([](uix::joypad_data& data, void*) {
+///         if (left_button_down()) data.buttons |= uix::pad_left;
+///         if (a_button_down()) data.buttons |= uix::pad_a;
+///         data.axes[0] = read_stick_x();
+///     });
+///     disp.add(pad);
+///
+/// A game that wants the joypad as it is, and not keys, can ask down() and axis() from a ticker or its loop.
+class joypad_input final : public key_source {
+   public:
+    /// @brief Says what's held. It must not wait.
+    /// @param data what to fill in. Nothing's held, to begin with
+    /// @param state what was given with the callback
+    typedef void (*on_read_callback_type)(joypad_data& data, void* state);
+
+   private:
+    on_read_callback_type m_on_read;
+    void* m_on_read_state;
+    joypad_data m_data;
+    uint32_t m_keys;  // the buttons, with the stick among them
+    int16_t m_threshold;
+
+   protected:
+    void on_update(uint32_t now) override;
+    void on_remove() override {
+        key_source::on_remove();
+        m_keys = 0;
+    }
+
+   public:
+    /// @brief A joypad.
+    /// @param callback what says what's held
+    /// @param state something for it, or null
+    explicit joypad_input(on_read_callback_type callback, void* state = nullptr) : m_on_read(callback), m_on_read_state(state), m_data(), m_keys(0), m_threshold(16384) {}
+    /// @brief Whether a button's held.
+    /// @param button the button
+    /// @return true if it is
+    bool down(joypad_button button) const { return (m_data.buttons & button) != 0; }
+    /// @brief Where a stick or a trigger is.
+    /// @param index 0 and 1 for the left stick's x and y, 2 and 3 for the right one's, and 4 and 5 for the triggers
+    /// @return from -32767 to 32767
+    int16_t axis(size_t index) const { return index < joypad_data::axes_capacity ? m_data.axes[index] : int16_t(0); }
+    /// @brief Sets how far the left stick has to go to be an arrow key: half way, to begin with. It has to come back past three quarters
+    /// of that to be let go of, so that it doesn't flicker.
+    /// @param value from 1 to 32767, or 0 for it not to be one
+    void stick_threshold(int16_t value) { m_threshold = value; }
 };
 }  // namespace uix
 #endif

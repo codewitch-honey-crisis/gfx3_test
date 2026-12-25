@@ -6,7 +6,7 @@
 
 namespace uix {
 /// @brief A button. Its click is event_type::click, which goes on to what it's in, so one handler can serve
-/// a whole keypad of them.
+/// a whole keypad of them. Enter, a space or a joypad's A does the same while it has the focus.
 ///
 /// It can have text, and an icon to one side of it. It's also a panel, for anything more than that: labels and
 /// pictures let touches through, so the whole of it is still one button.
@@ -16,6 +16,7 @@ class button : public panel<SurfaceType> {
     label_text m_text;
     helpers::any_icon<SurfaceType> m_icon;
     bool m_pressed;
+    key_code m_key;  // what's pressing it, if it's a key
 
     void changed() {
         m_text.dirty();
@@ -23,6 +24,7 @@ class button : public panel<SurfaceType> {
     }
 
    protected:
+    const box_style* shadowed() const override { return &this->style(m_pressed); }
     void on_resize() override { m_text.dirty(); }
     bool on_event(const event& e) override {
         bool now = m_pressed;
@@ -31,32 +33,52 @@ class button : public panel<SurfaceType> {
             case event_type::press:
             case event_type::move: now = this->hit(this->to_local(e.location)); break;
             case event_type::release:
-            case event_type::cancel: now = false; break;
+            case event_type::cancel:
+            case event_type::blur: now = false; break;
+            case event_type::key_press:
+                if (!e.activates()) return false;
+                if (e.target == this && !e.repeat) m_key = e.key, now = true;
+                break;
+            case event_type::key_release:
+                if (!e.activates()) return false;
+                now = false;
+                break;
             default: break;
         }
         if (e.target != this) return false;
+        const bool click = e.type == event_type::key_release && m_pressed && m_key == e.key;
+        if (!now) m_key = key_code::none;
         if (now != m_pressed) {
+            this->invalidate();  // (its shadow may be bigger one way than the other)
             m_pressed = now;
             this->invalidate();
         }
-        return false;
+        if (click) {
+            event clicked = e;
+            clicked.type = event_type::click;
+            (void)this->raise(clicked);
+        }
+        return e.type == event_type::key_press || e.type == event_type::key_release;
     }
     void on_paint(SurfaceType& destination, const paint_context& context) override {
         control_base* const from = this->cover(context.clip);
         if (from == nullptr) {
             const control_style& s = this->style(m_pressed);
             const srect16 all(spoint16(0, 0), this->dimensions());
-            helpers::box(destination, all, s.background, s.border, s.border_width, s.radius, context.scratch(), context.clip);
+            helpers::box(destination, all, s, context.scratch(), context.clip);
             m_text.fit(this->dimensions());
-            m_text.paint(destination, s.foreground, context);
-            m_icon.draw(destination, m_text.icon_at(), s.foreground);
+            m_text.paint(destination, s.foreground, all, context);
+            m_icon.draw(destination, m_text.icon_at(), s.foreground, all, context);
         }
         this->paint_controls(destination, context, from);
     }
 
    public:
     /// @brief A button with nothing on it.
-    button() : m_pressed(false) { m_text.margins(smargins16(6, 3, 6, 3)); }
+    button() : m_pressed(false), m_key(key_code::none) {
+        m_text.margins(smargins16(6, 3, 6, 3));
+        this->focusable(true);
+    }
     /// @brief Whether it's being pressed.
     /// @return true if it is
     bool pressed() const { return m_pressed; }

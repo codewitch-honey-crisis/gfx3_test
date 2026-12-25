@@ -207,6 +207,7 @@ The pictures were drawn by GFX, by the program in [samples](samples/main.cpp).
     - 11.4 [Data in flash](memory.md#11.4)
     - 11.5 [Streams](memory.md#11.5)
     - 11.6 [Threads](memory.md#11.6)
+    - 11.7 [A heap in static memory](memory.md#11.7)
 12. [Performance](performance.md)
 13. [Configuration](configuration.md)
 14. [Migrating from GFX 2.x](migrating.md)

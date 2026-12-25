@@ -139,13 +139,13 @@ class barcode : public control<SurfaceType> {
     static constexpr int k_margin = 10;
     helpers::bar_row m_row;
     uix_pixel m_color, m_background;
-    uix::orientation m_orientation;
+    uix_orientation m_orientation;
 
    protected:
     void on_paint(SurfaceType& destination, const paint_context& context) override {
         helpers::fill(destination, context.clip, m_background);
         if (m_row.size == 0) return;
-        const bool upright = m_orientation == uix::orientation::vertical;
+        const bool upright = m_orientation == uix::uix_orientation::vertical;
         const int l = upright ? this->dimensions().height : this->dimensions().width, t = upright ? this->dimensions().width : this->dimensions().height;
         const int scale = l / (m_row.size + k_margin * 2);
         if (scale < 1) return;
@@ -163,7 +163,7 @@ class barcode : public control<SurfaceType> {
 
    public:
     /// @brief One with nothing in it.
-    barcode() : m_row(), m_color(0, 0, 0, 255), m_background(255, 255, 255, 255), m_orientation(uix::orientation::horizontal) {}
+    barcode() : m_row(), m_color(0, 0, 0, 255), m_background(255, 255, 255, 255), m_orientation(uix::uix_orientation::horizontal) {}
     /// @brief Sets the text. It isn't needed afterward.
     /// @param value the text
     /// @param type the kind of barcode
@@ -177,10 +177,10 @@ class barcode : public control<SurfaceType> {
     int modules() const { return m_row.size; }
     /// @brief Which way it runs.
     /// @return the orientation
-    uix::orientation orientation() const { return m_orientation; }
+    uix_orientation orientation() const { return m_orientation; }
     /// @brief Sets which way it runs.
     /// @param value the orientation
-    void orientation(uix::orientation value) {
+    void orientation(uix_orientation value) {
         m_orientation = value;
         this->invalidate();
     }

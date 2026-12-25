@@ -16,6 +16,9 @@ add_executable(uix_test
     src/test_controls.cpp
     src/test_input.cpp
     src/test_suite.cpp
+    src/test_keys.cpp
+    src/test_look.cpp
+    src/test_rig.hpp
     src/sim_panel.hpp
     src/test_harness.hpp
 )
@@ -25,7 +28,10 @@ if(MSVC)
 else()
     target_compile_options(uix_test PRIVATE -Wall -Wextra)
 endif()
-target_link_libraries(uix_test htcw_uix)
+# (a test runs two displays, each on a thread of its own)
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+target_link_libraries(uix_test htcw_uix Threads::Threads)
 target_include_directories(uix_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
 enable_testing()

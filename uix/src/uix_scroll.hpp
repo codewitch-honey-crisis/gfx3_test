@@ -46,21 +46,22 @@ class ticker {
 /// was on gets a cancel. A slider or a knob keeps the finger, if it's going the slider's way.
 class scroll_area : private ticker {
     friend class pointer_input;
-    float m_x, m_y;              // where it is
-    float m_vx, m_vy;            // how fast it's going, in pixels a millisecond
-    float m_from_x, m_from_y;    // where it was when the finger took hold, without the pull past the ends
-    float m_goal_x, m_goal_y;
+    // (none of it's floating point. Places have 8 bits after the point, and a list can be longer than 32 bits of that)
+    int64_t m_x, m_y;            // where it is
+    int32_t m_vx, m_vy;          // how fast it's going, in pixels a millisecond, with 16 bits after the point
+    int64_t m_from_x, m_from_y;  // where it was when the finger took hold, without the pull past the ends
+    int64_t m_goal_x, m_goal_y;
     spoint16 m_grabbed, m_finger;
     uint32_t m_time, m_moved, m_shown;
     bool m_dragging, m_seeking, m_bar;
     bool m_across, m_down;       // which ways it can go
 
     void begin(uint32_t now);
-    void limits(float* out_x, float* out_y);
+    void limits(int64_t* out_x, int64_t* out_y);
     bool on_tick(uint32_t now) override;
     // for pointer_input
     bool wants(bool across, int moved, bool room);
-    bool moving() const { return ticking() && !m_dragging && (m_seeking || m_vx * m_vx + m_vy * m_vy > .01f); }
+    bool moving() const { return ticking() && !m_dragging && (m_seeking || int64_t(m_vx) * m_vx + int64_t(m_vy) * m_vy > int64_t(6554) * 6554); }
     void grab(spoint16 at, uint32_t now, bool across, bool down);
     void drag(spoint16 at, uint32_t now);
     void let_go(uint32_t now, uint32_t seen);
@@ -80,6 +81,10 @@ class scroll_area : private ticker {
     virtual void on_scroll() = 0;
     /// @brief Keeps it inside its ends, when either size has changed.
     void content_changed();
+    /// @brief Scrolls for page up, page down, home and end.
+    /// @param e a key_press
+    /// @return false if it's another key, or there's nowhere to go
+    bool scroll_key(const event& e);
     /// @brief Where a bar goes, if there's one to draw now.
     /// @param across whether it's the one at the bottom
     /// @param out_bar receives where it is, in the control's coordinates
@@ -99,21 +104,22 @@ class scroll_area : private ticker {
    public:
     /// @brief How far it's scrolled across.
     /// @return the pixels that are off its left. It's less than 0, or too many, while it's pulled past an end
-    int32_t scroll_x() const { return int32_t(floorf(m_x + .5f)); }
+    int32_t scroll_x() const { return int32_t((m_x + 128) >> 8); }
     /// @brief How far it's scrolled down.
     /// @return the pixels that are off its top
-    int32_t scroll_y() const { return int32_t(floorf(m_y + .5f)); }
-    /// @brief The most that it can scroll across.
-    /// @return the pixels
-    int32_t scroll_width();
-    /// @brief The most that it can scroll down.
-    /// @return the pixels
-    int32_t scroll_height();
+    int32_t scroll_y() const { return int32_t((m_y + 128) >> 8); }
+    /// @brief The most that it can scroll: how much bigger what's in it is than the control. It isn't the size of either.
+    /// @return the pixels, across and down. Either's 0 if it can't scroll that way
+    ssize32 scroll_dimensions();
     /// @brief Scrolls to somewhere.
     /// @param x the pixels to have off its left. Past an end is that end
     /// @param y the pixels to have off its top
     /// @param smooth whether to go there gradually. (It has to be on a display for that)
     void scroll_to(int32_t x, int32_t y, bool smooth = true);
+    /// @brief Scrolls just far enough for something to show, and not at all if it does. Moving the focus does this.
+    /// @param area where it is, in the coordinates of what scrolls: a control's bounds(), for one in a scroll_panel
+    /// @param smooth whether to go there gradually
+    void scroll_to(const srect16& area, bool smooth = true);
     /// @brief Whether it's being scrolled, or is still going.
     /// @return true if it is
     bool scrolling() const { return m_dragging || moving(); }
@@ -151,9 +157,10 @@ class scroll_panel : public panel<SurfaceType>, public scroll_area {
         this->invalidate();
     }
     void on_resize() override { content_changed(); }
+    bool on_event(const event& e) override { return e.type == event_type::key_press && this->scroll_key(e); }
     void on_paint(SurfaceType& destination, const paint_context& context) override {
         panel<SurfaceType>::on_paint(destination, context);
-        paint_bars(destination, context, this->style().foreground);
+        paint_bars(destination, context, this->style().foreground.color());
     }
 
    public:

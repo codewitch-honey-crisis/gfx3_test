@@ -23,6 +23,10 @@ jobs:
             options: "-DGFX3_TEST_PROGMEM_EMULATE=ON"
           - name: no floating point
             options: "-DCMAKE_CXX_FLAGS=-DGFX_NO_FLOATING_POINT"
+          - name: static heap
+            options: "-DGFX3_TEST_STATIC_HEAP=268435456"
+          - name: static heap and another default
+            options: "-DGFX3_TEST_STATIC_HEAP=65536 -DGFX3_TEST_OTHER_DEFAULT=ON"
     name: desktop (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v5

@@ -8,7 +8,7 @@ UIX 2 is a rewrite, on GFX 3. The feel is the same: you own the controls, the di
 
 | 1.x | 2 |
 | --- | --- |
-| `screen<>`, and `display.active_screen(s)` | There's no screen. `display.root(panel)` shows a panel, and `display<PixelType>` has the size and the pixel type. |
+| `screen<>`, and `display.active_screen(s)` | There's no screen. A screen is a panel, and [`display.root(panel)`](display.md#2.6) shows one, whenever you like, and `display<PixelType>` has the size and the pixel type. |
 | `screen.register_control(c)` | `panel.controls({&a, &b})`, or `panel.controls().push_back(c)` |
 | `screen.unregister_controls()` | `panel.controls().clear()` |
 | `control_surface_type` | `display_type::surface_type` |
@@ -20,7 +20,7 @@ UIX 2 is a rewrite, on GFX 3. The feel is the same: you own the controls, the di
 | the touch callback on a display | a [`pointer_input`](input.md#6.2) |
 | `on_wait_flush_callback` | `on_flush_poll_callback`, which mustn't wait |
 | `screen_update_mode` | `update_mode`. Direct mode can have 1 to 3 buffers |
-| colors in the display's pixels | `uix_pixel` everywhere |
+| colors in the display's pixels | `uix_pixel` everywhere, but for `display.background_color()`, which is what a screen's was. [Section 1.7](architecture.md#1.7) says why |
 
 **These are easy to miss:**
 

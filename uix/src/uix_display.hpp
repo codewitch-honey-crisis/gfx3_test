@@ -51,6 +51,8 @@ struct flush_info final {
 class display_base {
     friend class container_base;
     friend class control_base;
+    friend class key_source;
+    friend class pointer_input;
 
    public:
     /// @brief Sends pixels to the panel, or starts to. Call flush_complete() when the panel is
@@ -79,7 +81,12 @@ class display_base {
     on_clock_callback_type m_on_clock;
     void* m_on_clock_state;
     bool m_updating;
+    control_base* m_focus;
+    bool m_keys_used;  // whether the focus shows
 
+    void show_focus(bool value);
+    bool focus(control_base* value, bool reveal);
+    void key(event& e);
     void forget(control_base& target);
     void read_inputs();
     void tick();
@@ -257,6 +264,22 @@ class display_base {
     /// @brief Whether anything's touching the display.
     /// @return true if it is
     bool pointer_down() const;
+    /// @brief What has the focus: keys go to it.
+    /// @return the control, or null
+    control_base* focused() const { return m_focus; }
+    /// @brief Gives the focus to a control, as control_base::focus() does, or takes it away.
+    /// @param value the control, or null for none
+    /// @return false if it can't have it
+    bool focus(control_base* value) { return focus(value, true); }
+    /// @brief Moves the focus to the next control that can have it, in the order that they're drawn in, and round to the first after the last.
+    /// @param backward true for the one before
+    /// @return false if there's nothing to move it to
+    bool focus_next(bool backward = false);
+    /// @brief Moves the focus to the nearest control in some direction.
+    /// @param across 1 for right, -1 for left, or 0
+    /// @param down 1 for down, -1 for up, or 0
+    /// @return false if there's nothing that way
+    bool focus_toward(int across, int down);
     /// @brief What a touch would go to.
     /// @param location a point on the display
     /// @return the control, or null
@@ -332,6 +355,7 @@ class display final : public display_base {
     void* m_on_paint_state;
     uix::draw_cache* m_cache;
     font_glyph_cache* m_glyphs;
+    pixel_type m_background;
 
    protected:
     void paint(void* data, const rect16& area, const rect16& clip) override {
@@ -342,7 +366,11 @@ class display final : public display_base {
         const srect16 whole(int16_t(-int32_t(area.x1)), int16_t(-int32_t(area.y1)), int16_t(int32_t(d.width) - 1 - area.x1), int16_t(int32_t(d.height) - 1 - area.y1));
         const srect16 c(int16_t(clip.x1 - area.x1), int16_t(clip.y1 - area.y1), int16_t(clip.x2 - area.x1), int16_t(clip.y2 - area.y1));
         surface_type destination(bmp, whole, c);
-        if (this->root_control() != nullptr) static_cast<panel_type*>(this->root_control())->paint(destination, paint_context{srect16(clip), m_cache, m_glyphs});
+        if (this->root_control() != nullptr) {
+            // (what's in the buffer could be anything, so there has to be something under a panel that shows what's behind it)
+            if (!this->root_control()->opaque()) (void)gfx::draw::fast_filled_rectangle(destination, srect16(clip), m_background);
+            static_cast<panel_type*>(this->root_control())->paint(destination, paint_context{srect16(clip), m_cache, m_glyphs});
+        }
         else m_on_paint(destination, srect16(clip), m_on_paint_state);
     }
 
@@ -351,12 +379,25 @@ class display final : public display_base {
     /// @param dimensions the size in pixels
     /// @param palette the panel's palette, for indexed pixels, or null (it must outlive the display)
     explicit display(size16 dimensions, const palette_type* palette = nullptr)
-        : display_base(dimensions, uint8_t(PixelType::bit_depth)), m_palette(palette), m_on_paint(nullptr), m_on_paint_state(nullptr), m_cache(nullptr), m_glyphs(nullptr) {}
+        : display_base(dimensions, uint8_t(PixelType::bit_depth)), m_palette(palette), m_on_paint(nullptr), m_on_paint_state(nullptr), m_cache(nullptr), m_glyphs(nullptr), m_background() {}
+    /// @brief What's under everything: what shows where the root panel is transparent, or partly.
+    /// @return the color, in the panel's own pixels
+    pixel_type background_color() const { return m_background; }
+    /// @brief Sets what's under everything. It's a pixel of 0 to begin with: black, on most panels.
+    ///
+    /// It's in the panel's own pixels, and not a uix_pixel, as there's nothing behind it for alpha to mix with. (A root panel that's
+    /// opaque hides it, and then it isn't drawn.)
+    /// @param value the color
+    void background_color(pixel_type value) {
+        if (value == m_background) return;
+        m_background = value;
+        invalidate();
+    }
     /// @brief The palette.
     /// @return the palette, or null
     const palette_type* palette() const { return m_palette; }
-    /// @brief Shows a panel, and makes it the size of the display. It can be changed at any
-    /// time, even in the middle of a frame.
+    /// @brief Shows a panel, and makes it the size of the display. **This is how an application changes screens:** have a
+    /// panel for each, and give this the one to show. It can be changed at any time, even in the middle of a frame.
     /// @param value the panel. If it goes away first, there's none
     void root(panel_type& value) { display_base::root(&value, &value); }
     /// @brief The panel that's shown.

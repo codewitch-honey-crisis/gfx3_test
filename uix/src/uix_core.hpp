@@ -37,6 +37,8 @@ using spoint16 = gfx::spoint16;
 using ssize16 = gfx::ssize16;
 /// @brief A rectangle. Controls' bounds are these.
 using srect16 = gfx::srect16;
+/// @brief A width and height that can be more than 32767: how far something scrolls.
+using ssize32 = gfx::ssize32;
 /// @brief The space inside each edge of something.
 using smargins16 = gfx::smargins16;
 /// @brief A path over points that can be changed.
@@ -228,6 +230,8 @@ using any_image = gfx::any_image;
 // uix's own
 /// @brief Any color, with alpha. It's what controls and themes take, whatever the display's pixels are.
 using uix_pixel = gfx::rgba_pixel<32>;
+/// @brief A gradient's color stop, for uix_paint and for gfx's gradients.
+using uix_stop = gfx::gradient_stop<uix_pixel>;
 /// @brief A version of uix: major, minor and patch.
 using uix_version = gfx::gfx_version;
 
@@ -236,7 +240,8 @@ using uix_version = gfx::gfx_version;
 /// @return the version
 uix_version version();
 /// @brief The clock: milliseconds, from any time, that never jump. It's Arduino's millis(), ESP-IDF's
-/// esp_timer or Zephyr's uptime. Define UIX_MILLISECONDS() to be something else.
+/// esp_timer or Zephyr's uptime. Anywhere else (Windows, Linux, macOS) it's the standard library's
+/// steady_clock. Define UIX_MILLISECONDS() to be something else.
 /// @return the time
 uint32_t milliseconds();
 }  // namespace uix

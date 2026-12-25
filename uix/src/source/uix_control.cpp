@@ -44,7 +44,28 @@ const control_style& control_base::style(bool pressed) const {
     const control_theme& t = theme();
     for (const control_base* c = this; c != nullptr; c = c->m_parent)
         if (!c->m_enabled) return t.disabled;
-    return pressed ? t.pressed : t.normal;
+    return pressed ? t.pressed : m_focus_shown ? t.focused : m_hovered ? t.hovered : t.normal;
+}
+void control_base::focusable(bool value) {
+    m_focusable = value;
+    display_base* const d = !value && m_focused ? display() : nullptr;
+    if (d != nullptr) (void)d->focus(nullptr);
+}
+bool control_base::focus() {
+    display_base* const d = display();
+    return d != nullptr && d->focus(this);
+}
+// How far outside of its bounds it's drawn, in any of its states
+int control_base::reach() const {
+    if (shadowed() == nullptr) return 0;
+    const control_theme& t = theme();
+    int most = 0;
+    const control_style* const all[] = {&t.normal, &t.pressed, &t.disabled, &t.focused, &t.hovered};
+    for (const control_style* s : all) {
+        const int far = helpers::shadow_reach(*s);
+        if (far > most) most = far;
+    }
+    return most;
 }
 void control_base::enabled(bool value) {
     if (value == m_enabled) return;
@@ -77,7 +98,7 @@ control_base* control_base::control_at(spoint16 location) {
 bool control_base::raise(const event& e) {
     for (control_base* c = this; c != nullptr;) {
         control_base* const outer = c->m_parent;  // (a handler can take it out)
-        if (!c->m_enabled && e.type != event_type::cancel) return true;
+        if (!c->m_enabled && e.type != event_type::cancel && e.type != event_type::blur && e.type != event_type::leave) return true;
         bool handled = c->on_event(e);
         if (c->m_on_event != nullptr && c->m_on_event(e, *c, c->m_on_event_state)) handled = true;
         if (handled) return true;
@@ -101,7 +122,14 @@ void control_base::visible(bool value) {
     m_visible = value;
     invalidate();
 }
-void control_base::invalidate() { invalidate(srect16(0, 0, int16_t(m_bounds.x2 - m_bounds.x1), int16_t(m_bounds.y2 - m_bounds.y1))); }
+void control_base::invalidate() {
+    const int far = m_parent != nullptr && m_visible ? reach() : 0;
+    if (far == 0) return invalidate(srect16(0, 0, int16_t(m_bounds.x2 - m_bounds.x1), int16_t(m_bounds.y2 - m_bounds.y1)));
+    // (with its shadow, which is on what it's in)
+    if (m_bounds.x2 < m_bounds.x1 || m_bounds.y2 < m_bounds.y1) return;
+    const spoint16 at = origin();
+    m_parent->invalidate(srect16(int16_t(at.x - far), int16_t(at.y - far), int16_t(at.x + m_bounds.x2 - m_bounds.x1 + far), int16_t(at.y + m_bounds.y2 - m_bounds.y1 + far)));
+}
 void control_base::invalidate(const srect16& area) {
     if (area.x2 < area.x1 || area.y2 < area.y1) return;
     int32_t x1 = area.x1, y1 = area.y1, x2 = area.x2, y2 = area.y2;
@@ -124,10 +152,15 @@ void control_base::invalidate(const srect16& area) {
 
 void container_base::link(control_base& self, control_base& child, control_base* before) {
     if (before == &child) return;  // (it's there)
-    // (not into itself, or into something in it)
-    for (const control_base* c = &self; c != nullptr; c = c->m_parent)
-        if (c == &child) return;
-    if (child.m_parent != nullptr) child.m_parent->container()->unlink(child);
+    for (;;) {
+        // (not into itself, or into something in it)
+        for (const control_base* c = &self; c != nullptr; c = c->m_parent)
+            if (c == &child) return;
+        if (child.m_parent == nullptr) break;
+        // This can send a cancel, and a handler can put things anywhere: this in the child, even, or the child in something
+        // else. So it's all looked at again. (It ends, as there are only so many contacts to cancel)
+        child.m_parent->container()->unlink(child);
+    }
     child.m_parent = &self;
     control_base** p = &m_first;
     while (*p != before && *p != nullptr) p = &(*p)->m_next;

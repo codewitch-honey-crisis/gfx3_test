@@ -38,6 +38,7 @@ class controls_demo final {
     uix::slider<surface_type> m_slider, m_tall_slider;
     uix::progress_bar<surface_type> m_progress, m_tall_progress;
     uix::knob<surface_type> m_knob;
+    uix::gauge<surface_type> m_gauge;
     uix::switch_control<surface_type> m_switch, m_tall_switch;
     uix::battery<surface_type> m_battery, m_tall_battery;
     uix::graph<surface_type> m_graph;
@@ -65,17 +66,43 @@ class controls_demo final {
         snprintf(m_status_text, sizeof(m_status_text), "%d clicks, %d%%", m_clicks, int(m_slider.value()));
         m_status.text(m_status_text);
     }
-    void look(bool light) {
-        m_scroll.theme(light ? &uix::light_theme : nullptr);
-        for (int i = 0; i < 3; ++i) m_pages[i].background_color(light ? (i & 1 ? uix::uix_pixel(236, 240, 245, 255) : uix::uix_pixel(250, 251, 253, 255)) : i & 1 ? uix::uix_pixel(26, 30, 38, 255) : uix::uix_pixel(16, 18, 22, 255));
-        m_picture.background_color(m_pages[1].background_color());
-        m_root.background_color(m_pages[0].background_color());
+    // light_theme, with gradients, shadows, and square handles
+    static const uix::control_theme& glossy() {
+        static constexpr uix::uix_stop face[] = {{0, uix::uix_pixel(255, 255, 255, 255)}, {1, uix::uix_pixel(206, 216, 230, 255)}};
+        static constexpr uix::uix_stop held[] = {{0, uix::uix_pixel(120, 176, 236, 255)}, {1, uix::uix_pixel(180, 214, 248, 255)}};
+        static constexpr uix::uix_stop bright[] = {{0, uix::uix_pixel(255, 145, 0, 255)}, {1, uix::uix_pixel(245, 0, 87, 255)}};
+        static uix::control_theme t = [] {
+            uix::control_theme r = uix::light_theme;
+            for (uix::control_style* s : {&r.normal, &r.pressed, &r.focused, &r.hovered}) {
+                s->background = face;
+                s->accent = {bright, uix::gradient_fit::across};
+                s->shadow_color = uix::uix_pixel(20, 40, 80, 90);
+                s->shadow = uix::shadow_style({0, 2}, 4);
+                s->handle.radius = 4;
+                s->track_radius = 6;
+                s->handle.background = {bright, uix::gradient_fit::diagonal};
+                s->handle.border = uix::uix_pixel(255, 255, 255, 255);
+            }
+            // pressed in, rather than standing out
+            r.pressed.background = held;
+            r.pressed.shadow = uix::shadow_style({0, 2}, 5).as_inset();
+            return r;
+        }();
+        return t;
+    }
+    void look(int which) {
+        const bool light = which != 0;
+        m_scroll.theme(which == 0 ? nullptr : which == 1 ? &uix::light_theme : &glossy());
+        for (int i = 0; i < 3; ++i) m_pages[i].background(light ? (i & 1 ? uix::uix_pixel(236, 240, 245, 255) : uix::uix_pixel(250, 251, 253, 255)) : i & 1 ? uix::uix_pixel(26, 30, 38, 255) : uix::uix_pixel(16, 18, 22, 255));
+        m_picture.background_color(m_pages[1].background().color());
+        m_root.background(m_pages[0].background());
     }
     // a value from one control to the others that show it
     void follow(int32_t value) {
         m_slider.value(value);
         m_tall_slider.value(value);
         m_knob.value(value);
+        m_gauge.value(value);
         m_progress.value(value);
         m_tall_progress.value(value);
         m_battery.level(uint8_t(value));
@@ -84,6 +111,8 @@ class controls_demo final {
     }
     bool heard(const uix::event& e) {
         m_touched = e.time;
+        // (keys that nothing has a use for move the focus, if nobody says that they've been handled)
+        if (e.type == uix::event_type::key_press || e.type == uix::event_type::key_release) return false;
         if (e.type == uix::event_type::click) {
             for (int i = 0; i < 3; ++i)
                 if (e.target == &m_next[i]) m_scroll.scroll_to(0, i == 2 ? 0 : m_pages[i + 1].bounds().y1);
@@ -94,7 +123,7 @@ class controls_demo final {
             if (e.target == &m_slider) follow(m_slider.value());
             else if (e.target == &m_tall_slider) follow(m_tall_slider.value());
             else if (e.target == &m_knob) follow(m_knob.value());
-            else if (e.target == &m_choice) look(m_choice.selected() == 1);
+            else if (e.target == &m_choice) look(m_choice.selected());
             else if (e.target == &m_switch) m_disabled.enabled(m_switch.value());
             else if (e.target == &m_tall_switch) m_battery.charging(m_tall_switch.value()), m_tall_battery.charging(m_tall_switch.value());
         }
@@ -104,7 +133,7 @@ class controls_demo final {
    public:
     explicit controls_demo(display_type& display, gfx::allocator& big = gfx::default_allocator(), gfx::allocator& small = gfx::default_allocator())
         : m_font_stream(monoxbold_data, sizeof(monoxbold_data)), m_decoder(m_font_stream), m_font(m_decoder), m_picture_stream((const uint8_t*)svg(), strlen(svg())), m_picture_decoder(m_picture_stream),
-          m_picture_image(m_picture_decoder), m_star(), m_cache(small), m_glyphs(small, 32768), m_display(display), m_line1(k_samples, uix::uix_pixel(0, 200, 83, 255), small), m_line2(k_samples, uix::uix_pixel(255, 171, 0, 255), small),
+          m_picture_image(m_picture_decoder), m_star(), m_cache(small), m_glyphs(small, 32768), m_display(display), m_line1(k_samples, uix::uix_pixel(0, 200, 83, 255), small), m_line2(k_samples / 2 + 1, uix::uix_pixel(255, 171, 0, 255), small),
           m_qr(small), m_row_text(), m_chip_text(), m_clicks(0), m_status_text(), m_last(0), m_seed(7), m_touched(0), m_sampled(0), m_at(0) {
         (void)m_decoder.initialize();
         (void)m_picture_decoder.initialize();
@@ -121,7 +150,7 @@ class controls_demo final {
             const int g = w / 160 < 1 ? 1 : w / 160;
             return srect16(int16_t(x1 * w / 12 + g), int16_t(y1 * h / 16 + g), int16_t(x2 * w / 12 - 1 - g), int16_t(y2 * h / 16 - 1 - g));
         };
-        const uix::orientation upright = uix::orientation::vertical;
+        const uix::uix_orientation upright = uix::uix_orientation::vertical;
         for (int i = 0; i < 3; ++i) {
             m_pages[i].bounds(srect16(0, int16_t(i * h), int16_t(w - 1), int16_t(i * h + h - 1)));
             m_titles[i].font(m_font);
@@ -167,10 +196,13 @@ class controls_demo final {
         m_tall_progress.orientation(upright);
         m_tall_progress.bounds(cell(9, 2, 10, 13));
         m_tall_battery.orientation(upright);
-        m_tall_battery.bounds(cell(10, 2, 12, 13));
+        m_tall_battery.bounds(cell(10, 7, 12, 13));
+        m_gauge.pointer(uix::gauge_pointer::both);
+        m_gauge.marks(6);
+        m_gauge.bounds(cell(10, 2, 12, 7));
         m_status.font(m_font);
         m_status.bounds(cell(0, 13, 12, 16));
-        m_pages[0].controls({&m_titles[0], &m_next[0], &m_press, &m_icon_button, &m_disabled, &m_tall_button, &m_switch, &m_tall_switch, &m_slider, &m_progress, &m_battery, &m_knob, &m_tall_slider, &m_tall_progress, &m_tall_battery, &m_status});
+        m_pages[0].controls({&m_titles[0], &m_next[0], &m_press, &m_icon_button, &m_disabled, &m_tall_button, &m_switch, &m_tall_switch, &m_slider, &m_progress, &m_battery, &m_knob, &m_tall_slider, &m_tall_progress, &m_tall_battery, &m_gauge, &m_status});
         // ---- page 2 ----
         srect16 g = cell(0, 2, 7, 9);
         g.x2 = int16_t(g.x1 + uix::graph<surface_type>::best_width(g.width(), k_samples) - 1);
@@ -225,7 +257,7 @@ class controls_demo final {
             return text;
         }, 1000, this);
         m_list.bounds(cell(0, 2, 6, 12));
-        static const char* const themes[] = {"Dark", "Light"};
+        static const char* const themes[] = {"Dark", "Light", "Glossy"};
         static const char* const fruit[] = {"Apple", "Banana", "Cherry", "Fig", "Grape", "Kiwi", "Lemon", "Mango", "Orange", "Pear"};
         m_choice.items().font(m_font);
         m_choice.items().font_size(size);
@@ -249,7 +281,7 @@ class controls_demo final {
         }
         m_pages[2].controls({&m_titles[2], &m_next[2], &m_list, &m_choice, &m_choice2, &m_strip});
 
-        look(false);
+        look(0);
         m_root.on_event_callback([](const uix::event& e, uix::control_base&, void* s) { return ((controls_demo*)s)->heard(e); }, this);
         m_scroll.bounds(srect16(0, 0, int16_t(w - 1), int16_t(h - 1)));
         m_scroll.controls({&m_pages[0], &m_pages[1], &m_pages[2]});
@@ -269,7 +301,7 @@ class controls_demo final {
         m_at = (m_at + 1) % 4;
         m_scroll.scroll_to(0, m_pages[m_at == 3 ? 1 : m_at].bounds().y1);
         if (m_at == 2) m_list.scroll_to(0, m_list.scroll_y() + 400);
-        m_strip.scroll_to(m_at == 2 ? m_strip.scroll_width() : 0, 0);
+        m_strip.scroll_to(m_at == 2 ? m_strip.scroll_dimensions().width : 0, 0);
     }
     // a sample for the graph
     void sample() {
@@ -287,6 +319,11 @@ class controls_demo final {
     uix::scroll_panel<surface_type>& strip() { return m_strip; }
     uix::slider<surface_type>& slider() { return m_slider; }
     uix::knob<surface_type>& knob() { return m_knob; }
+    // 0 for dark, 1 for light and 2 for glossy
+    void theme(int which) {
+        m_choice.selected(which);
+        look(which);
+    }
     bool cached() const { return m_picture.cached() && m_graph.cache_size() != 0; }
 };
 #endif

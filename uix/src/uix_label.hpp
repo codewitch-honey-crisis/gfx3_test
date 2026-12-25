@@ -56,10 +56,8 @@ class label_text final {
     ssize16 measured() const;
     // draws the text, once it's been fitted. The icon's at icon_at()
     template <typename SurfaceType>
-    void paint(SurfaceType& destination, uix_pixel color, const paint_context& context) const {
-        if (!has_text() || helpers::alpha_of(color) == 0 || m_text_at.x2 < m_text_at.x1 || m_text_at.y2 < m_text_at.y1) return;
-        if (context.glyphs != nullptr) (void)gfx::draw::fast_text(destination, m_text_at, m_info, m_layout, color, *context.glyphs);
-        else (void)gfx::draw::fast_text(destination, m_text_at, m_info, m_layout, color);
+    void paint(SurfaceType& destination, const uix_paint& paint, const srect16& fit, const paint_context& context) const {
+        if (has_text() && m_text_at.x2 >= m_text_at.x1 && m_text_at.y2 >= m_text_at.y1) helpers::text(destination, m_text_at, m_info, m_layout, paint, fit, context);
     }
     spoint16 icon_at() const { return m_icon_at; }
     const text_info& info() const { return m_info; }
@@ -104,7 +102,7 @@ template <typename SurfaceType>
 class label : public control<SurfaceType> {
     label_text m_text;
     helpers::any_icon<SurfaceType> m_icon;
-    uix_pixel m_color, m_background;
+    uix_paint m_color, m_background;
     bool m_colored;
 
     void changed() {
@@ -120,15 +118,16 @@ class label : public control<SurfaceType> {
    protected:
     void on_resize() override { m_text.dirty(); }
     void on_paint(SurfaceType& destination, const paint_context& context) override {
-        helpers::fill(destination, context.clip, m_background);
+        const srect16 all(spoint16(0, 0), this->dimensions());
+        helpers::fill(destination, context.clip, m_background, all, context.scratch());
         m_text.fit(this->dimensions());
-        m_text.paint(destination, color(), context);
-        m_icon.draw(destination, m_text.icon_at(), color());
+        m_text.paint(destination, color(), all, context);
+        m_icon.draw(destination, m_text.icon_at(), color(), all, context);
     }
 
    public:
     /// @brief A label with no text and no font. The text's in the center, on one line, and as big as fits.
-    label() : m_color(0, 0, 0, 255), m_background(0, 0, 0, 0), m_colored(false) { this->touchable(false); }
+    label() : m_colored(false) { this->touchable(false); }
 
     /// @brief The text.
     /// @return the text, or null
@@ -238,28 +237,28 @@ class label : public control<SurfaceType> {
     /// Several labels can share one.
     /// @param value the cache, or null
     void layout_cache(text_layout_cache* value) { m_text.cache(value); }
-    /// @brief The text's color.
-    /// @return the color
-    uix_pixel color() const { return m_colored ? m_color : this->style().foreground; }
+    /// @brief What the text and the icon are painted with.
+    /// @return the paint
+    const uix_paint& color() const { return m_colored ? m_color : this->style().foreground; }
     /// @brief Sets the text's color. Until then it's the theme's foreground.
-    /// @param value the color
-    void color(uix_pixel value) {
+    /// @param value the color, or a gradient or a texture. A color is a lot faster
+    void color(const uix_paint& value) {
         if (m_colored && value == m_color) return;
         m_color = value;
         m_colored = true;
         this->invalidate();
     }
-    /// @brief The color behind the text.
-    /// @return the color
-    uix_pixel background_color() const { return m_background; }
-    /// @brief Sets the color behind the text. It's transparent to begin with.
-    /// @param value the color
-    void background_color(uix_pixel value) {
+    /// @brief What's behind the text.
+    /// @return the paint
+    const uix_paint& background() const { return m_background; }
+    /// @brief Sets what's behind the text: a color, a gradient or a texture. It's transparent to begin with.
+    /// @param value the paint
+    void background(const uix_paint& value) {
         if (value == m_background) return;
         m_background = value;
         this->invalidate();
     }
-    bool opaque() const override { return m_background.template channel<channel_name::A>() == 255; }
+    bool opaque() const override { return m_background.opaque(); }
 };
 }  // namespace uix
 #endif

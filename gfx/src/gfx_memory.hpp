@@ -5,6 +5,8 @@
 /// an `allocator&` (see gfx_core.hpp), and these supply one from a caller
 /// buffer, static storage, or blocks carved out of another allocator.
 ///
+/// GFX_STATIC_HEAP=<bytes> makes default_allocator() a heap_allocator over static memory, rather than malloc.
+///
 /// Every allocator here:
 /// - converts to `allocator&`, so it can be passed straight to anything that
 ///   takes one (`create_bitmap(size, arena)`)
@@ -473,6 +475,112 @@ class chunked_arena_allocator final {
     size_t chunk_count() const { return m_chunk_count; }
 };
 
+/// @brief A heap of your own, in a buffer that you give it: any block can be freed and resized, in
+/// any order, and what's freed is joined to the free memory beside it. It's what to use in place of
+/// malloc for blocks that come and go. GFX_STATIC_HEAP makes one for all of gfx.
+///
+/// It's a TLSF heap (two-level segregated fit), as LVGL's built-in one is. Free blocks are kept in lists by size,
+/// 8 to each doubling, and it takes a block from the first list whose blocks are all big enough. So the time
+/// an allocation takes doesn't depend on how many blocks there are, and fragmentation stays low.
+/// Only when there's no such list does it look through the one that the size itself belongs in, so
+/// that memory isn't refused when there's a block that would do.
+///
+/// Each block costs one size_t, and is rounded up to a multiple of max_align. The lists are kept
+/// in the buffer too, and take about 40 bytes for each doubling of its size on a 32-bit chip: 400 or so for 64 KB.
+///
+/// **It isn't thread safe**, where malloc usually is.
+class heap_allocator final {
+    struct node;
+    struct bins;
+    static constexpr size_t word = sizeof(size_t);
+    // what blocks are aligned to, and what their sizes are a multiple of
+    static constexpr size_t unit = max_align > 2 * word ? max_align : 2 * word;
+    // a free block holds its size, two links, and its size again at its end
+    static constexpr size_t least = 4 * word > unit ? (4 * word + unit - 1) & ~(unit - 1) : unit;
+
+    bins* m_bins;
+    uint8_t* m_begin;  // the first block's memory
+    uint8_t* m_end;    // the last block's, which has none: it's a header, that's never free
+    size_t m_size;
+    size_t m_used;
+    size_t m_high_water;
+    allocator m_alloc;
+
+    static void* do_allocate(void* state, size_t size, size_t align) { return ((heap_allocator*)state)->allocate(size, align); }
+    static void* do_reallocate(void* state, void* ptr, size_t old_size, size_t new_size, size_t align) {
+        return ((heap_allocator*)state)->reallocate(ptr, old_size, new_size, align);
+    }
+    static void do_deallocate(void* state, void* ptr, size_t size) { ((heap_allocator*)state)->deallocate(ptr, size); }
+    static size_t extent(size_t size);
+    static unsigned bin_of(size_t extent);
+    void insert(uint8_t* block, size_t extent);
+    void remove(uint8_t* block);
+    uint8_t* find(size_t extent) const;
+    void take(uint8_t* block, size_t extent, size_t wanted);
+    void give_back(uint8_t* block);
+    void note_used(size_t less, size_t more) {
+        m_used = m_used - less + more;
+        if (m_used > m_high_water) m_high_water = m_used;
+    }
+
+   public:
+    /// @brief Constructs a heap over size bytes at buffer. If that's too small to hold anything, every request fails.
+    /// @param buffer the memory. It must outlive what's allocated from it
+    /// @param size the buffer's size in bytes
+    heap_allocator(void* buffer, size_t size);
+    /// @brief Not copyable.
+    heap_allocator(const heap_allocator&) = delete;
+    /// @brief Not copyable.
+    /// @return *this
+    heap_allocator& operator=(const heap_allocator&) = delete;
+
+    /// @brief This heap as a type-erased allocator.
+    /// @return this heap as a type-erased allocator
+    allocator& as_allocator() { return m_alloc; }
+    /// @brief This heap as a type-erased allocator.
+    operator allocator&() { return m_alloc; }
+
+    /// @brief Allocates size bytes aligned to align (a power of two). It can be more than max_align.
+    /// @param size the size in bytes
+    /// @param align the alignment in bytes (a power of two)
+    /// @return the block, or null when there's no free block that's big enough
+    void* allocate(size_t size, size_t align = max_align);
+    /// @brief Resizes a block. It's done in place if it's smaller, or there's room after it. If there's room with what's
+    /// before it, it's moved down into that. Otherwise it's copied to a new block. On failure the block is left intact.
+    /// @param ptr the block
+    /// @param old_size the block's current size in bytes
+    /// @param new_size the size wanted in bytes
+    /// @param align the alignment in bytes (a power of two)
+    /// @return the resized block (it may move), or null on failure
+    void* reallocate(void* ptr, size_t old_size, size_t new_size, size_t align = max_align);
+    /// @brief Frees a block. Null, a pointer from outside the buffer and a block that's free already are ignored.
+    /// @param ptr the block
+    /// @param size its size in bytes. (It isn't used: the heap knows)
+    void deallocate(void* ptr, size_t size = 0);
+    /// @brief Frees everything.
+    void reset();
+    /// @brief True if ptr is in this heap's buffer.
+    /// @param ptr the pointer
+    /// @return true if ptr is in this heap's buffer
+    bool owns(const void* ptr) const { return m_bins != nullptr && uintptr_t(ptr) >= uintptr_t(m_begin) && uintptr_t(ptr) < uintptr_t(m_end); }
+    /// @brief Bytes in use, with each block's header and rounding.
+    /// @return the bytes in use
+    size_t used() const { return m_used; }
+    /// @brief What there is for blocks and their headers: the buffer's size, less the heap's own lists.
+    /// @return the size in bytes
+    size_t capacity() const { return m_size; }
+    /// @brief The most bytes ever in use at once (since construction).
+    /// @return the most bytes ever in use at once
+    size_t high_water() const { return m_high_water; }
+    /// @brief The biggest block that could be allocated now. When it's a lot less than capacity() - used(), the
+    /// free memory is in pieces. It looks through a list of free blocks, so it's for tuning, and not for every frame.
+    /// @return the size in bytes
+    size_t largest_free() const;
+    /// @brief Goes over every block and list, looking for damage: something that wrote past the end of its memory, usually.
+    /// @return false if there's any
+    bool check() const;
+};
+
 /// @brief Same-size blocks on a free list, in storage inside the object (static or
 /// on a stack frame). Allocation and freeing are O(1) and never fragment.
 /// Suits many long-lived objects of one size, such as glyph cache entries.
@@ -834,5 +942,11 @@ class stats_allocator final {
         return used > m_live ? used - m_live : 0;
     }
 };
+#ifdef GFX_STATIC_HEAP
+/// @brief The heap that GFX_STATIC_HEAP makes, to see how much of it is used: static_heap().high_water(). Allocate
+/// from it with static_allocator().
+/// @return the heap
+const heap_allocator& static_heap();
+#endif
 }  // namespace gfx
 #endif
